@@ -520,7 +520,7 @@ struct VehiclePage: View {
             NavigationLink {
                 Car3DPage().car3DZoomDestination(car3DZoom)
             } label: {
-                carImage(CarImages.top, height: 200)
+                carImage(scheme == .dark ? CarImages.topDark : CarImages.top, height: 200)
                     .car3DZoomSource(car3DZoom)
                     .overlay(alignment: .bottomTrailing) {
                         HStack(spacing: 3) {
@@ -814,6 +814,7 @@ struct ChargeDetailPage: View {
 
 struct AcPage: View {
     @EnvironmentObject var state: AppState
+    @Environment(\.colorScheme) private var scheme
     @State private var wheelHeat = 0
     @State private var seatHeat = 0
     @State private var seatVent = 0
@@ -838,7 +839,7 @@ struct AcPage: View {
     /// 俯视图 + 四角胎压（借鉴参考布局，图为自备俯拍抠图）
     private func topView(_ car: CarState) -> some View {
         ZStack {
-            carImage(CarTopImage.top, height: 330)
+            carImage(scheme == .dark ? CarTopImage.topDark : CarTopImage.top, height: 330)
                 .shadow(color: .black.opacity(0.18), radius: 14, y: 8)
             VStack {
                 HStack {

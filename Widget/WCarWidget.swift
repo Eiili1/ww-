@@ -155,7 +155,8 @@ struct WCarWidgetView: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 0)
-            if let img = CarFront45Image.front45 {
+            if let img = (transparent || forceDark || scheme == .dark)
+                ? CarFront45Image.front45Dark : CarFront45Image.front45 {
                 Image(uiImage: img)
                     .resizable()
                     .scaledToFit()
