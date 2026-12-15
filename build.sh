@@ -23,6 +23,18 @@ for spec in "icon-20@2x.png 40" "icon-20@3x.png 60" "icon-29@2x.png 58" \
 done
 echo "图标文件:"; ls -la "$ICON_DIR"
 
+# 液态玻璃（Liquid Glass）API 需要 iOS 26 SDK：macos-15 镜像默认
+# Xcode 16.4（iOS 18 SDK），但装有 Xcode 26.x，切过去编译；
+# deploymentTarget 仍 17，代码里 #available(iOS 26) 守卫降级。
+XCODE26=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1 || true)
+if [ -n "$XCODE26" ]; then
+  export DEVELOPER_DIR="$XCODE26/Contents/Developer"
+  echo "使用 Xcode 26 SDK: $XCODE26"
+else
+  echo "警告: 未找到 Xcode 26，液态玻璃 API 将无法编译" >&2
+fi
+xcodebuild -version
+
 brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
 xcodegen generate
 

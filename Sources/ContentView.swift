@@ -35,6 +35,63 @@ enum Theme {
     static let heroTrack = dyn((0.902, 0.902, 0.925), (1, 1, 1))
 }
 
+// MARK: - 液态玻璃（Liquid Glass，iOS 26+）
+// TabBar / 导航栏用 iOS 26 SDK 编译后系统自动液态玻璃；
+// 自定义控件走下面 helper，iOS 26 以下降级普通材质。只用在
+// 控件层（按钮/徽章/状态条），卡片内容区不用，保持克制。
+extension View {
+    @ViewBuilder
+    func liquidGlass(cornerRadius: CGFloat, tint: Color? = nil,
+                     interactive: Bool = false) -> some View {
+        if #available(iOS 26, *) {
+            if let tint {
+                if interactive {
+                    self.glassEffect(.regular.tint(tint).interactive(),
+                                     in: .rect(cornerRadius: cornerRadius))
+                } else {
+                    self.glassEffect(.regular.tint(tint),
+                                     in: .rect(cornerRadius: cornerRadius))
+                }
+            } else if interactive {
+                self.glassEffect(.regular.interactive(),
+                                 in: .rect(cornerRadius: cornerRadius))
+            } else {
+                self.glassEffect(.regular, in: .rect(cornerRadius: cornerRadius))
+            }
+        } else {
+            self.background(tint ?? Theme.tile)
+                .cornerRadius(cornerRadius)
+                .overlay(RoundedRectangle(cornerRadius: cornerRadius)
+                    .stroke(Theme.stroke, lineWidth: 1))
+        }
+    }
+    @ViewBuilder
+    func liquidGlassCircle(tint: Color? = nil) -> some View {
+        if #available(iOS 26, *) {
+            if let tint {
+                self.glassEffect(.regular.tint(tint).interactive(), in: .circle)
+            } else {
+                self.glassEffect(.regular.interactive(), in: .circle)
+            }
+        } else {
+            self.background(tint ?? Theme.surface).clipShape(Circle())
+                .overlay(Circle().stroke(Theme.stroke, lineWidth: 1))
+        }
+    }
+}
+
+/// 一组相邻玻璃控件的容器（iOS 26 融合渲染，旧系统直通）
+struct GlassGroup<Content: View>: View {
+    @ViewBuilder var content: () -> Content
+    var body: some View {
+        if #available(iOS 26, *) {
+            GlassEffectContainer(spacing: 12) { content() }
+        } else {
+            content()
+        }
+    }
+}
+
 struct ContentView: View {
     @EnvironmentObject var state: AppState
     var body: some View {
@@ -90,8 +147,7 @@ struct ContentView: View {
                 Spacer()
             }
             .padding(.horizontal, 14).padding(.vertical, 10)
-            .background(Theme.surface).cornerRadius(12)
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.stroke, lineWidth: 1))
+            .liquidGlass(cornerRadius: 12)
         }
     }
 }
@@ -269,8 +325,7 @@ struct PageHeader: View {
                 Image(systemName: "arrow.clockwise")
                     .font(.system(size: 15, weight: .semibold))
                     .frame(width: 40, height: 40)
-                    .background(Theme.surface).clipShape(Circle())
-                    .overlay(Circle().stroke(Theme.stroke, lineWidth: 1))
+                    .liquidGlassCircle()
                     .foregroundColor(Theme.ink)
             }.disabled(state.busy)
         }
@@ -461,12 +516,13 @@ struct VehiclePage: View {
             Text(text).font(.caption)
         }
         .padding(.horizontal, 9).padding(.vertical, 5)
-        .background(Theme.heroChip).cornerRadius(20)
+        .liquidGlass(cornerRadius: 20)
     }
     private func parkText(_ car: CarState) -> String {
         (car.speedKmh ?? 0) > 0 ? "行驶中 \(intText(car.speedKmh)) km/h" : "已驻车"
     }
     private func controlCard(_ car: CarState) -> some View {
+        GlassGroup {
         HStack(spacing: 0) {
             controlBtn(car.locked == true ? "已锁" : "未锁",
                        icon: car.locked == true ? "lock.fill" : "lock.open.fill",
@@ -482,6 +538,7 @@ struct VehiclePage: View {
             controlBtn("寻车", icon: "speaker.wave.2.fill", on: false) {
                 Task { await state.operate(.find) }
             }
+        }
         }.padding(.vertical, 16).card()
     }
     private func controlBtn(_ title: String, icon: String, on: Bool,
@@ -490,9 +547,10 @@ struct VehiclePage: View {
             VStack(spacing: 8) {
                 Image(systemName: icon).font(.system(size: 20))
                     .frame(width: 56, height: 56)
-                    .background(on ? Theme.mint : Theme.tile)
                     .foregroundColor(on ? .white : Theme.ink)
-                    .cornerRadius(18)
+                    .liquidGlass(cornerRadius: 18,
+                                 tint: on ? Theme.mint : nil,
+                                 interactive: true)
                 Text(title).font(.caption).foregroundColor(Theme.ink2)
             }.frame(maxWidth: .infinity)
         }.disabled(state.busy)
@@ -782,8 +840,7 @@ struct AcPage: View {
         Button(action: action) {
             Image(systemName: icon).font(.system(size: 18, weight: .semibold))
                 .frame(width: 54, height: 54)
-                .background(Theme.tile).clipShape(Circle())
-                .overlay(Circle().stroke(Theme.stroke, lineWidth: 1))
+                .liquidGlassCircle()
                 .foregroundColor(Theme.ink)
         }
     }
@@ -822,9 +879,9 @@ struct GrayPill: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.font(.body.weight(.medium))
             .frame(maxWidth: .infinity).padding(.vertical, 14)
-            .background(on ? Theme.mint : Theme.tile)
             .foregroundColor(on ? .white : Theme.ink)
-            .cornerRadius(16)
+            .liquidGlass(cornerRadius: 16, tint: on ? Theme.mint : nil,
+                         interactive: true)
             .opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.5)
     }
 }
@@ -1040,8 +1097,9 @@ struct PrimaryButton: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.font(.body.weight(.medium))
             .frame(maxWidth: .infinity).padding(.vertical, 13)
-            .background(Theme.mint.opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.35))
-            .foregroundColor(.white).cornerRadius(12)
+            .foregroundColor(.white)
+            .liquidGlass(cornerRadius: 12, tint: Theme.mint, interactive: true)
+            .opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.35)
     }
 }
 
