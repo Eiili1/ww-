@@ -1142,20 +1142,31 @@ struct MorePage: View {
 
 struct TireDetailPage: View {
     @EnvironmentObject var state: AppState
+    @Environment(\.colorScheme) private var scheme
     var body: some View {
         DetailPage(title: "胎压详情") {
             if let car = state.car {
-                HStack(spacing: 16) {
-                    carImage(CarImage.interior, height: 220)
-                    VStack(spacing: 12) {
-                        tireCell("左前", car.tiresKpa[0])
-                        tireCell("左后", car.tiresKpa[2])
+                // 俯视图居中透明底，胎压芯片落在四轮位置；深色模式车灯亮
+                GeometryReader { geo in
+                    let w = geo.size.width
+                    let h = geo.size.height
+                    ZStack {
+                        carImage(scheme == .dark ? CarTopImage.topDark : CarTopImage.top,
+                                 height: h - 16)
+                            .shadow(color: .black.opacity(0.18), radius: 14, y: 8)
+                            .position(x: w / 2, y: h / 2)
+                        tireChip("左前", car.tiresKpa[0])
+                            .position(x: w * 0.16, y: h * 0.20)
+                        tireChip("右前", car.tiresKpa[1])
+                            .position(x: w * 0.84, y: h * 0.20)
+                        tireChip("左后", car.tiresKpa[2])
+                            .position(x: w * 0.16, y: h * 0.80)
+                        tireChip("右后", car.tiresKpa[3])
+                            .position(x: w * 0.84, y: h * 0.80)
                     }
-                    VStack(spacing: 12) {
-                        tireCell("右前", car.tiresKpa[1])
-                        tireCell("右后", car.tiresKpa[3])
-                    }
-                }.card()
+                }
+                .frame(height: 460)
+                .card()
                 Text("胎压为车辆上报值，冷胎参考 2.3–2.5 bar，以车门框标签为准。")
                     .font(.footnote).foregroundColor(Theme.ink3)
             } else {
@@ -1163,14 +1174,21 @@ struct TireDetailPage: View {
             }
         }
     }
-    private func tireCell(_ label: String, _ kpa: Double?) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(label).font(.caption).foregroundColor(Theme.ink3)
-            Text(tireBar(kpa)).font(.system(size: 22, weight: .semibold, design: .rounded))
+    private func tireChip(_ label: String, _ kpa: Double?) -> some View {
+        let warn = kpa.map { $0 < 200 || $0 > 285 } ?? false
+        return VStack(spacing: 1) {
+            Text(label).font(.caption2).foregroundColor(Theme.ink3)
+            Text(tireBar(kpa))
+                .font(.system(size: 19, weight: .bold, design: .rounded))
+                .foregroundColor(warn ? Theme.socLow : Theme.ink)
             Text(tireKpa(kpa)).font(.caption2).foregroundColor(Theme.ink3)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12).background(Theme.tile).cornerRadius(14)
+        .frame(width: 78)
+        .padding(.vertical, 8)
+        .background(Theme.tile.opacity(0.92))
+        .cornerRadius(14)
+        .overlay(RoundedRectangle(cornerRadius: 14)
+            .stroke(warn ? Theme.socLow.opacity(0.6) : Theme.stroke, lineWidth: 1))
     }
 }
 
