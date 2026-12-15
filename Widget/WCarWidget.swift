@@ -25,8 +25,8 @@ struct Provider: TimelineProvider {
 
 struct WCarWidgetView: View {
     var entry: Entry
-    private let mint = Color(red: 0.561, green: 0.816, blue: 0.698)
-    private let muted = Color(red: 0.545, green: 0.580, blue: 0.565)
+    private let mint = Color(red: 0.353, green: 0.729, blue: 0.180)
+    private let muted = Color(red: 0.482, green: 0.478, blue: 0.490)
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -53,7 +53,7 @@ struct WCarWidgetView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .padding(12)
-        .background(Color(red: 0.043, green: 0.051, blue: 0.055))
+        .background(Color.white).foregroundColor(Color(red: 0.043, green: 0.043, blue: 0.047))
     }
 }
 
