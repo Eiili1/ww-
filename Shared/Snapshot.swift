@@ -27,6 +27,12 @@ struct CarSnapshot: Codable {
     /// 小组件指令执行中标记（防重复点）：同指令未过期直接忽略
     var pendingKey: String?
     var pendingUntil: Date?
+    /// 后备箱开关状态（小组件乐观切换）
+    var trunkOpen: Bool?
+    /// 软件内自定义的小组件按钮（lock/ac/trunk/find/window），nil=默认
+    var widgetButtons: [String]?
+    /// 小组件外观：smart 智能 / transparent 透明 / dark 深色，nil=智能
+    var widgetStyle: String?
 
     /// 真实组名运行时解析（AltStore/SideStore 重签会改名，见 SharedStore）
     static var suiteName: String { SharedStore.suiteName }

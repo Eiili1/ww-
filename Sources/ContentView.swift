@@ -1,4 +1,5 @@
 import SwiftUI
+import WidgetKit
 import CoreLocation
 import Charts
 
@@ -1081,6 +1082,19 @@ struct TripPage: View {
 
 struct WidgetStatusPage: View {
     @EnvironmentObject var state: AppState
+    @State private var buttons: [String] =
+        CarSnapshot.load().widgetButtons ?? ["lock", "ac", "trunk", "find"]
+    @State private var style: String =
+        CarSnapshot.load().widgetStyle ?? "smart"
+
+    private let options: [(key: String, title: String, icon: String)] = [
+        ("lock", "锁车 / 解锁", "lock.fill"),
+        ("ac", "空调开关", "snowflake"),
+        ("trunk", "后备箱开关", "car.side.rear.open.fill"),
+        ("find", "寻车鸣笛", "speaker.wave.2.fill"),
+        ("window", "车窗升降", "macwindow"),
+    ]
+
     var body: some View {
         DetailPage(title: "桌面小组件") {
             VStack(alignment: .leading, spacing: 10) {
@@ -1092,9 +1106,52 @@ struct WidgetStatusPage: View {
                     Task { await state.refresh() }
                 }.buttonStyle(PrimaryButton()).disabled(state.busy)
             }.card()
+            VStack(alignment: .leading, spacing: 10) {
+                Text("快捷按钮").font(.headline)
+                Text("勾选要显示的按钮并按顺序排列：小号组件显示前 3 个，中号/大号显示前 4 个。")
+                    .font(.subheadline).foregroundColor(Theme.ink2)
+                    .fixedSize(horizontal: false, vertical: true)
+                ForEach(options, id: \.key) { opt in
+                    HStack(spacing: 10) {
+                        Image(systemName: opt.icon)
+                            .frame(width: 24).foregroundColor(Theme.mint)
+                        Text(opt.title)
+                        Spacer()
+                        if let idx = buttons.firstIndex(of: opt.key) {
+                            Text("第 \(idx + 1) 个")
+                                .font(.caption).foregroundColor(Theme.ink3)
+                            Button {
+                                move(opt.key, by: -1)
+                            } label: { Image(systemName: "chevron.up") }
+                            .disabled(idx == 0)
+                            Button {
+                                move(opt.key, by: 1)
+                            } label: { Image(systemName: "chevron.down") }
+                            .disabled(idx == buttons.count - 1)
+                        }
+                        Toggle("", isOn: Binding(
+                            get: { buttons.contains(opt.key) },
+                            set: { on in toggle(opt.key, on: on) }))
+                            .labelsHidden().tint(Theme.mint)
+                    }
+                }
+            }.card()
+            VStack(alignment: .leading, spacing: 10) {
+                Text("外观").font(.headline)
+                Picker("外观", selection: $style) {
+                    Text("智能").tag("smart")
+                    Text("透明").tag("transparent")
+                    Text("深色").tag("dark")
+                }
+                .pickerStyle(.segmented)
+                .onChange(of: style) { save() }
+                Text("透明：无背景、白色文字带阴影，融进壁纸；智能：深浅色跟随系统。改完桌面小组件立即刷新，不用删了重加。")
+                    .font(.subheadline).foregroundColor(Theme.ink2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }.card()
             VStack(alignment: .leading, spacing: 8) {
                 Text("怎么添加").font(.headline)
-                Text("1. 先在本页点「立即同步并刷新车况」\n2. 回桌面长按空白处 → 左上角「+」→ 搜「W控车」→ 添加（小/中/大三种尺寸）\n3. 长按小组件 →「编辑小组件」可切换外观：智能（深浅色跟随系统）/ 透明 / 深色\n4. 若小组件还显示 --%，长按删掉旧小组件，重新添加一次")
+                Text("1. 先在本页点「立即同步并刷新车况」\n2. 回桌面长按空白处 → 左上角「+」→ 搜「W控车」→ 添加（小/中/大三种尺寸）\n3. 按钮和外观在本页改，不用长按编辑小组件\n4. 若小组件还显示 --%，长按删掉旧小组件，重新添加一次")
                     .font(.subheadline).foregroundColor(Theme.ink2)
                     .fixedSize(horizontal: false, vertical: true)
                 Text("小组件数据走 App 与小组件的共享区。AltStore/SideStore 重签会给共享区改名，App 已自动识别真实组名（见上方状态里的组名）；若状态显示不可用，覆盖安装新版后删掉小组件重新添加。")
@@ -1103,6 +1160,32 @@ struct WidgetStatusPage: View {
             }.card()
         }
         .onAppear { state.syncWidgetSnapshot(car: state.car) }
+    }
+
+    private func toggle(_ key: String, on: Bool) {
+        if on {
+            if !buttons.contains(key) { buttons.append(key) }
+        } else {
+            // 至少留一个按钮
+            if buttons.count > 1 { buttons.removeAll { $0 == key } }
+        }
+        save()
+    }
+
+    private func move(_ key: String, by delta: Int) {
+        guard let i = buttons.firstIndex(of: key) else { return }
+        let j = i + delta
+        guard buttons.indices.contains(j) else { return }
+        buttons.swapAt(i, j)
+        save()
+    }
+
+    private func save() {
+        var snap = CarSnapshot.load()
+        snap.widgetButtons = buttons
+        snap.widgetStyle = style
+        snap.save()
+        WidgetCenter.shared.reloadAllTimelines()
     }
 }
 

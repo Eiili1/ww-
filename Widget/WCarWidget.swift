@@ -6,7 +6,9 @@ import SwiftUI
 /// 2026-12-15 实测修复：
 /// - 右侧放左前 45° 实车图（384px 量化小图约 14KB，防灰块）
 /// - 固定布局：每行固定高度、结果行常驻占位，点控车不再撑高变形
-/// - 只留锁车/空调/寻车三钮（删车窗钮）
+/// - 小号 3 钮 / 中号大号 4 钮（含后备箱），按钮可在软件内自定义
+/// - 外观智能/透明/深色在软件内切换（不用长按编辑，避免渲染灰块）
+/// - 车图水平翻转（原图车头朝右，翻成左前 45° 朝向）
 /// - 锁车/空调图标乐观切换带 symbol 替换动画，执行中防重复点
 struct Entry: TimelineEntry {
     let date: Date
@@ -45,10 +47,13 @@ struct WCarWidgetView: View {
 
     private var snap: CarSnapshot { entry.snap }
     private var ready: Bool { snap.ready == true }
-    private var ink: Color { scheme == .dark ? .white : .black }
+    private var ink: Color { (transparent || forceDark || scheme == .dark) ? .white : .black }
     private var ink2: Color { ink.opacity(0.6) }
-    private var buttonBg: Color { ink.opacity(0.08) }
+    private var buttonBg: Color { transparent ? Color.white.opacity(0.18) : ink.opacity(0.08) }
     private var isSmall: Bool { family == .systemSmall }
+    private var style: String { snap.widgetStyle ?? "smart" }
+    private var transparent: Bool { style == "transparent" }
+    private var forceDark: Bool { style == "dark" }
     private var pending: Bool {
         if let until = snap.pendingUntil { return until > Date() }
         return false
@@ -61,7 +66,8 @@ struct WCarWidgetView: View {
             progressBar
                 .frame(height: 5)
             Text(statusText)
-                .font(.caption)
+                .font(isSmall ? .caption2 : .caption)
+                .minimumScaleFactor(0.8)
                 .foregroundColor(ink2)
                 .lineLimit(1)
                 .frame(height: 16, alignment: .leading)
@@ -94,10 +100,16 @@ struct WCarWidgetView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
+        .shadow(color: transparent ? .black.opacity(0.45) : .clear,
+                radius: transparent ? 3 : 0, y: 1)
         .containerBackground(for: .widget) {
-            scheme == .dark
-                ? Color(red: 0.07, green: 0.10, blue: 0.16)
-                : Color.white
+            if transparent {
+                Color.clear
+            } else if forceDark || scheme == .dark {
+                Color(red: 0.07, green: 0.10, blue: 0.16)
+            } else {
+                Color.white
+            }
         }
     }
 
@@ -106,16 +118,19 @@ struct WCarWidgetView: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
                     Text(snap.soc.map { "\(Int($0.rounded()))%" } ?? "--%")
-                        .font(.system(size: isSmall ? 30 : 36,
+                        .font(.system(size: isSmall ? 25 : 34,
                                       weight: .semibold, design: .rounded))
                         .foregroundColor(ink)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                        .layoutPriority(1)
                     Image(systemName: snap.charging == true ? "bolt.fill" : "bolt")
-                        .font(.system(size: 15, weight: .bold))
+                        .font(.system(size: isSmall ? 12 : 15, weight: .bold))
                         .foregroundColor(mint)
                 }
                 Text(snap.rangeKm.map { "\(Int($0.rounded())) km" } ?? "-- km")
-                    .font(.system(size: 15, weight: .medium, design: .rounded))
+                    .font(.system(size: isSmall ? 13 : 15, weight: .medium, design: .rounded))
+                    .minimumScaleFactor(0.8)
                     .foregroundColor(ink2)
                     .lineLimit(1)
             }
@@ -124,8 +139,10 @@ struct WCarWidgetView: View {
                 Image(uiImage: img)
                     .resizable()
                     .scaledToFit()
-                    .frame(width: isSmall ? 78 : 148,
-                           height: isSmall ? 44 : 58)
+                    // 原图车头朝右，翻转成左前 45°
+                    .scaleEffect(x: -1, y: 1)
+                    .frame(width: isSmall ? 62 : 140,
+                           height: isSmall ? 40 : 56)
             }
         }
     }
@@ -170,17 +187,47 @@ struct WCarWidgetView: View {
             : (pending ? ink2 : red)
     }
 
+    /// 软件内自定义的按钮顺序；小号取前 3 个，中号/大号取前 4 个
+    private var buttonKeys: [String] {
+        let all = ["lock", "ac", "trunk", "find", "window"]
+        var keys = (snap.widgetButtons ?? ["lock", "ac", "trunk", "find"])
+            .filter { all.contains($0) }
+        if keys.isEmpty { keys = ["lock", "ac", "trunk", "find"] }
+        return Array(keys.prefix(isSmall ? 3 : 4))
+    }
+
     private var buttonRow: some View {
         HStack(spacing: 8) {
-            iconButton(icon: snap.locked == true ? "lock.fill" : "lock.open.fill",
-                       active: snap.locked == true,
-                       intent: LockCarIntent(lock: snap.locked != true))
+            ForEach(buttonKeys, id: \.self) { key in
+                button(for: key)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func button(for key: String) -> some View {
+        switch key {
+        case "ac":
             iconButton(icon: "snowflake",
                        active: snap.acOn == true,
                        intent: AcCarIntent(on: snap.acOn != true))
+        case "trunk":
+            iconButton(icon: snap.trunkOpen == true
+                           ? "car.side.rear.open.fill" : "car.side.rear.closed.fill",
+                       active: snap.trunkOpen == true,
+                       intent: TrunkCarIntent(open: snap.trunkOpen != true))
+        case "find":
             iconButton(icon: "speaker.wave.2.fill",
                        active: false,
                        intent: FindCarIntent())
+        case "window":
+            iconButton(icon: "macwindow",
+                       active: snap.windowOpen == true,
+                       intent: WindowCarIntent(open: snap.windowOpen != true))
+        default:
+            iconButton(icon: snap.locked == true ? "lock.fill" : "lock.open.fill",
+                       active: snap.locked == true,
+                       intent: LockCarIntent(lock: snap.locked != true))
         }
     }
 
@@ -208,7 +255,7 @@ struct WCarWidget: Widget {
             WCarWidgetView(entry: entry)
         }
         .configurationDisplayName("W控车")
-        .description("电量、续航，桌面直接锁车/空调/寻车")
+        .description("电量、续航，桌面直接锁车/空调/后备箱/寻车，按钮与外观可在软件内自定义")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
         .contentMarginsDisabled()
     }

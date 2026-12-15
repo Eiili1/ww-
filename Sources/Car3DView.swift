@@ -542,14 +542,138 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         return node
     }
 
-    /// 侧面轮廓挤出：轮廓就是阿尔法 S5 侧影（低趴车头、溜背、轮拱切口），
-    /// 挤出 + 倒角成车身。旧版截面放样做出来是扁 slab、部件全错位，已弃。
-    private func extruded(_ path: UIBezierPath, depth: CGFloat,
-                          chamfer: CGFloat, _ mat: SCNMaterial,
+    /// 曲面放样车身：沿车长一排截面（半宽/底高/腰线高/顶部收窄比），
+    /// 每截面是圆润的半剖面镜像成整圈，截面间平滑插值 + 平滑法线。
+    /// 旧版侧面轮廓直挤出是方盒子（侧面全平、车顶一块黑板），已弃。
+    private struct LoftSection {
+        var x: Float; var w: Float; var bottom: Float
+        var top: Float; var ratio: Float
+    }
+
+    private func catmull(_ p0: Float, _ p1: Float, _ p2: Float,
+                         _ p3: Float, _ t: Float) -> Float {
+        let t2 = t * t, t3 = t2 * t
+        return 0.5 * ((2 * p1) + (-p0 + p2) * t
+                      + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2
+                      + (-p0 + 3 * p1 - 3 * p2 + p3) * t3)
+    }
+
+    private func interpSection(_ table: [LoftSection], x: Float) -> LoftSection {
+        let sorted = table.sorted { $0.x < $1.x }
+        if x <= sorted.first!.x { return sorted.first! }
+        if x >= sorted.last!.x { return sorted.last! }
+        var i = 0
+        while i < sorted.count - 2 && sorted[i + 1].x < x { i += 1 }
+        let a = sorted[max(i - 1, 0)], b = sorted[i]
+        let c = sorted[i + 1], d = sorted[min(i + 2, sorted.count - 1)]
+        let t = (x - b.x) / (c.x - b.x)
+        return LoftSection(
+            x: x,
+            w: catmull(a.w, b.w, c.w, d.w, t),
+            bottom: catmull(a.bottom, b.bottom, c.bottom, d.bottom, t),
+            top: catmull(a.top, b.top, c.top, d.top, t),
+            ratio: catmull(a.ratio, b.ratio, c.ratio, d.ratio, t))
+    }
+
+    /// 半剖面：v=0 车底中心 → v=1 车顶中心，f=半宽占比（圆润侧围+收窄顶部）
+    private func profileF(v: Float, ratio: Float) -> Float {
+        let pts: [(Float, Float)] = [
+            (0, 0), (0.03, 0.58), (0.08, 0.86), (0.20, 0.97),
+            (0.42, 1.0), (0.65, 0.985), (0.84, 0.955), (0.95, ratio), (1, 0),
+        ]
+        if v <= 0 { return 0 }
+        if v >= 1 { return 0 }
+        var i = 0
+        while i < pts.count - 2 && pts[i + 1].0 < v { i += 1 }
+        let a = pts[max(i - 1, 0)], b = pts[i]
+        let c = pts[i + 1], d = pts[min(i + 2, pts.count - 1)]
+        let t = (v - b.0) / (c.0 - b.0)
+        return max(catmull(a.1, b.1, c.1, d.1, t), 0)
+    }
+
+    private func loftNode(table: [LoftSection], xs: [Float],
+                          archCenters: [Float], mat: SCNMaterial,
                           name: String) -> SCNNode {
-        let geo = SCNShape(path: path, extrusionDepth: depth)
-        geo.chamferRadius = chamfer
-        geo.chamferMode = .both
+        let halfCount = 22
+        var sections: [LoftSection] = []
+        for x in xs {
+            var sec = interpSection(table, x: x)
+            // 轮拱切口：靠近轮心抬高截面底部，侧面形成拱形开口
+            for cx in archCenters {
+                let dx = abs(x - cx)
+                if dx < 0.47 {
+                    let archY = 0.345 + sqrt(0.47 * 0.47 - dx * dx) - 0.02
+                    sec.bottom = max(sec.bottom, archY)
+                }
+            }
+            sections.append(sec)
+        }
+        // 每截面整圈点（右半 bottom→top + 左半 top→bottom）
+        var rings: [[SCNVector3]] = []
+        for sec in sections {
+            var half: [SCNVector3] = []
+            for i in 0..<halfCount {
+                let v = Float(i) / Float(halfCount - 1)
+                let y = sec.bottom + (sec.top - sec.bottom) * v
+                    + (v > 0.9 ? 0.02 * (v - 0.9) / 0.1 : 0)
+                let z = sec.w * profileF(v: v, ratio: sec.ratio)
+                half.append(SCNVector3(sec.x, y, z))
+            }
+            var ring = half
+            for pt in half.dropFirst().dropLast().reversed() {
+                ring.append(SCNVector3(pt.x, pt.y, -pt.z))
+            }
+            rings.append(ring)
+        }
+        let ringCount = rings[0].count
+        var vertices: [SCNVector3] = rings.flatMap { $0 }
+        var indices: [Int32] = []
+        for sIdx in 0..<(rings.count - 1) {
+            for r in 0..<ringCount {
+                let r2 = (r + 1) % ringCount
+                let a = Int32(sIdx * ringCount + r)
+                let b = Int32(sIdx * ringCount + r2)
+                let c = Int32((sIdx + 1) * ringCount + r)
+                let d = Int32((sIdx + 1) * ringCount + r2)
+                indices += [a, c, b, b, c, d]
+            }
+        }
+        // 两端封盖（扇形）
+        for (sIdx, flip) in [(0, true), (rings.count - 1, false)] {
+            let sec = sections[sIdx]
+            let center = Int32(vertices.count)
+            vertices.append(SCNVector3(sec.x, (sec.bottom + sec.top) / 2, 0))
+            for r in 0..<ringCount {
+                let r2 = (r + 1) % ringCount
+                let a = Int32(sIdx * ringCount + r)
+                let b = Int32(sIdx * ringCount + r2)
+                indices += flip ? [center, a, b] : [center, b, a]
+            }
+        }
+        // 平滑法线：面法线累加到顶点
+        var normals = [SCNVector3](repeating: SCNVector3(0, 0, 0),
+                                   count: vertices.count)
+        for t in stride(from: 0, to: indices.count, by: 3) {
+            let ia = Int(indices[t]), ib = Int(indices[t + 1]), ic = Int(indices[t + 2])
+            let a = vertices[ia], b = vertices[ib], c = vertices[ic]
+            let ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z
+            let vx = c.x - a.x, vy = c.y - a.y, vz = c.z - a.z
+            let nx = uy * vz - uz * vy
+            let ny = uz * vx - ux * vz
+            let nz = ux * vy - uy * vx
+            for idx in [ia, ib, ic] {
+                normals[idx].x += nx; normals[idx].y += ny; normals[idx].z += nz
+            }
+        }
+        normals = normals.map { n in
+            let len = max(sqrt(n.x * n.x + n.y * n.y + n.z * n.z), 0.0001)
+            return SCNVector3(n.x / len, n.y / len, n.z / len)
+        }
+        let geo = SCNGeometry(
+            sources: [SCNGeometrySource(vertices: vertices),
+                      SCNGeometrySource(normals: normals)],
+            elements: [SCNGeometryElement(indices: indices,
+                                          primitiveType: .triangles)])
         geo.materials = [mat]
         let node = SCNNode(geometry: geo)
         node.name = name
@@ -557,59 +681,28 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         return node
     }
 
-    private func bodyPath() -> UIBezierPath {
-        let p = UIBezierPath()
-        p.move(to: CGPoint(x: 2.28, y: 0.24))
-        p.addQuadCurve(to: CGPoint(x: 2.42, y: 0.44),
-                       controlPoint: CGPoint(x: 2.42, y: 0.28))
-        p.addQuadCurve(to: CGPoint(x: 2.38, y: 0.62),
-                       controlPoint: CGPoint(x: 2.43, y: 0.55))
-        p.addQuadCurve(to: CGPoint(x: 1.55, y: 0.84),
-                       controlPoint: CGPoint(x: 2.05, y: 0.72))
-        p.addQuadCurve(to: CGPoint(x: 0.60, y: 0.90),
-                       controlPoint: CGPoint(x: 1.05, y: 0.89))
-        p.addLine(to: CGPoint(x: -1.70, y: 0.93))
-        p.addQuadCurve(to: CGPoint(x: -2.40, y: 0.80),
-                       controlPoint: CGPoint(x: -2.25, y: 0.92))
-        p.addLine(to: CGPoint(x: -2.42, y: 0.46))
-        p.addQuadCurve(to: CGPoint(x: -2.22, y: 0.25),
-                       controlPoint: CGPoint(x: -2.42, y: 0.30))
-        p.addLine(to: CGPoint(x: -1.92, y: 0.24))
-        p.addLine(to: CGPoint(x: -1.87, y: 0.345))
-        // 后轮拱切口（圆心后轴，半径 0.44）
-        for i in 1...12 {
-            let a = Double.pi - Double(i) / 12 * Double.pi
-            p.addLine(to: CGPoint(x: -1.43 + 0.44 * cos(a),
-                                  y: 0.345 + 0.44 * sin(a)))
+    /// 沿折线放细管（腰线/窗框镀铬条贴合曲面）
+    private func tube(points: [SCNVector3], radius: CGFloat,
+                      mat: SCNMaterial, name: String) -> SCNNode {
+        let parent = SCNNode()
+        parent.name = name
+        for i in 0..<(points.count - 1) {
+            let a = points[i], b = points[i + 1]
+            let dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z
+            let len = sqrt(dx * dx + dy * dy + dz * dz)
+            let cyl = SCNCylinder(radius: radius, height: CGFloat(len))
+            cyl.materials = [mat]
+            let node = SCNNode(geometry: cyl)
+            node.name = name
+            node.position = SCNVector3((a.x + b.x) / 2, (a.y + b.y) / 2,
+                                       (a.z + b.z) / 2)
+            // 圆柱轴向是 Y，把 Y 轴转到折线方向
+            node.simdOrientation = simd_quatf(
+                from: SIMD3<Float>(0, 1, 0),
+                to: SIMD3<Float>(dx / len, dy / len, dz / len))
+            parent.addChildNode(node)
         }
-        p.addLine(to: CGPoint(x: -0.94, y: 0.24))
-        p.addLine(to: CGPoint(x: 0.98, y: 0.24))
-        p.addLine(to: CGPoint(x: 1.03, y: 0.345))
-        // 前轮拱切口
-        for i in 1...12 {
-            let a = Double.pi - Double(i) / 12 * Double.pi
-            p.addLine(to: CGPoint(x: 1.47 + 0.44 * cos(a),
-                                  y: 0.345 + 0.44 * sin(a)))
-        }
-        p.addLine(to: CGPoint(x: 1.98, y: 0.24))
-        p.close()
-        p.flatness = 0.004
-        return p
-    }
-
-    private func cabinPath() -> UIBezierPath {
-        let p = UIBezierPath()
-        p.move(to: CGPoint(x: 1.24, y: 0.85))
-        p.addQuadCurve(to: CGPoint(x: 0.30, y: 1.43),
-                       controlPoint: CGPoint(x: 0.78, y: 1.30))
-        p.addQuadCurve(to: CGPoint(x: -0.72, y: 1.45),
-                       controlPoint: CGPoint(x: -0.20, y: 1.48))
-        p.addQuadCurve(to: CGPoint(x: -1.94, y: 0.92),
-                       controlPoint: CGPoint(x: -1.38, y: 1.30))
-        p.addLine(to: CGPoint(x: -0.40, y: 0.87))
-        p.close()
-        p.flatness = 0.004
-        return p
+        return parent
     }
 
     private func buildCar() {
@@ -625,12 +718,72 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         let glassMat = pbr(UIColor(red: 0.05, green: 0.08, blue: 0.11, alpha: 1),
                            roughness: 0.08, metalness: 0.4)
 
-        // 车身下半部（长 4.84、高至腰线 0.93、宽约 1.78）
-        carNode.addChildNode(extruded(bodyPath(), depth: 1.78, chamfer: 0.16,
-                                      bodyMaterial, name: "body"))
-        // 座舱玻璃house（黑顶一体，宽约 1.38，坐在腰线内）
-        carNode.addChildNode(extruded(cabinPath(), depth: 1.38, chamfer: 0.15,
-                                      glassMat, name: "window"))
+        // 车身下半部曲面放样（24 款阿尔法 S5：长 4.82、宽 1.93 含镜、
+        // 车身半宽 0.93、腰线 0.86–0.92、低趴车头、后轮包宽）
+        let bodyTable: [LoftSection] = [
+            .init(x: -2.42, w: 0.80, bottom: 0.32, top: 0.80, ratio: 0.82),
+            .init(x: -2.25, w: 0.89, bottom: 0.25, top: 0.86, ratio: 0.87),
+            .init(x: -1.90, w: 0.925, bottom: 0.23, top: 0.90, ratio: 0.90),
+            .init(x: -1.43, w: 0.935, bottom: 0.22, top: 0.92, ratio: 0.92),
+            .init(x: -1.00, w: 0.93, bottom: 0.22, top: 0.92, ratio: 0.93),
+            .init(x: -0.40, w: 0.925, bottom: 0.22, top: 0.91, ratio: 0.94),
+            .init(x: 0.40, w: 0.925, bottom: 0.22, top: 0.90, ratio: 0.94),
+            .init(x: 1.00, w: 0.93, bottom: 0.22, top: 0.89, ratio: 0.94),
+            .init(x: 1.47, w: 0.93, bottom: 0.22, top: 0.86, ratio: 0.93),
+            .init(x: 1.90, w: 0.925, bottom: 0.22, top: 0.80, ratio: 0.92),
+            .init(x: 2.20, w: 0.90, bottom: 0.22, top: 0.72, ratio: 0.90),
+            .init(x: 2.38, w: 0.84, bottom: 0.24, top: 0.66, ratio: 0.86),
+            .init(x: 2.42, w: 0.72, bottom: 0.30, top: 0.60, ratio: 0.80),
+        ]
+        var bodyXs: [Float] = []
+        var bx: Float = -2.42
+        while bx <= 2.42 { bodyXs.append(bx); bx += 0.09 }
+        if bodyXs.last != 2.42 { bodyXs.append(2.42) }
+        carNode.addChildNode(loftNode(table: bodyTable, xs: bodyXs,
+                                      archCenters: [1.47, -1.43],
+                                      mat: bodyMaterial, name: "body"))
+        // 座舱玻璃house 曲面放样（黑悬浮顶、溜背、两端收窄，
+        // 坐在腰线内，侧面圆润不再是黑板）
+        let cabinTable: [LoftSection] = [
+            .init(x: -1.98, w: 0.52, bottom: 0.89, top: 0.94, ratio: 0.65),
+            .init(x: -1.70, w: 0.63, bottom: 0.87, top: 1.08, ratio: 0.72),
+            .init(x: -1.30, w: 0.70, bottom: 0.85, top: 1.28, ratio: 0.78),
+            .init(x: -0.80, w: 0.74, bottom: 0.84, top: 1.42, ratio: 0.83),
+            .init(x: -0.30, w: 0.76, bottom: 0.84, top: 1.46, ratio: 0.85),
+            .init(x: 0.30, w: 0.76, bottom: 0.84, top: 1.44, ratio: 0.84),
+            .init(x: 0.70, w: 0.74, bottom: 0.84, top: 1.34, ratio: 0.80),
+            .init(x: 1.05, w: 0.68, bottom: 0.84, top: 1.12, ratio: 0.75),
+            .init(x: 1.28, w: 0.55, bottom: 0.84, top: 0.92, ratio: 0.70),
+        ]
+        var cabinXs: [Float] = []
+        var cx2: Float = -1.98
+        while cx2 <= 1.28 { cabinXs.append(cx2); cx2 += 0.09 }
+        if cabinXs.last != 1.28 { cabinXs.append(1.28) }
+        carNode.addChildNode(loftNode(table: cabinTable, xs: cabinXs,
+                                      archCenters: [],
+                                      mat: glassMat, name: "window"))
+        // 窗框下沿镀铬条 + 车身腰线（细管贴合曲面）
+        for side: Float in [1, -1] {
+            carNode.addChildNode(tube(points: [
+                SCNVector3(1.15, 0.90, side * 0.62),
+                SCNVector3(0.70, 0.92, side * 0.73),
+                SCNVector3(0.0, 0.93, side * 0.75),
+                SCNVector3(-0.80, 0.93, side * 0.73),
+                SCNVector3(-1.50, 0.94, side * 0.65),
+                SCNVector3(-1.90, 0.94, side * 0.54),
+            ], radius: 0.012, mat: chromeMat, name: "window"))
+            carNode.addChildNode(tube(points: [
+                SCNVector3(2.05, 0.74, side * 0.905),
+                SCNVector3(1.40, 0.82, side * 0.925),
+                SCNVector3(0.40, 0.86, side * 0.92),
+                SCNVector3(-0.60, 0.87, side * 0.92),
+                SCNVector3(-1.50, 0.88, side * 0.93),
+                SCNVector3(-2.10, 0.84, side * 0.895),
+            ], radius: 0.008,
+               mat: pbr(UIColor(red: 0.45, green: 0.48, blue: 0.52, alpha: 1),
+                        roughness: 0.5),
+               name: "door"))
+        }
 
         // 前下包围笑脸进气 + 后下包围（贴合车头/车尾面，不外飘）
         carNode.addChildNode(box(0.10, 0.26, 1.28, blackMat, name: "body",
@@ -641,15 +794,13 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
                                  euler: SCNVector3(0, 0, 0.06), chamfer: 0.05))
 
         for side: Float in [1, -1] {
-            let z = side * 0.895
+            let z = side * 0.93
             // 侧裙（两轮拱之间贴合）
             carNode.addChildNode(box(1.86, 0.13, 0.04, blackMat, name: "door",
                                      pos: SCNVector3(0.02, 0.27, z), chamfer: 0.02))
             // 腰线 + 车门分缝 + 隐藏把手（贴车身侧面 z=±0.895）
             let lineMat = pbr(UIColor(red: 0.45, green: 0.48, blue: 0.52, alpha: 1),
                               roughness: 0.5)
-            carNode.addChildNode(box(2.9, 0.016, 0.015, lineMat, name: "door",
-                                     pos: SCNVector3(-0.15, 0.80, z)))
             carNode.addChildNode(box(0.014, 0.50, 0.015, lineMat, name: "door",
                                      pos: SCNVector3(0.58, 0.58, z)))
             carNode.addChildNode(box(0.014, 0.50, 0.015, lineMat, name: "door",
@@ -660,16 +811,16 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
                                      pos: SCNVector3(-0.60, 0.84, z)))
             // 车门热区（透明，点车门锁/解锁）
             let doorHit = box(1.9, 0.62, 0.08, blackMat, name: "door",
-                              pos: SCNVector3(-0.05, 0.58, side * 0.88))
+                              pos: SCNVector3(-0.05, 0.58, side * 0.92))
             doorHit.geometry?.materials = [transparentMat()]
             carNode.addChildNode(doorHit)
             // 轮拱内衬黑盘（填轮拱与轮胎间隙，轮子不悬空）
             for x: Float in [1.47, -1.43] {
-                let liner = SCNCylinder(radius: 0.435, height: 0.03)
+                let liner = SCNCylinder(radius: 0.46, height: 0.03)
                 liner.materials = [blackMat]
                 let ln = SCNNode(geometry: liner)
                 ln.eulerAngles.x = .pi / 2
-                ln.position = SCNVector3(x, 0.345, side * 0.80)
+                ln.position = SCNVector3(x, 0.345, side * 0.86)
                 ln.name = "body"
                 carNode.addChildNode(ln)
             }
@@ -681,10 +832,10 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         drlMat.diffuse.contents = UIColor(red: 0.85, green: 0.95, blue: 1.0, alpha: 1)
         for side: Float in [1, -1] {
             carNode.addChildNode(box(0.62, 0.055, 0.03, blackMat, name: "headlight",
-                                     pos: SCNVector3(2.02, 0.66, side * 0.895),
+                                     pos: SCNVector3(2.02, 0.66, side * 0.905),
                                      euler: SCNVector3(0, 0, -0.06), chamfer: 0.02))
             carNode.addChildNode(box(0.58, 0.028, 0.035, drlMat, name: "headlight",
-                                     pos: SCNVector3(2.03, 0.67, side * 0.90),
+                                     pos: SCNVector3(2.03, 0.67, side * 0.915),
                                      euler: SCNVector3(0, 0, -0.06), chamfer: 0.012))
             carNode.addChildNode(box(0.04, 0.05, 0.44, drlMat, name: "headlight",
                                      pos: SCNVector3(2.40, 0.63, side * 0.52),
@@ -736,7 +887,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         let cl = SCNSphere(radius: 0.035)
         cl.materials = [clMat]
         let clNode = SCNNode(geometry: cl)
-        clNode.position = SCNVector3(-1.72, 0.84, 0.90)
+        clNode.position = SCNVector3(-1.72, 0.84, 0.935)
         clNode.isHidden = true
         carNode.addChildNode(clNode)
         chargeLight = clNode

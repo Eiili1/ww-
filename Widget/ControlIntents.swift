@@ -28,6 +28,7 @@ enum WidgetControl {
         case .lock(let l): snap.locked = l
         case .ac(let on, _): snap.acOn = on
         case .window(let o): snap.windowOpen = o
+        case .trunk(let o): snap.trunkOpen = o
         default: break
         }
         snap.lastAction = "\(control.name)：已发送，执行中…"
@@ -58,6 +59,7 @@ enum WidgetControl {
             case .lock(let l): snap.locked = !l
             case .ac(let on, _): snap.acOn = !on
             case .window(let o): snap.windowOpen = !o
+            case .trunk(let o): snap.trunkOpen = !o
             default: break
             }
         }
@@ -67,6 +69,7 @@ enum WidgetControl {
             case .lock(let l): snap.locked = l
             case .ac(let on, _): snap.acOn = on
             case .window(let o): snap.windowOpen = o
+            case .trunk(let o): snap.trunkOpen = o
             default: break
             }
             snap.ready = true
@@ -132,6 +135,22 @@ struct WindowCarIntent: AppIntent {
 
     func perform() async throws -> some IntentResult {
         try await WidgetControl.run(.window(open: open))
+        return .result()
+    }
+}
+
+struct TrunkCarIntent: AppIntent {
+    static var title: LocalizedStringResource = "开/关后备箱"
+    static var description = IntentDescription("在桌面小组件上开或关后备箱")
+
+    @Parameter(title: "开后备箱")
+    var open: Bool
+
+    init() { open = true }
+    init(open: Bool) { self.open = open }
+
+    func perform() async throws -> some IntentResult {
+        try await WidgetControl.run(.trunk(open: open))
         return .result()
     }
 }
