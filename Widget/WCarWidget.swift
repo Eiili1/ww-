@@ -320,55 +320,62 @@ struct WCarWidgetView: View {
     }
 }
 
-/// 后备箱图标（自绘）：侧面车尾 + 尾门。关：尾门与车身齐平；
-/// 开：尾门上掀露出开口 + 上箭头。
+/// 后备箱图标（自绘车尾视角）：关=尾门面板线+把手+尾灯；
+/// 开=尾门上掀（薄荷色盖板）露出黑色开口，一眼能认。
 struct TrunkIcon: View {
     var open: Bool
     var color: Color
     var body: some View {
         Canvas { ctx, size in
-            let w = size.width, h = size.height
-            let cx = w / 2, cy = h / 2
-            var path = Path()
-            // 车身侧面轮廓（车头在左，车尾在右）
-            path.move(to: CGPoint(x: cx - 13, y: cy + 5))
-            path.addLine(to: CGPoint(x: cx - 12, y: cy - 1))
-            path.addQuadCurve(to: CGPoint(x: cx - 5, y: cy - 6),
-                              control: CGPoint(x: cx - 10, y: cy - 5))
-            path.addLine(to: CGPoint(x: cx + 3, y: cy - 6))
-            if open {
-                // 尾门上掀
-                path.addLine(to: CGPoint(x: cx + 12, y: cy - 11))
-                path.move(to: CGPoint(x: cx + 4, y: cy - 2))
-                path.addLine(to: CGPoint(x: cx + 12, y: cy + 1))
-                path.addLine(to: CGPoint(x: cx + 12, y: cy + 5))
-            } else {
-                path.addQuadCurve(to: CGPoint(x: cx + 12, y: cy + 1),
-                                  control: CGPoint(x: cx + 10, y: cy - 5))
-                path.addLine(to: CGPoint(x: cx + 12, y: cy + 5))
+            let cx = size.width / 2
+            let cy = size.height / 2 + (open ? 3 : 0)
+            func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+                CGPoint(x: cx + x, y: cy + y)
             }
-            path.addLine(to: CGPoint(x: cx - 13, y: cy + 5))
-            ctx.stroke(path, with: .color(color),
-                       style: StrokeStyle(lineWidth: 1.8, lineCap: .round,
+            // 车尾轮廓
+            var body = Path()
+            body.move(to: pt(-7, -7))
+            body.addLine(to: pt(7, -7))
+            body.addLine(to: pt(12, -1))
+            body.addLine(to: pt(12, 7))
+            body.addLine(to: pt(-12, 7))
+            body.addLine(to: pt(-12, -1))
+            body.closeSubpath()
+            ctx.stroke(body, with: .color(color),
+                       style: StrokeStyle(lineWidth: 2.2, lineCap: .round,
                                           lineJoin: .round))
-            // 车轮
-            for dx in [-7.0, 7.0] {
-                let r: CGFloat = 2.6
-                ctx.fill(Path(ellipseIn: CGRect(x: cx + dx - r, y: cy + 5 - r,
-                                                width: r * 2, height: r * 2)),
-                         with: .color(color))
-            }
             if open {
-                // 上箭头提示开启
-                var arrow = Path()
-                arrow.move(to: CGPoint(x: cx + 9, y: cy - 6))
-                arrow.addLine(to: CGPoint(x: cx + 9, y: cy - 12))
-                arrow.move(to: CGPoint(x: cx + 6.5, y: cy - 9.5))
-                arrow.addLine(to: CGPoint(x: cx + 9, y: cy - 12))
-                arrow.addLine(to: CGPoint(x: cx + 11.5, y: cy - 9.5))
-                ctx.stroke(arrow, with: .color(color),
-                           style: StrokeStyle(lineWidth: 1.8, lineCap: .round,
-                                              lineJoin: .round))
+                // 上掀的尾门盖板
+                var lid = Path()
+                lid.move(to: pt(-8, -13))
+                lid.addLine(to: pt(8, -13))
+                lid.addLine(to: pt(7, -8))
+                lid.addLine(to: pt(-7, -8))
+                lid.closeSubpath()
+                ctx.fill(lid, with: .color(color))
+                // 露出的后备箱开口
+                var hole = Path()
+                hole.move(to: pt(-7, -6.5))
+                hole.addLine(to: pt(7, -6.5))
+                hole.addLine(to: pt(9, -1))
+                hole.addLine(to: pt(-9, -1))
+                hole.closeSubpath()
+                ctx.fill(hole, with: .color(.black.opacity(0.55)))
+            } else {
+                // 后窗下沿 + 尾门面板线 + 把手
+                var lines = Path()
+                lines.move(to: pt(-6, -4)); lines.addLine(to: pt(6, -4))
+                lines.move(to: pt(-9, 0)); lines.addLine(to: pt(9, 0))
+                lines.move(to: pt(-2.5, 2.5)); lines.addLine(to: pt(2.5, 2.5))
+                ctx.stroke(lines, with: .color(color),
+                           style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
+            }
+            // 尾灯
+            for dx in [-10.0, 7.0] {
+                ctx.fill(Path(roundedRect: CGRect(x: cx + dx, y: cy + 3,
+                                                  width: 3, height: 2),
+                              cornerRadius: 0.8),
+                         with: .color(color))
             }
         }
         .frame(width: 34, height: 26)
