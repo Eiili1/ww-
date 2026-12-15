@@ -50,7 +50,7 @@ private var connectedPeripheral: CBPeripheral?
 override init() {
 super.init()
 // 进入本页才创建，系统此时弹蓝牙权限（Info.plist 已声明用途）
-central = CBCentralManager(delegate: self, queue:.main)
+central = CBCentralManager(delegate: self, queue: .main)
 }
 
 private func log(_ text: String) {
@@ -63,7 +63,7 @@ if logLines.count > 80 { logLines.removeFirst(logLines.count - 80)}
 // MARK: 扫描 / 连接
 
 func startScan() {
-guard central.state ==.poweredOn else {
+guard central.state == .poweredOn else {
 log("蓝牙未就绪（\(stateText)），无法扫描")
 return
 }
@@ -115,7 +115,7 @@ return
 }
 var count = 0
 for svc in svcs {
-for ch in svc.characteristics?? []
+for ch in svc.characteristics ?? []
 where ch.properties.contains(.read) {
 p.readValue(for: ch)
 count += 1
@@ -131,7 +131,7 @@ lines.append("\(d.name) RSSI=\(d.rssi) UUID=\(d.id.uuidString) " +
 "服务=[\(d.serviceUUIDs.joined(separator: ","))] " +
 "厂商数据=\(d.manufacturerHex) 可连接=\(d.connectable)")
 }
-if connectedID!= nil {
+if connectedID != nil {
 lines.append("已连接服务/特征：")
 for s in services {
 lines.append("服务 \(s.uuid)")
@@ -148,24 +148,24 @@ return lines.joined(separator: "\n")
 
 func centralManagerDidUpdateState(_ central: CBCentralManager) {
 switch central.state {
-case.poweredOn:
+case .poweredOn:
 stateText = "蓝牙已开启"
 log("蓝牙已开启")
-if devices.isEmpty && connectedID == nil &&!isScanning {
+if devices.isEmpty && connectedID == nil && !isScanning {
 startScan()
 }
-case.poweredOff:
+case .poweredOff:
 stateText = "蓝牙已关闭，请在系统设置/控制中心打开"
 isScanning = false
-case.unauthorized:
+case .unauthorized:
 stateText = "未授权蓝牙，请到 设置→W控车 打开蓝牙权限"
 isScanning = false
-case.unsupported:
+case .unsupported:
 stateText = "此设备不支持蓝牙低功耗"
 isScanning = false
-case.resetting:
+case .resetting:
 stateText = "蓝牙重置中…"
-case.unknown:
+case .unknown:
 stateText = "蓝牙状态未知…"
 @unknown default:
 stateText = "蓝牙状态异常"
@@ -178,9 +178,9 @@ advertisementData: [String: Any],
 rssi RSSI: NSNumber) {
 peripherals[peripheral.identifier] = peripheral
 let localName = advertisementData[CBAdvertisementDataLocalNameKey] as? String
-let name = localName?? peripheral.name?? "未命名设备"
+let name = localName ?? peripheral.name ?? "未命名设备"
 let svcUUIDs = (advertisementData[CBAdvertisementDataServiceUUIDsKey]
-as? [CBUUID])?.map { $0.uuidString}?? []
+as? [CBUUID])?.map { $0.uuidString} ?? []
 var mfrHex = ""
 if let mfr = advertisementData[CBAdvertisementDataManufacturerDataKey] as? Data {
 mfrHex = Self.hex(mfr, limit: 32)
@@ -188,7 +188,7 @@ mfrHex = Self.hex(mfr, limit: 32)
 let tx = (advertisementData[CBAdvertisementDataTxPowerLevelKey]
 as? NSNumber)?.intValue
 let connectable = (advertisementData[CBAdvertisementDataIsConnectable]
-as? NSNumber)?.boolValue?? false
+as? NSNumber)?.boolValue ?? false
 
 let device = BLEDevice(id: peripheral.identifier, name: name,
 rssi: RSSI.intValue, serviceUUIDs: svcUUIDs,
@@ -199,7 +199,7 @@ devices[idx] = device
 } else {
 devices.append(device)
 log("发现 \(name) RSSI=\(RSSI.intValue)" +
-(svcUUIDs.isEmpty? "": " 服务=\(svcUUIDs.joined(separator: ","))"))
+(svcUUIDs.isEmpty ? "" : " 服务=\(svcUUIDs.joined(separator: ","))"))
 }
 // 信号强的排前面，站在车旁时车辆广播通常最靠前
 devices.sort { $0.rssi > $1.rssi}
@@ -212,7 +212,7 @@ connectedID = peripheral.identifier
 connectedPeripheral = peripheral
 peripheral.delegate = self
 services = []
-log("已连接 \(peripheral.name?? peripheral.identifier.uuidString)，发现服务中…")
+log("已连接 \(peripheral.name ?? peripheral.identifier.uuidString)，发现服务中…")
 peripheral.discoverServices(nil)
 }
 
@@ -220,7 +220,7 @@ func centralManager(_ central: CBCentralManager,
 didFailToConnect peripheral: CBPeripheral,
 error: Error?) {
 connectingID = nil
-log("连接失败：\(error?.localizedDescription?? "未知错误")")
+log("连接失败：\(error?.localizedDescription ?? "未知错误")")
 }
 
 func centralManager(_ central: CBCentralManager,
@@ -232,8 +232,8 @@ connectedPeripheral = nil
 services = []
 }
 connectingID = nil
-log("已断开 \(peripheral.name?? peripheral.identifier.uuidString)" +
-(error.map { "（\($0.localizedDescription)）"}?? ""))
+log("已断开 \(peripheral.name ?? peripheral.identifier.uuidString)" +
+(error.map { "（\($0.localizedDescription)）"} ?? ""))
 }
 
 // MARK: CBPeripheralDelegate
@@ -244,7 +244,7 @@ if let error {
 log("发现服务失败：\(error.localizedDescription)")
 return
 }
-let svcs = peripheral.services?? []
+let svcs = peripheral.services ?? []
 services = svcs.map { BLEServiceInfo(id: $0.uuid.uuidString,
 uuid: $0.uuid.uuidString)}
 log("发现 \(svcs.count) 个服务")
@@ -260,7 +260,7 @@ if let error {
 log("发现特征失败（\(service.uuid.uuidString)）：\(error.localizedDescription)")
 return
 }
-let chars = service.characteristics?? []
+let chars = service.characteristics ?? []
 let infos = chars.map { ch in
 BLECharacteristicInfo(
 id: service.uuid.uuidString + "/" + ch.uuid.uuidString,
@@ -280,16 +280,16 @@ peripheral.readValue(for: ch)
 func peripheral(_ peripheral: CBPeripheral,
 didUpdateValueFor characteristic: CBCharacteristic,
 error: Error?) {
-let svcUUID = characteristic.service?.uuid.uuidString?? ""
+let svcUUID = characteristic.service?.uuid.uuidString ?? ""
 let text: String
 if let error {
 text = "读取失败：\(error.localizedDescription)"
 } else if let data = characteristic.value,!data.isEmpty {
-let ascii = String(bytes: data, encoding:.utf8)?? ""
-let printable =!ascii.isEmpty && ascii.unicodeScalars.allSatisfy {
+let ascii = String(bytes: data, encoding: .utf8) ?? ""
+let printable = !ascii.isEmpty && ascii.unicodeScalars.allSatisfy {
 $0.value >= 0x20 && $0.value < 0x7F
 }
-text = Self.hex(data, limit: 64) + (printable? " \"\(ascii)\"": "")
+text = Self.hex(data, limit: 64) + (printable ? " \"\(ascii)\"" : "")
 } else {
 text = "（空值）"
 }
@@ -319,7 +319,7 @@ if p.contains(.notify) { parts.append("通知")}
 if p.contains(.indicate) { parts.append("指示")}
 if p.contains(.broadcast) { parts.append("广播")}
 if p.contains(.authenticatedSignedWrites) { parts.append("签名写")}
-return parts.isEmpty? "无": parts.joined(separator: "/")
+return parts.isEmpty ? "无" : parts.joined(separator: "/")
 }
 }
 
@@ -331,8 +331,8 @@ struct BluetoothScanPage: View {
 @State private var copied = false
 
 private var filtered: [BLEDevice] {
-let f = filter.trimmingCharacters(in:.whitespaces).lowercased()
-guard!f.isEmpty else { return ble.devices}
+let f = filter.trimmingCharacters(in: .whitespaces).lowercased()
+guard !f.isEmpty else { return ble.devices}
 return ble.devices.filter {
 $0.name.lowercased().contains(f)
 || $0.id.uuidString.lowercased().contains(f)
@@ -359,18 +359,18 @@ deviceRow(device)
 }
 }.card()
 }
-if ble.connectedID!= nil {
+if ble.connectedID != nil {
 sectionTitle("已连接设备的服务 / 特征")
 if ble.services.isEmpty {
 Text("服务发现中…").foregroundColor(Theme.ink3)
 } else {
-VStack(alignment:.leading, spacing: 12) {
+VStack(alignment: .leading, spacing: 12) {
 ForEach(ble.services) { svc in
 serviceBlock(svc)
 }
 Button { ble.rereadAll()} label: {
 Text("重新读取全部可读特征")
-.frame(maxWidth:.infinity).padding(.vertical, 10)
+.frame(maxWidth: .infinity).padding(.vertical, 10)
 }
 .background(Theme.tile).cornerRadius(12)
 .foregroundColor(Theme.mint)
@@ -378,13 +378,13 @@ Text("重新读取全部可读特征")
 }
 }
 sectionTitle("日志")
-VStack(alignment:.leading, spacing: 6) {
+VStack(alignment: .leading, spacing: 6) {
 if ble.logLines.isEmpty {
 Text("暂无日志").font(.caption).foregroundColor(Theme.ink3)
 } else {
 ForEach(Array(ble.logLines.enumerated()), id: \.offset) { _, line in
 Text(line)
-.font(.system(size: 11, design:.monospaced))
+.font(.system(size: 11, design: .monospaced))
 .foregroundColor(Theme.ink2)
 .fixedSize(horizontal: false, vertical: true)
 }
@@ -393,8 +393,8 @@ Button {
 UIPasteboard.general.string = ble.summaryText()
 copied = true
 } label: {
-Text(copied? "已复制，粘贴发给 Muse 看": "复制扫描结果")
-.frame(maxWidth:.infinity).padding(.vertical, 10)
+Text(copied ? "已复制，粘贴发给 Muse 看" : "复制扫描结果")
+.frame(maxWidth: .infinity).padding(.vertical, 10)
 }
 .background(Theme.tile).cornerRadius(12)
 .foregroundColor(Theme.mint)
@@ -407,15 +407,15 @@ Text("说明：这是蓝牙钥匙的探路验证页，只扫描、连接、读�
 }
 
 private var statusCard: some View {
-VStack(alignment:.leading, spacing: 12) {
+VStack(alignment: .leading, spacing: 12) {
 HStack(spacing: 12) {
 Image(systemName: "antenna.radiowaves.left.and.right")
 .font(.system(size: 20)).foregroundColor(Theme.mint)
 .frame(width: 44, height: 44)
 .background(Theme.tile).cornerRadius(12)
-VStack(alignment:.leading, spacing: 3) {
+VStack(alignment: .leading, spacing: 3) {
 Text(ble.stateText).font(.body.weight(.medium))
-Text(ble.isScanning? "扫描中…信号实时更新"
+Text(ble.isScanning ? "扫描中…信号实时更新"
 : "点开始扫描，站在车旁效果最好")
 .font(.caption).foregroundColor(Theme.ink3)
 }
@@ -425,12 +425,12 @@ if ble.isScanning { ProgressView()}
 Button {
 if ble.isScanning { ble.stopScan()} else { ble.startScan()}
 } label: {
-Text(ble.isScanning? "停止扫描": "开始扫描")
-.frame(maxWidth:.infinity).padding(.vertical, 12)
+Text(ble.isScanning ? "停止扫描" : "开始扫描")
+.frame(maxWidth: .infinity).padding(.vertical, 12)
 }
-.background(ble.isScanning? Theme.tile: Theme.mint)
+.background(ble.isScanning ? Theme.tile : Theme.mint)
 .cornerRadius(14)
-.foregroundColor(ble.isScanning? Theme.ink:.white)
+.foregroundColor(ble.isScanning ? Theme.ink : .white)
 }.card()
 }
 
@@ -438,8 +438,8 @@ private func deviceRow(_ device: BLEDevice) -> some View {
 let isConnected = ble.connectedID == device.id
 let isConnecting = ble.connectingID == device.id
 return Button { ble.toggleConnect(device)} label: {
-HStack(alignment:.top, spacing: 12) {
-VStack(alignment:.leading, spacing: 4) {
+HStack(alignment: .top, spacing: 12) {
+VStack(alignment: .leading, spacing: 4) {
 HStack(spacing: 8) {
 Text(device.name)
 .font(.body.weight(.medium))
@@ -456,27 +456,27 @@ Text("连接中…").font(.caption2)
 }
 }
 Text(device.id.uuidString)
-.font(.system(size: 10, design:.monospaced))
+.font(.system(size: 10, design: .monospaced))
 .foregroundColor(Theme.ink3).lineLimit(1)
-if!device.serviceUUIDs.isEmpty {
+if !device.serviceUUIDs.isEmpty {
 Text("服务：\(device.serviceUUIDs.joined(separator: ", "))")
 .font(.caption2).foregroundColor(Theme.ink2)
 .fixedSize(horizontal: false, vertical: true)
 }
-if!device.manufacturerHex.isEmpty {
+if !device.manufacturerHex.isEmpty {
 Text("厂商数据：\(device.manufacturerHex)")
-.font(.system(size: 10, design:.monospaced))
+.font(.system(size: 10, design: .monospaced))
 .foregroundColor(Theme.ink3)
 .fixedSize(horizontal: false, vertical: true)
 }
-Text(device.connectable? "可连接 · 点按连接试读"
+Text(device.connectable ? "可连接 · 点按连接试读"
 : "广播不可连接（仅广播）")
 .font(.caption2).foregroundColor(Theme.ink3)
 }
 Spacer()
 VStack(spacing: 2) {
 Text("\(device.rssi)")
-.font(.system(size: 18, weight:.semibold, design:.rounded))
+.font(.system(size: 18, weight: .semibold, design: .rounded))
 .foregroundColor(rssiColor(device.rssi))
 Text("dBm").font(.caption2).foregroundColor(Theme.ink3)
 }
@@ -487,22 +487,22 @@ Text("dBm").font(.caption2).foregroundColor(Theme.ink3)
 }
 
 private func serviceBlock(_ svc: BLEServiceInfo) -> some View {
-VStack(alignment:.leading, spacing: 6) {
+VStack(alignment: .leading, spacing: 6) {
 Text("服务 \(svc.uuid)")
-.font(.system(size: 12, weight:.semibold, design:.monospaced))
+.font(.system(size: 12, weight: .semibold, design: .monospaced))
 .foregroundColor(Theme.ink)
 .fixedSize(horizontal: false, vertical: true)
 if svc.characteristics.isEmpty {
 Text(" 特征发现中…").font(.caption).foregroundColor(Theme.ink3)
 }
 ForEach(svc.characteristics) { ch in
-VStack(alignment:.leading, spacing: 2) {
+VStack(alignment: .leading, spacing: 2) {
 Text("特征 \(ch.uuid) [\(ch.properties)]")
-.font(.system(size: 11, design:.monospaced))
+.font(.system(size: 11, design: .monospaced))
 .foregroundColor(Theme.ink2)
 .fixedSize(horizontal: false, vertical: true)
 Text(ch.valueText)
-.font(.system(size: 11, design:.monospaced))
+.font(.system(size: 11, design: .monospaced))
 .foregroundColor(Theme.mint)
 .fixedSize(horizontal: false, vertical: true)
 }.padding(.leading, 10)
