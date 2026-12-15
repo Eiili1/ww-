@@ -45,6 +45,10 @@ targets:
             CFBundleIconFiles:
               - AppIcon60x60
         UILaunchScreen: {}
+        CFBundleURLTypes:
+          - CFBundleURLName: com.wcard.arcfox
+            CFBundleURLSchemes:
+              - wcar
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
         UIApplicationSceneManifest:

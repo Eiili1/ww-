@@ -34,6 +34,7 @@ enum WidgetControl {
             switch control {
             case .lock(let l): snap.locked = l
             case .ac(let on, _): snap.acOn = on
+            case .window(let o): snap.windowOpen = o
             default: break
             }
             snap.ready = true
@@ -83,6 +84,22 @@ struct FindCarIntent: AppIntent {
 
     func perform() async throws -> some IntentResult {
         try await WidgetControl.run(.find)
+        return .result()
+    }
+}
+
+struct WindowCarIntent: AppIntent {
+    static var title: LocalizedStringResource = "开/关车窗"
+    static var description = IntentDescription("在桌面小组件上开窗或关窗")
+
+    @Parameter(title: "开窗")
+    var open: Bool
+
+    init() { open = false }
+    init(open: Bool) { self.open = open }
+
+    func perform() async throws -> some IntentResult {
+        try await WidgetControl.run(.window(open: open))
         return .result()
     }
 }

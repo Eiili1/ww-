@@ -64,7 +64,8 @@ final class AppState: ObservableObject {
         if let state {
             snap.soc = state.soc; snap.rangeKm = state.rangeKm
             snap.odoKm = state.odoKm; snap.locked = state.locked
-            snap.acOn = state.acOn
+            snap.acOn = state.acOn; snap.windowOpen = state.windowOpen
+            snap.charging = state.charging; snap.speedKmh = state.speedKmh
             snap.updatedAt = Date()
         }
         snap.modelName = Prefs.modelName.isEmpty ? snap.modelName : Prefs.modelName
@@ -85,6 +86,16 @@ final class AppState: ObservableObject {
         } else {
             widgetSyncText = "共享区可写、已登录，但车况快照还没写进去。点右上角刷新一次车况。"
         }
+    }
+
+    /// 逆地理编码地址写进小组件快照（小组件位置行显示）
+    func updateWidgetAddress(_ address: String) {
+        guard !address.isEmpty else { return }
+        var snap = CarSnapshot.load()
+        guard snap.address != address else { return }
+        snap.address = address
+        snap.save()
+        WidgetCenter.shared.reloadAllTimelines()
     }
 
     /// 是否任务取消（下拉刷新松手/切页/回后台都会取消请求，不是真错误）

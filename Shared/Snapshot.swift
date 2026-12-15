@@ -7,6 +7,11 @@ struct CarSnapshot: Codable {
     var odoKm: Double?
     var locked: Bool?
     var acOn: Bool?
+    var windowOpen: Bool?
+    var charging: Bool?
+    var speedKmh: Double?
+    /// 逆地理编码后的车辆位置地址（App 刷新时写入）
+    var address: String?
     var modelName: String?
     /// App 已登录并同步过 token/VIN，小组件可直接控车
     var ready: Bool?
