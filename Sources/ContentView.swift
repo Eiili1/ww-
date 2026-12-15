@@ -92,6 +92,22 @@ struct GlassGroup<Content: View>: View {
     }
 }
 
+// MARK: - 主页车图 → 全屏3D zoom 转场（iOS 18+，旧系统普通 push）
+extension View {
+    @ViewBuilder
+    func car3DZoomSource(_ ns: Namespace.ID) -> some View {
+        if #available(iOS 18, *) {
+            self.matchedTransitionSource(id: "car3d", in: ns)
+        } else { self }
+    }
+    @ViewBuilder
+    func car3DZoomDestination(_ ns: Namespace.ID) -> some View {
+        if #available(iOS 18, *) {
+            self.navigationTransition(.zoom(sourceID: "car3d", in: ns))
+        } else { self }
+    }
+}
+
 struct ContentView: View {
     @EnvironmentObject var state: AppState
     var body: some View {
@@ -219,7 +235,8 @@ struct MainTabView: View {
     @State private var address = ""
     var body: some View {
         VStack(spacing: 0) {
-            if state.busy || !state.errorText.isEmpty || !state.statusText.isEmpty {
+            if !state.immersive3D
+                && (state.busy || !state.errorText.isEmpty || !state.statusText.isEmpty) {
                 statusLine.padding(.horizontal, 16).padding(.top, 8)
             }
             TabView(selection: $tab) {
@@ -425,6 +442,7 @@ struct VehiclePage: View {
     @Binding var confirm: ArcApi.Control?
     var address: String
     @Environment(\.colorScheme) private var scheme
+    @Namespace private var car3DZoom   // 主页车图 → 全屏3D车模 zoom 转场
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 16) {
@@ -499,9 +517,10 @@ struct VehiclePage: View {
             }
             Spacer(minLength: 0)
             NavigationLink {
-                Car3DPage()
+                Car3DPage().car3DZoomDestination(car3DZoom)
             } label: {
                 carImage(CarImages.top, height: 200)
+                    .car3DZoomSource(car3DZoom)
                     .overlay(alignment: .bottomTrailing) {
                         HStack(spacing: 3) {
                             Image(systemName: "rotate.3d").font(.caption2)

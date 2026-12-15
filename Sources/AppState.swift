@@ -28,6 +28,7 @@ final class AppState: ObservableObject {
     @Published var widgetSyncText = "尚未同步"
     /// 最近一次成功刷新车况的本地时间（与车辆数据时间区分显示）
     @Published var lastRefreshAt: Date?
+    @Published var immersive3D = false   // 3D看车整页沉浸时藏顶部状态行
     private var autoRefreshTask: Task<Void, Never>?
     private var refreshing = false
 

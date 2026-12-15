@@ -64,6 +64,7 @@ struct GraffitiPoint3D: Codable {
 struct Car3DPage: View {
     @EnvironmentObject var state: AppState
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dismiss) private var dismiss
     @AppStorage("car3d.paint") private var paintIndex = 1
     @State private var mode: Car3DMode = .rotate
     @State private var confirm: ConfirmKind?
@@ -89,42 +90,10 @@ struct Car3DPage: View {
         carPaints[min(max(paintIndex, 0), carPaints.count - 1)]
     }
 
+    // 整页沉浸：车模全屏铺满（背景展台全屏），隐藏导航栏与底部标签栏，
+    // 返回 / 模式 / 颜色 / 状态芯片全部液态玻璃悬浮在车模上。
     var body: some View {
-        ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 14) {
-                Picker("模式", selection: $mode) {
-                    ForEach(Car3DMode.allCases) { m in Text(m.title).tag(m) }
-                }
-                .pickerStyle(.segmented)
-                carCard
-                paintRow
-                if mode == .draw {
-                    brushCard
-                } else if mode == .control {
-                    controlHintCard
-                } else {
-                    statusCard
-                }
-                Text("真 3D 车模（按实车尺寸建模）。手指上下左右拖动旋转，双指缩放。")
-                    .font(.footnote).foregroundColor(Theme.ink3)
-            }
-            .padding(.horizontal, 16).padding(.vertical, 12)
-        }
-        .background(Theme.bg.ignoresSafeArea())
-        .navigationTitle("3D看车")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.visible, for: .navigationBar)
-        .navigationBarBackButtonHidden(false)
-        .confirmationDialog(confirmTitle, isPresented: Binding(
-            get: { confirm != nil }, set: { if !$0 { confirm = nil } }),
-            titleVisibility: .visible) {
-            Button(confirmActionTitle) { runConfirm() }
-            Button("取消", role: .cancel) { confirm = nil }
-        }
-    }
-
-    private var carCard: some View {
-        ZStack(alignment: .bottom) {
+        ZStack {
             CarSceneView(paint: paint.ui,
                          dark: scheme == .dark,
                          mode: mode,
@@ -138,23 +107,98 @@ struct Car3DPage: View {
                          onPartTap: { handlePartTap($0) },
                          onWindowSwipe: { open in confirm = .window(open) },
                          onGraffitiSaved: { graffitiNote = "涂鸦已保存" })
-            HStack(spacing: 6) {
-                chip(car?.locked == true ? "已锁车" : "未锁车",
-                     icon: car?.locked == true ? "lock.fill" : "lock.open.fill")
-                chip(car?.windowOpen == true ? "车窗开" : "车窗关", icon: "macwindow")
-                if car?.charging == true { chip("充电中", icon: "bolt.fill") }
+                .ignoresSafeArea()
+            VStack(spacing: 10) {
+                topBar
+                modeBar
                 Spacer()
-                Text(mode == .rotate ? "拖动旋转 · 双指缩放"
-                     : mode == .control ? "点车门/玻璃/车尾控车"
-                     : "在车身上涂鸦")
-                    .font(.caption2).foregroundColor(Theme.ink3)
+                statusChips
+                bottomPanel
             }
-            .padding(12)
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 12)
         }
-        .frame(height: 420)
-        .clipShape(RoundedRectangle(cornerRadius: 22))
-        .overlay(RoundedRectangle(cornerRadius: 22)
-            .stroke(Theme.stroke, lineWidth: 1))
+        .toolbar(.hidden, for: .navigationBar)
+        .toolbar(.hidden, for: .tabBar)
+        .navigationBarBackButtonHidden(true)
+        .onAppear { state.immersive3D = true }
+        .onDisappear { state.immersive3D = false }
+        .confirmationDialog(confirmTitle, isPresented: Binding(
+            get: { confirm != nil }, set: { if !$0 { confirm = nil } }),
+            titleVisibility: .visible) {
+            Button(confirmActionTitle) { runConfirm() }
+            Button("取消", role: .cancel) { confirm = nil }
+        }
+    }
+
+    private var topBar: some View {
+        HStack(spacing: 10) {
+            Button { dismiss() } label: {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundColor(Theme.ink)
+                    .frame(width: 44, height: 44)
+                    .liquidGlassCircle()
+            }
+            Text("3D看车")
+                .font(.headline)
+                .padding(.horizontal, 16).padding(.vertical, 10)
+                .liquidGlass(cornerRadius: 22)
+            Spacer()
+            Text(mode == .rotate ? "拖动旋转 · 双指缩放"
+                 : mode == .control ? "点车门/玻璃/车尾控车"
+                 : "在车身上涂鸦")
+                .font(.caption)
+                .padding(.horizontal, 12).padding(.vertical, 8)
+                .liquidGlass(cornerRadius: 18)
+        }
+    }
+
+    private var modeBar: some View {
+        GlassGroup {
+            HStack(spacing: 6) {
+                ForEach(Car3DMode.allCases) { m in
+                    Button { mode = m } label: {
+                        Text(m.title)
+                            .font(.subheadline.weight(mode == m ? .semibold : .regular))
+                            .foregroundColor(mode == m ? .white : Theme.ink)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
+                            .liquidGlass(cornerRadius: 20,
+                                         tint: mode == m ? Theme.mint : nil,
+                                         interactive: true)
+                    }
+                }
+            }
+        }
+    }
+
+    private var statusChips: some View {
+        HStack(spacing: 6) {
+            chip(car?.locked == true ? "已锁车" : "未锁车",
+                 icon: car?.locked == true ? "lock.fill" : "lock.open.fill")
+            chip(car?.windowOpen == true ? "车窗开" : "车窗关", icon: "macwindow")
+            if car?.charging == true { chip("充电中", icon: "bolt.fill") }
+            Spacer()
+        }
+    }
+
+    private var bottomPanel: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            paintRow
+            if mode == .draw {
+                brushControls
+            } else if mode == .control {
+                Text("点车门锁/解锁 · 点玻璃或上下滑升降车窗 · 点车尾开后备箱 · 点车灯暂无远程接口")
+                    .font(.caption).foregroundColor(Theme.ink2)
+            } else {
+                Text("状态跟随实车：锁车折叠后视镜、车窗开侧窗降下。切「交互控车」直接点车模控车。")
+                    .font(.caption).foregroundColor(Theme.ink2)
+            }
+        }
+        .padding(14)
+        .liquidGlass(cornerRadius: 24)
     }
 
     private var paintRow: some View {
@@ -174,34 +218,9 @@ struct Car3DPage: View {
             }
             Spacer()
         }
-        .padding(.horizontal, 4)
     }
 
-    private var statusCard: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("状态跟随实车：\(car?.locked == true ? "已锁车" : "未锁车") · 车窗\(car?.windowOpen == true ? "开" : "关")\(car?.charging == true ? " · 充电中" : "")")
-                .font(.subheadline)
-            Text("锁车时后视镜折叠、车窗开时侧窗降下。切「交互控车」直接点车模控车。")
-                .font(.caption).foregroundColor(Theme.ink3)
-        }
-        .card()
-    }
-
-    private var controlHintCard: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("点车门：锁车 / 解锁")
-            Text("点玻璃或在玻璃上上下滑：升降车窗")
-            Text("点车尾：开后备箱")
-            Text("点车灯：暂无远程接口，仅提示")
-                .foregroundColor(Theme.ink3)
-            Text("拖动空白处仍可旋转看车。")
-                .foregroundColor(Theme.ink3)
-        }
-        .font(.subheadline)
-        .card()
-    }
-
-    private var brushCard: some View {
+    private var brushControls: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
                 ForEach(Array(brushColors.enumerated()), id: \.offset) { i, c in
@@ -242,10 +261,7 @@ struct Car3DPage: View {
                     Text(graffitiNote).font(.caption2).foregroundColor(Theme.ok)
                 }
             }
-            Text("直接在车身上拖动涂鸦，旋转跟随、自动保存；拖空白处旋转。")
-                .font(.caption2).foregroundColor(Theme.ink3)
         }
-        .card()
     }
 
     private func chip(_ text: String, icon: String) -> some View {
