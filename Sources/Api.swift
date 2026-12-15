@@ -209,7 +209,7 @@ enum ArcApi {
     }
 
     // MARK: 车况
-    static let stateKeys = "gps,kmTotal,limitedDriving,current,chargingleft,soc,insideTemperature,outsideTemperature,chrgDchaPwrDisp,chrgDmPwr,vehSpd,status.S3,status.S4,status.S47,status.S49,status.S50,status.S51,status.S52,status.S67,status.S75,status.S76,status.S77,status.S80,status.S89,status.S105,status.S109,status.S112,status.S116,status.S128,status.statusDataSendTime"
+    static let stateKeys = "gps,kmTotal,limitedDriving,current,chargingleft,soc,insideTemperature,outsideTemperature,chrgDchaPwrDisp,chrgDmPwr,chargingPower,batteryVoltage,packVoltage,totalVoltage,hvVoltage,battVolt,chrgVoltage,voltage,minBatteryTemp,battTemp,vehSpd,status.S3,status.S4,status.S47,status.S49,status.S50,status.S51,status.S52,status.S67,status.S75,status.S76,status.S77,status.S80,status.S89,status.S105,status.S109,status.S112,status.S116,status.S128,status.statusDataSendTime"
 
     static func carState(vin: String, token: String) async throws -> ApiResult {
         var tk = token

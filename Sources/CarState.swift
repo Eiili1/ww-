@@ -15,6 +15,11 @@ struct CarState {
     var acOn: Bool?
     var sentryOn: Bool?
     var charging: Bool?
+    var plugged: Bool?
+    var chargeVoltage: Double?
+    /// 有效充电功率：上报功率优先，为 0 时用 |电流|×电压估算
+    var effectivePowerKw: Double?
+    var powerEstimated = false
     var chargePowerKw: Double?
     var chargeLeftMin: Double?
     var tireText: String?
@@ -43,7 +48,7 @@ struct CarState {
         s.outsideTemp = num(["outsideTemperature", "outTemperature", "outsideTemp", "exteriorTemperature"])
         if s.outsideTemp == 0 { s.outsideTemp = nil }  // 服务端无数据时回 0，不显示假 0
         s.speedKmh = num(["vehSpd", "speed"])
-        s.chargePowerKw = num(["chrgDchaPwrDisp", "chrgDmPwr", "chargePower"])
+        s.chargePowerKw = num(["chrgDchaPwrDisp", "chrgDmPwr", "chargingPower", "chargePower"])
         s.chargeLeftMin = num(["chargingleft", "chargeLeftTime", "remainingChargeTime"])
 
         // 门锁：S4=0 已锁 / S4=1 未锁；无 S4 时看 S3，再看四门 S49-S52 全 4
@@ -77,10 +82,31 @@ struct CarState {
             s.sentryOn = on
         }
 
-        // 充电：功率>0 或 S47/S89/S109 任一非 0
-        let chargeCodes = ["S47", "S89", "S109"].map { str([$0]) }.filter { !$0.isEmpty }
-        if let p = s.chargePowerKw, p > 0 { s.charging = true }
-        else if !chargeCodes.isEmpty { s.charging = chargeCodes.contains { $0 != "0" } }
+        s.chargeCurrent = num(["current", "chargeCurrent", "batteryCurrent",
+                               "packCurrent", "chrgCurrent", "chrgCurrentDisp"])
+        // 充电状态（核对安卓版 ChargeCache/HomeBinder）：
+        // S47=充电上限SOC，S89=插枪(>=1已插)，S109=电池温度兜底。
+        // 旧逻辑把 S47 非零当充电中，导致上限 90% 时永远显示充电中、功率却为 0。
+        // 安卓版判定：功率>0 或电流>0 才算充电中。
+        let s47 = anyDouble(deepFind(json, keys: ["S47"]))
+        if let v = s47, v >= 0, v <= 100 { s.chargeLimit = v }
+        let s89 = str(["S89"])
+        if !s89.isEmpty { s.plugged = (anyDouble(deepFind(json, keys: ["S89"])) ?? 0) >= 1 }
+        s.chargeVoltage = num(["batteryVoltage", "packVoltage", "totalVoltage",
+                               "hvVoltage", "battVolt", "chrgVoltage", "voltage"])
+        if let v = s.chargeVoltage, v <= 0 { s.chargeVoltage = nil }
+        let rawPower = s.chargePowerKw ?? 0
+        let rawCurrent = s.chargeCurrent ?? 0
+        if rawPower != 0 {
+            s.effectivePowerKw = abs(rawPower)
+        } else if rawCurrent != 0 {
+            // 功率为 0 用电流×电压估算；电压没上报时按 400V 平台估算并注明
+            s.effectivePowerKw = abs(rawCurrent) * (s.chargeVoltage ?? 400) / 1000
+            s.powerEstimated = true
+        }
+        if s.effectivePowerKw != nil || s.plugged != nil {
+            s.charging = (s.effectivePowerKw ?? 0) > 0.05
+        }
 
         // 胎压：status.S105 每轮是嵌套对象 {TPV: 227}（安卓 l0 逻辑），
         // 也兼容直接数值/字符串；值<10 视为 bar 转 kPa
@@ -100,9 +126,15 @@ struct CarState {
                     .joined(separator: " / ")
             }
         }
-        s.chargeLimit = num(["chargeLimit", "chargingLimit", "socLimit", "targetSoc"])
-        s.batteryTemp = num(["batteryTemperature", "battTemp", "packTemperature"])
-        s.chargeCurrent = num(["current", "chargeCurrent", "chrgCurrent"])
+        if s.chargeLimit == nil {
+            s.chargeLimit = num(["maxSocPercent", "chrgLimitSoc", "socLimit",
+                                 "chargeLimitSoc", "chargeLimit", "chargingLimit", "targetSoc"])
+        }
+        s.batteryTemp = num(["minBatteryTemp", "minBattTemp", "batteryMinTemp",
+                             "battTempMin", "batteryTemperature", "battTemp", "packTemperature"])
+        if s.batteryTemp == nil || s.batteryTemp == 0 {
+            s.batteryTemp = anyDouble(deepFind(json, keys: ["S109"]))  // 安卓版兜底
+        }
         if s.tireText == nil {
             var tires: [String] = []
             for k in ["tirePressureLF", "tirePressureRF", "tirePressureLR", "tirePressureRR"] {

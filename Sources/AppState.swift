@@ -20,6 +20,9 @@ final class AppState: ObservableObject {
     }
 
     private var pendingUserIds: [String] = []
+    private var chargeSamplingTask: Task<Void, Never>?
+    /// 充电功率曲线采样点（充电页画图）
+    @Published var chargeSamples: [ChargeSample] = ChargeCurveStore.load()
 
     init() {
         // 把 token/VIN 同步进 App Group 共享区，小组件才能直接控车
@@ -159,6 +162,13 @@ final class AppState: ObservableObject {
             }
             let state = CarState.parse(r.json)
             car = state
+            // 充电中采样功率画曲线；并启动每分钟自动刷新采样（App 前台时）
+            if state.charging == true, let kw = state.effectivePowerKw {
+                ChargeCurveStore.record(kw: kw, soc: state.soc,
+                                        estimated: state.powerEstimated)
+                chargeSamples = ChargeCurveStore.load()
+                startChargeSampling()
+            }
             var snap = CarSnapshot.load()  // 保留小组件的最近操作结果
             snap.soc = state.soc; snap.rangeKm = state.rangeKm
             snap.odoKm = state.odoKm; snap.locked = state.locked
@@ -171,6 +181,20 @@ final class AppState: ObservableObject {
             if !silent { statusText = "车况已更新" }
             busy = false
         } catch { fail(error) }
+    }
+
+    /// 充电时每 60 秒自动刷新一次车况采样功率；不充电了自动停。
+    /// iOS 后台会挂起，曲线只记录 App 打开期间的采样，界面已注明。
+    private func startChargeSampling() {
+        guard chargeSamplingTask == nil else { return }
+        chargeSamplingTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 60_000_000_000)
+                guard let self, self.car?.charging == true else { break }
+                await self.refresh(silent: true)
+            }
+            self?.chargeSamplingTask = nil
+        }
     }
 
     // MARK: 控车

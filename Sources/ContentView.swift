@@ -1,5 +1,6 @@
 import SwiftUI
 import CoreLocation
+import Charts
 
 // W控车自己的结构（参考特斯拉单页车辆主页 + 蔚来/小鹏底部标签的取向）：
 // 底部四标签「车辆 / 充电 / 空调 / 更多」，不再左右滑动卡片，
@@ -442,11 +443,14 @@ struct ChargePage: View {
                 PageHeader(title: "充电")
                 if let car = state.car {
                     ringCard(car)
+                    sectionTitle(car.charging == true ? "实时充电功率" : "充电功率曲线")
+                    curveCard(car)
                     sectionTitle("充电详情")
                     VStack(spacing: 12) {
                         HStack(spacing: 12) {
-                            InfoTile(icon: "bolt.fill", label: "充电功率",
-                                     value: car.chargePowerKw.map { String(format: "%.1f kW", $0) } ?? "- kW")
+                            InfoTile(icon: "bolt.fill",
+                                     label: car.powerEstimated ? "充电功率（估算）" : "充电功率",
+                                     value: car.effectivePowerKw.map { String(format: "%.1f kW", $0) } ?? "- kW")
                             InfoTile(icon: "clock.fill", label: "剩余时间",
                                      value: car.chargeLeftMin.map { $0 > 0 ? "\(Int($0.rounded())) 分钟" : "-" } ?? "-")
                         }
@@ -454,7 +458,7 @@ struct ChargePage: View {
                             InfoTile(icon: "thermometer.medium", label: "电池温度",
                                      value: car.batteryTemp.map { "\(Int($0.rounded()))℃" } ?? "-")
                             InfoTile(icon: "waveform.path", label: "充电电流",
-                                     value: car.chargeCurrent.map { String(format: "%.1f A", $0) } ?? "- A")
+                                     value: car.chargeCurrent.map { String(format: "%.1f A", abs($0)) } ?? "- A")
                         }
                         HStack(spacing: 12) {
                             InfoTile(icon: "battery.100", label: "充电上限",
@@ -487,7 +491,8 @@ struct ChargePage: View {
                             .font(.system(size: 56, weight: .bold, design: .rounded))
                         Text("%").foregroundColor(Theme.ink3)
                     }
-                    Text(car.charging == true ? "充电中" : "未充电")
+                    Text(car.charging == true ? "充电中"
+                         : (car.plugged == true ? "已插枪 · 未充电" : "未充电"))
                         .font(.subheadline)
                         .foregroundColor(car.charging == true ? Theme.mint : Theme.ink3)
                 }
@@ -496,6 +501,70 @@ struct ChargePage: View {
                 .font(.subheadline).foregroundColor(Theme.ink2)
         }
         .frame(maxWidth: .infinity).padding(.vertical, 24).card()
+    }
+
+    private func curveCard(_ car: CarState) -> some View {
+        let samples = state.chargeSamples
+        return VStack(alignment: .leading, spacing: 8) {
+            if samples.count >= 2 {
+                HStack(alignment: .firstTextBaseline) {
+                    if car.charging == true, let kw = car.effectivePowerKw {
+                        Text(String(format: "当前 %.1f kW", kw))
+                            .font(.headline).foregroundColor(Theme.mint)
+                        if car.powerEstimated {
+                            Text("电流×电压估算").font(.caption2).foregroundColor(Theme.ink3)
+                        }
+                    } else if let last = samples.last {
+                        Text("上次充电 · 结束时 \(String(format: "%.1f", last.kw)) kW")
+                            .font(.headline).foregroundColor(Theme.ink2)
+                    }
+                    Spacer()
+                    Text("\(samples.count) 个采样点")
+                        .font(.caption2).foregroundColor(Theme.ink3)
+                }
+                Chart(samples) { s in
+                    AreaMark(x: .value("时间", s.t), y: .value("kW", s.kw))
+                        .foregroundStyle(Theme.mint.opacity(0.15))
+                    LineMark(x: .value("时间", s.t), y: .value("kW", s.kw))
+                        .foregroundStyle(Theme.mint)
+                        .lineStyle(StrokeStyle(lineWidth: 2))
+                    if s.id == samples.last?.id {
+                        PointMark(x: .value("时间", s.t), y: .value("kW", s.kw))
+                            .foregroundStyle(Theme.mint)
+                            .annotation(position: .top) {
+                                Text(String(format: "%.1f kW", s.kw))
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundColor(Theme.mint)
+                            }
+                    }
+                }
+                .chartXAxis {
+                    AxisMarks(values: .automatic(desiredCount: 4)) { _ in
+                        AxisGridLine()
+                        AxisValueLabel(format: .dateTime.hour().minute())
+                    }
+                }
+                .chartYAxis {
+                    AxisMarks { _ in
+                        AxisGridLine()
+                        AxisValueLabel()
+                    }
+                }
+                .frame(height: 170)
+                Text(car.charging == true
+                     ? "充电中打开 App 时每分钟采样一次；切到后台会暂停采样。"
+                     : "非充电状态显示上次充电曲线；下次充电打开 App 会继续记录。")
+                    .font(.footnote).foregroundColor(Theme.ink3)
+            } else {
+                Text(car.charging == true
+                     ? "正在采样充电功率，攒够两个点就画曲线（每分钟一个点）。"
+                     : "暂无充电曲线。下次充电时打开 App 停留在本页，会自动记录功率曲线。")
+                    .font(.subheadline).foregroundColor(Theme.ink3)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16).card()
     }
 }
 
