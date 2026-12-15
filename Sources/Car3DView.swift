@@ -111,8 +111,8 @@ struct Car3DPage: View {
             VStack(spacing: 10) {
                 topBar
                 modeBar
-                Spacer()
-                statusChips
+                Spacer().allowsHitTesting(false)
+                statusChips.allowsHitTesting(false)
                 bottomPanel
             }
             .padding(.horizontal, 16)
@@ -365,9 +365,9 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     private var chargeLight: SCNNode?
     private var graffitiNode = SCNNode()
 
-    private var yaw: Float = 0.75          // 水平角
-    private var pitch: Float = 0.42        // 俯仰（相机高度角）
-    private var distance: Float = 7.6
+    private var yaw: Float = 0.65          // 水平角
+    private var pitch: Float = 0.32        // 俯仰（相机高度角）
+    private var distance: Float = 9.8
     private var velYaw: Float = 0
     private var velPitch: Float = 0
     private var displayLink: CADisplayLink?
@@ -392,7 +392,8 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         scene.lightingEnvironment.intensity = 1.1
 
         let cam = SCNCamera()
-        cam.fieldOfView = 38
+        cam.fieldOfView = 55
+        cam.fovDirection = .vertical
         cam.zNear = 0.1
         cam.zFar = 60
         cameraNode.camera = cam
@@ -436,6 +437,10 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         view.addGestureRecognizer(pinch)
         let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap(_:)))
         view.addGestureRecognizer(tap)
+        let doubleTap = UITapGestureRecognizer(target: self,
+                                               action: #selector(handleDoubleTap))
+        doubleTap.numberOfTapsRequired = 2
+        view.addGestureRecognizer(doubleTap)
     }
 
     func apply(_ p: CarSceneView) {
@@ -450,8 +455,8 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         mirrorR?.eulerAngles.y = -fold
         // 车窗开：侧窗玻璃降下
         let drop: Float = p.windowOpen ? -0.20 : 0
-        sideGlassL?.position.y = 1.13 + drop
-        sideGlassR?.position.y = 1.13 + drop
+        sideGlassL?.position.y = 1.12 + drop
+        sideGlassR?.position.y = 1.12 + drop
         chargeLight?.isHidden = !p.charging
         if !first && p.clearToken != lastClearToken {
             graffiti = []
@@ -489,7 +494,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     // MARK: 地面展台
 
     private func buildGround() {
-        let disc = SCNCylinder(radius: 3.55, height: 0.06)
+        let disc = SCNCylinder(radius: 2.95, height: 0.06)
         let m = SCNMaterial()
         m.lightingModel = .physicallyBased
         m.diffuse.contents = UIColor(red: 0.13, green: 0.16, blue: 0.21, alpha: 1)
@@ -501,10 +506,10 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         node.name = "ground"
         scene.rootNode.addChildNode(node)
 
-        let ring = SCNTorus(ringRadius: 3.55, pipeRadius: 0.022)
+        let ring = SCNTorus(ringRadius: 2.95, pipeRadius: 0.012)
         let rm = SCNMaterial()
         rm.lightingModel = .constant
-        rm.diffuse.contents = UIColor(red: 0.12, green: 0.66, blue: 0.48, alpha: 1)
+        rm.diffuse.contents = UIColor(red: 0.28, green: 0.34, blue: 0.42, alpha: 1)
         ring.materials = [rm]
         let ringNode = SCNNode(geometry: ring)
         ringNode.position.y = 0.005
@@ -630,17 +635,17 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
 
         // 车身：长 4.82、宽 1.93、低趴车头、短尾大溜背下半部
         let bodySections: [Section] = [
-            Section(x: 2.41, halfW: 0.70, yBot: 0.30, yTop: 0.60, topNarrow: 0.30),
-            Section(x: 2.32, halfW: 0.86, yBot: 0.22, yTop: 0.70, topNarrow: 0.26),
-            Section(x: 2.05, halfW: 0.94, yBot: 0.17, yTop: 0.79, topNarrow: 0.20),
-            Section(x: 1.60, halfW: 0.965, yBot: 0.15, yTop: 0.86, topNarrow: 0.16),
-            Section(x: 1.00, halfW: 0.95, yBot: 0.14, yTop: 0.90, topNarrow: 0.14),
-            Section(x: 0.30, halfW: 0.94, yBot: 0.14, yTop: 0.92, topNarrow: 0.13),
-            Section(x: -0.50, halfW: 0.95, yBot: 0.14, yTop: 0.93, topNarrow: 0.13),
-            Section(x: -1.20, halfW: 0.97, yBot: 0.15, yTop: 0.94, topNarrow: 0.14),
-            Section(x: -1.80, halfW: 0.96, yBot: 0.17, yTop: 0.93, topNarrow: 0.15),
-            Section(x: -2.25, halfW: 0.90, yBot: 0.23, yTop: 0.90, topNarrow: 0.17),
-            Section(x: -2.41, halfW: 0.76, yBot: 0.34, yTop: 0.86, topNarrow: 0.22),
+            Section(x: 2.41, halfW: 0.66, yBot: 0.34, yTop: 0.58, topNarrow: 0.34),
+            Section(x: 2.34, halfW: 0.84, yBot: 0.24, yTop: 0.68, topNarrow: 0.28),
+            Section(x: 2.05, halfW: 0.93, yBot: 0.18, yTop: 0.78, topNarrow: 0.20),
+            Section(x: 1.60, halfW: 0.965, yBot: 0.16, yTop: 0.86, topNarrow: 0.15),
+            Section(x: 1.00, halfW: 0.95, yBot: 0.15, yTop: 0.90, topNarrow: 0.13),
+            Section(x: 0.30, halfW: 0.94, yBot: 0.15, yTop: 0.92, topNarrow: 0.12),
+            Section(x: -0.50, halfW: 0.95, yBot: 0.15, yTop: 0.93, topNarrow: 0.12),
+            Section(x: -1.20, halfW: 0.97, yBot: 0.16, yTop: 0.94, topNarrow: 0.13),
+            Section(x: -1.80, halfW: 0.96, yBot: 0.18, yTop: 0.93, topNarrow: 0.15),
+            Section(x: -2.25, halfW: 0.89, yBot: 0.24, yTop: 0.90, topNarrow: 0.18),
+            Section(x: -2.41, halfW: 0.74, yBot: 0.36, yTop: 0.84, topNarrow: 0.24),
         ]
         let bodyGeo = loftGeometry(sections: bodySections)
         bodyGeo.materials = [bodyMaterial]
@@ -653,14 +658,14 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         let glassMat = pbr(UIColor(red: 0.05, green: 0.08, blue: 0.11, alpha: 1),
                            roughness: 0.08, metalness: 0.4)
         let cabinSections: [Section] = [
-            Section(x: 1.28, halfW: 0.52, yBot: 0.84, yTop: 0.92, topNarrow: 0.10),
-            Section(x: 0.95, halfW: 0.74, yBot: 0.82, yTop: 1.18, topNarrow: 0.22),
-            Section(x: 0.45, halfW: 0.79, yBot: 0.82, yTop: 1.40, topNarrow: 0.26),
-            Section(x: -0.10, halfW: 0.80, yBot: 0.82, yTop: 1.47, topNarrow: 0.27),
-            Section(x: -0.70, halfW: 0.78, yBot: 0.82, yTop: 1.42, topNarrow: 0.27),
-            Section(x: -1.25, halfW: 0.72, yBot: 0.83, yTop: 1.24, topNarrow: 0.25),
-            Section(x: -1.75, halfW: 0.60, yBot: 0.85, yTop: 1.02, topNarrow: 0.20),
-            Section(x: -2.05, halfW: 0.44, yBot: 0.87, yTop: 0.93, topNarrow: 0.12),
+            Section(x: 1.18, halfW: 0.50, yBot: 0.86, yTop: 0.92, topNarrow: 0.10),
+            Section(x: 0.88, halfW: 0.72, yBot: 0.84, yTop: 1.16, topNarrow: 0.22),
+            Section(x: 0.38, halfW: 0.78, yBot: 0.84, yTop: 1.40, topNarrow: 0.26),
+            Section(x: -0.15, halfW: 0.79, yBot: 0.84, yTop: 1.46, topNarrow: 0.27),
+            Section(x: -0.72, halfW: 0.77, yBot: 0.84, yTop: 1.41, topNarrow: 0.27),
+            Section(x: -1.28, halfW: 0.70, yBot: 0.85, yTop: 1.22, topNarrow: 0.24),
+            Section(x: -1.78, halfW: 0.57, yBot: 0.87, yTop: 1.01, topNarrow: 0.18),
+            Section(x: -2.02, halfW: 0.42, yBot: 0.89, yTop: 0.93, topNarrow: 0.10),
         ]
         let cabinGeo = loftGeometry(sections: cabinSections)
         cabinGeo.materials = [glassMat]
@@ -669,24 +674,26 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         cabin.castsShadow = true
         carNode.addChildNode(cabin)
 
-        // 黑色悬浮车顶
+        // 黑色悬浮车顶（与座舱贴合的薄放样盖，不再用球体鼓包）
         let roofMat = pbr(UIColor(red: 0.04, green: 0.04, blue: 0.05, alpha: 1),
                           roughness: 0.18, metalness: 0.2)
-        let roof = SCNSphere(radius: 1)
-        roof.materials = [roofMat]
-        let roofNode = SCNNode(geometry: roof)
+        let roofGeo = loftGeometry(sections: [
+            Section(x: 0.42, halfW: 0.52, yBot: 1.34, yTop: 1.44, topNarrow: 0.30),
+            Section(x: -0.15, halfW: 0.58, yBot: 1.36, yTop: 1.48, topNarrow: 0.30),
+            Section(x: -0.85, halfW: 0.52, yBot: 1.32, yTop: 1.43, topNarrow: 0.30),
+        ])
+        roofGeo.materials = [roofMat]
+        let roofNode = SCNNode(geometry: roofGeo)
         roofNode.name = "window"
-        roofNode.scale = SCNVector3(0.95, 0.16, 0.60)
-        roofNode.position = SCNVector3(-0.25, 1.38, 0)
         carNode.addChildNode(roofNode)
 
         // 侧窗玻璃（开窗时降下）
         let sideGlassMat = pbr(UIColor(red: 0.10, green: 0.16, blue: 0.22, alpha: 1),
                                roughness: 0.06, metalness: 0.5)
         for side: Float in [1, -1] {
-            let g = box(1.55, 0.34, 0.02, sideGlassMat, name: "window",
-                        pos: SCNVector3(-0.15, 1.13, side * 0.795),
-                        euler: SCNVector3(side * 0.10, 0, 0), chamfer: 0.05)
+            let g = box(1.60, 0.30, 0.02, sideGlassMat, name: "window",
+                        pos: SCNVector3(-0.15, 1.12, side * 0.72),
+                        euler: SCNVector3(side * 0.16, 0, 0), chamfer: 0.05)
             carNode.addChildNode(g)
             if side > 0 { sideGlassL = g } else { sideGlassR = g }
         }
@@ -697,27 +704,32 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
                             roughness: 0.22, metalness: 0.9)
 
         // 下包围 / 侧裙（笑脸下包围的黑色部分）
-        carNode.addChildNode(box(0.30, 0.34, 1.45, blackMat, name: "body",
-                                 pos: SCNVector3(2.30, 0.34, 0),
+        carNode.addChildNode(box(0.24, 0.30, 1.42, blackMat, name: "body",
+                                 pos: SCNVector3(2.30, 0.33, 0),
                                  euler: SCNVector3(0, 0, -0.18), chamfer: 0.06))
-        carNode.addChildNode(box(0.26, 0.36, 1.55, blackMat, name: "trunk",
-                                 pos: SCNVector3(-2.32, 0.36, 0),
+        carNode.addChildNode(box(0.22, 0.32, 1.50, blackMat, name: "trunk",
+                                 pos: SCNVector3(-2.34, 0.35, 0),
                                  euler: SCNVector3(0, 0, 0.10), chamfer: 0.06))
         for side: Float in [1, -1] {
             carNode.addChildNode(box(2.5, 0.16, 0.06, blackMat, name: "door",
-                                     pos: SCNVector3(-0.05, 0.20, side * 0.93),
+                                     pos: SCNVector3(-0.05, 0.20, side * 0.90),
                                      chamfer: 0.03))
-            // 银色窗框饰条 + 隐藏把手 + 腰线
-            carNode.addChildNode(box(1.9, 0.025, 0.02, chromeMat, name: "window",
-                                     pos: SCNVector3(-0.25, 1.31, side * 0.72),
-                                     euler: SCNVector3(side * 0.22, 0, 0.03)))
+            // 腰线 + 车门分缝 + 隐藏把手（全部贴合车身侧面）
+            let lineMat = pbr(UIColor(red: 0.45, green: 0.48, blue: 0.52, alpha: 1),
+                              roughness: 0.5)
+            carNode.addChildNode(box(3.0, 0.018, 0.012, lineMat, name: "door",
+                                     pos: SCNVector3(-0.10, 0.80, side * 0.945)))
+            carNode.addChildNode(box(0.015, 0.52, 0.012, lineMat, name: "door",
+                                     pos: SCNVector3(0.58, 0.58, side * 0.95)))
+            carNode.addChildNode(box(0.015, 0.52, 0.012, lineMat, name: "door",
+                                     pos: SCNVector3(-0.78, 0.58, side * 0.95)))
             carNode.addChildNode(box(0.20, 0.025, 0.03, chromeMat, name: "door",
-                                     pos: SCNVector3(0.42, 0.84, side * 0.955)))
+                                     pos: SCNVector3(0.42, 0.84, side * 0.92)))
             carNode.addChildNode(box(0.20, 0.025, 0.03, chromeMat, name: "door",
-                                     pos: SCNVector3(-0.62, 0.84, side * 0.955)))
+                                     pos: SCNVector3(-0.62, 0.84, side * 0.92)))
             // 车门热区（透明，点车门锁/解锁）
             let doorHit = box(1.9, 0.62, 0.10, blackMat, name: "door",
-                              pos: SCNVector3(-0.05, 0.58, side * 0.93))
+                              pos: SCNVector3(-0.05, 0.58, side * 0.90))
             doorHit.geometry?.materials = [transparentMat()]
             carNode.addChildNode(doorHit)
         }
@@ -727,17 +739,17 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         drlMat.lightingModel = .constant
         drlMat.diffuse.contents = UIColor(red: 0.85, green: 0.95, blue: 1.0, alpha: 1)
         for side: Float in [1, -1] {
-            carNode.addChildNode(box(0.42, 0.09, 0.34, blackMat, name: "headlight",
-                                     pos: SCNVector3(2.24, 0.66, side * 0.58),
+            carNode.addChildNode(box(0.36, 0.08, 0.32, blackMat, name: "headlight",
+                                     pos: SCNVector3(2.28, 0.63, side * 0.56),
                                      euler: SCNVector3(0, side * -0.42, -0.10),
                                      chamfer: 0.03))
-            carNode.addChildNode(box(0.40, 0.035, 0.30, drlMat, name: "headlight",
-                                     pos: SCNVector3(2.28, 0.68, side * 0.58),
+            carNode.addChildNode(box(0.34, 0.03, 0.28, drlMat, name: "headlight",
+                                     pos: SCNVector3(2.32, 0.65, side * 0.56),
                                      euler: SCNVector3(0, side * -0.42, -0.10),
                                      chamfer: 0.015))
             // 竖状导流槽灯带
             carNode.addChildNode(box(0.05, 0.30, 0.035, drlMat, name: "headlight",
-                                     pos: SCNVector3(2.38, 0.42, side * 0.72),
+                                     pos: SCNVector3(2.36, 0.40, side * 0.70),
                                      euler: SCNVector3(0, side * -0.25, 0.12)))
         }
 
@@ -746,15 +758,15 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         tailMat.lightingModel = .constant
         tailMat.diffuse.contents = UIColor(red: 0.85, green: 0.10, blue: 0.12, alpha: 1)
         carNode.addChildNode(box(0.05, 0.07, 1.42, blackMat, name: "trunk",
-                                 pos: SCNVector3(-2.40, 0.80, 0), chamfer: 0.02))
+                                 pos: SCNVector3(-2.40, 0.79, 0), chamfer: 0.02))
         for i in 0..<9 {
             let z = Float(i - 4) * 0.155
             carNode.addChildNode(box(0.03, 0.035, 0.11, tailMat, name: "trunk",
-                                     pos: SCNVector3(-2.43, 0.80, z), chamfer: 0.01))
+                                     pos: SCNVector3(-2.43, 0.79, z), chamfer: 0.01))
         }
         // 鸭尾尾翼 + 后备箱热区
-        carNode.addChildNode(box(0.34, 0.035, 1.30, bodyMaterial, name: "trunk",
-                                 pos: SCNVector3(-2.28, 0.94, 0),
+        carNode.addChildNode(box(0.32, 0.035, 1.28, bodyMaterial, name: "trunk",
+                                 pos: SCNVector3(-2.30, 0.92, 0),
                                  euler: SCNVector3(0, 0, 0.16), chamfer: 0.015))
         let trunkHit = box(0.30, 0.70, 1.50, blackMat, name: "trunk",
                            pos: SCNVector3(-2.36, 0.62, 0))
@@ -764,11 +776,11 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         // 后视镜（锁车折叠）
         for side: Float in [1, -1] {
             let pivot = SCNNode()
-            pivot.position = SCNVector3(0.88, 1.02, side * 0.82)
+            pivot.position = SCNVector3(0.88, 1.02, side * 0.80)
             let stalk = box(0.05, 0.04, 0.16, blackMat, name: "door",
                             pos: SCNVector3(0, -0.03, side * 0.07))
             let shell = box(0.20, 0.11, 0.09, bodyMaterial, name: "door",
-                            pos: SCNVector3(-0.02, 0.03, side * 0.17), chamfer: 0.035)
+                            pos: SCNVector3(-0.02, 0.03, side * 0.14), chamfer: 0.035)
             pivot.addChildNode(stalk)
             pivot.addChildNode(shell)
             carNode.addChildNode(pivot)
@@ -782,7 +794,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         let cl = SCNSphere(radius: 0.035)
         cl.materials = [clMat]
         let clNode = SCNNode(geometry: cl)
-        clNode.position = SCNVector3(-1.72, 0.84, 0.94)
+        clNode.position = SCNVector3(-1.72, 0.84, 0.92)
         clNode.isHidden = true
         carNode.addChildNode(clNode)
         chargeLight = clNode
@@ -803,18 +815,18 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
 
     private func makeWheel(x: Float, side: Float) -> SCNNode {
         let wheel = SCNNode()
-        wheel.position = SCNVector3(x, 0.34, side * 0.86)
+        wheel.position = SCNVector3(x, 0.345, side * 0.88)
         wheel.name = "body"
-        // 轮拱衬板
-        let arch = SCNCylinder(radius: 0.40, height: 0.10)
+        // 轮拱饰条（环形，不再用实心圆盘盖住车身）
+        let arch = SCNTorus(ringRadius: 0.385, pipeRadius: 0.028)
         arch.materials = [pbr(UIColor(red: 0.04, green: 0.04, blue: 0.05, alpha: 1),
                               roughness: 0.8)]
         let archNode = SCNNode(geometry: arch)
         archNode.eulerAngles.x = .pi / 2
-        archNode.position.z = side * 0.02
+        archNode.position.z = side * 0.07
         wheel.addChildNode(archNode)
         // 轮胎
-        let tire = SCNTorus(ringRadius: 0.255, pipeRadius: 0.095)
+        let tire = SCNTorus(ringRadius: 0.25, pipeRadius: 0.095)
         tire.materials = [pbr(UIColor(red: 0.03, green: 0.03, blue: 0.035, alpha: 1),
                               roughness: 0.92)]
         let tireNode = SCNNode(geometry: tire)
@@ -832,7 +844,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
                           pbr(UIColor(red: 0.45, green: 0.85, blue: 0.15, alpha: 1),
                               roughness: 0.4),
                           name: "body",
-                          pos: SCNVector3(-0.13, 0.02, side * 0.045), chamfer: 0.015)
+                          pos: SCNVector3(-0.13, 0.02, side * 0.105), chamfer: 0.015)
         wheel.addChildNode(caliper)
         // 双五辐轮毂
         let rimMat = pbr(UIColor(red: 0.16, green: 0.17, blue: 0.19, alpha: 1),
@@ -841,7 +853,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         rimRing.materials = [rimMat]
         let rimNode = SCNNode(geometry: rimRing)
         rimNode.eulerAngles.x = .pi / 2
-        rimNode.position.z = side * 0.055
+        rimNode.position.z = side * 0.10
         wheel.addChildNode(rimNode)
         for i in 0..<5 {
             let a = Float(i) * 2 * Float.pi / 5
@@ -849,7 +861,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
                 let spoke = box(0.035, 0.20, 0.035, rimMat, name: "body",
                                 pos: SCNVector3(cos(a + off) * 0.10,
                                                 sin(a + off) * 0.10,
-                                                side * 0.055),
+                                                side * 0.10),
                                 euler: SCNVector3(0, 0, a + off - .pi / 2),
                                 chamfer: 0.008)
                 wheel.addChildNode(spoke)
@@ -859,7 +871,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         hub.materials = [rimMat]
         let hubNode = SCNNode(geometry: hub)
         hubNode.eulerAngles.x = .pi / 2
-        hubNode.position.z = side * 0.055
+        hubNode.position.z = side * 0.10
         wheel.addChildNode(hubNode)
         return wheel
     }
@@ -903,11 +915,11 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
                 panStartPart = nil
                 p.onWindowSwipe(loc.y > panStartPoint.y)
             } else {
-                yaw -= dx * 0.008
-                pitch += dy * 0.006
-                pitch = min(max(pitch, 0.06), 1.35)
-                velYaw = -dx * 0.008
-                velPitch = dy * 0.006
+                yaw -= dx * 0.009
+                pitch -= dy * 0.007
+                pitch = min(max(pitch, 0.04), 1.35)
+                velYaw = -dx * 0.009
+                velPitch = -dy * 0.007
                 updateCamera()
             }
         case .ended, .cancelled:
@@ -924,10 +936,18 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
 
     @objc private func handlePinch(_ g: UIPinchGestureRecognizer) {
         if g.state == .changed {
-            distance = min(max(distance / Float(g.scale), 4.2), 12)
+            distance = min(max(distance / Float(g.scale), 6.0), 14)
             g.scale = 1
             updateCamera()
         }
+    }
+
+    @objc private func handleDoubleTap() {
+        stopInertia()
+        yaw = 0.65
+        pitch = 0.32
+        distance = 9.8
+        updateCamera()
     }
 
     @objc private func handleTap(_ g: UITapGestureRecognizer) {
@@ -964,7 +984,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             return
         }
         yaw += velYaw
-        pitch = min(max(pitch + velPitch, 0.06), 1.35)
+        pitch = min(max(pitch + velPitch, 0.04), 1.35)
         updateCamera()
     }
 
