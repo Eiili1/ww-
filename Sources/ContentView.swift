@@ -1160,32 +1160,36 @@ struct TireDetailPage: View {
     @EnvironmentObject var state: AppState
     @Environment(\.colorScheme) private var scheme
     var body: some View {
-        DetailPage(title: "胎压详情") {
+        // 不走 DetailPage 的 ScrollView：卡片撑满导航栏与底栏之间的
+        // 全部高度，车模在卡片正中，提示钉在底栏上方
+        VStack(spacing: 12) {
             if let car = state.car {
                 // 俯视图居中透明底：深色带尾灯光晕版，浅色无灯版；
                 // 白车浅色下靠灰蓝底衬托对比，胎压芯片在四轮外侧不压车模
                 GeometryReader { geo in
                     let w = geo.size.width
                     let h = geo.size.height
+                    // 车高同时受卡片高与宽约束：卡片变高时车只适度放大，
+                    // 两侧留足芯片位置不压车；芯片纵向跟随车身四轮高度
+                    let carH = min(h - 120, w * 1.18)
+                    let chipX = max(46, w * 0.125)
                     ZStack {
                         carImage(scheme == .dark ? CarTopImage.topDark : CarTopImage.top,
-                                 height: h - 84)
+                                 height: carH)
                             .shadow(color: .black.opacity(scheme == .dark ? 0.18 : 0.35),
                                     radius: 14, y: 8)
                             .position(x: w / 2, y: h / 2)
                         tireChip("左前", car.tiresKpa[0])
-                            .position(x: w * 0.125, y: h * 0.17)
+                            .position(x: chipX, y: h / 2 - carH * 0.33)
                         tireChip("右前", car.tiresKpa[1])
-                            .position(x: w * 0.875, y: h * 0.17)
+                            .position(x: w - chipX, y: h / 2 - carH * 0.33)
                         tireChip("左后", car.tiresKpa[2])
-                            .position(x: w * 0.125, y: h * 0.83)
+                            .position(x: chipX, y: h / 2 + carH * 0.33)
                         tireChip("右后", car.tiresKpa[3])
-                            .position(x: w * 0.875, y: h * 0.83)
+                            .position(x: w - chipX, y: h / 2 + carH * 0.33)
                     }
                 }
-                .frame(height: 460)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(18)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(
                     // 浅色模式灰蓝渐变底衬托白车，深色模式普通卡面
                     scheme == .dark
@@ -1202,10 +1206,20 @@ struct TireDetailPage: View {
                             lineWidth: 1))
                 Text("胎压为车辆上报值，冷胎参考 2.3–2.5 bar，以车门框标签为准。")
                     .font(.footnote).foregroundColor(Theme.ink3)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             } else {
+                Spacer()
                 Text("暂无数据，返回上一页下拉刷新。").foregroundColor(Theme.ink3)
+                Spacer()
             }
         }
+        .padding(.horizontal, 16)
+        .padding(.top, 12)
+        .padding(.bottom, 10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.bg.ignoresSafeArea())
+        .navigationTitle("胎压详情")
+        .navigationBarTitleDisplayMode(.inline)
     }
     private func tireChip(_ label: String, _ kpa: Double?) -> some View {
         let warn = kpa.map { $0 < 200 || $0 > 285 } ?? false
