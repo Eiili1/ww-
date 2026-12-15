@@ -1,0 +1,26 @@
+# Codemagic 免费打包 W控车：复用 build.sh（无签名编译 + ad-hoc 签名 IPA），
+# 产物 out/WCar.ipa 供 AltStore/SideStore 免费 Apple ID 重签侧载。
+# GitHub 私有仓库 macOS 免费分钟数用完时的替代主力，GitHub Actions 作备用。
+workflows:
+  ios-ipa:
+    name: WCar IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: main
+          include: true
+          source: true
+    environment:
+      # 液态玻璃 API 需要 iOS 26 SDK，选最新 Xcode（26.x）；
+      # build.sh 也会自动切到 /Applications/Xcode_26*.app。
+      xcode: latest
+    scripts:
+      - name: Build unsigned IPA
+        script: |
+          ls /Applications | grep -i xcode || true
+          bash build.sh
+    artifacts:
+      - out/*.ipa
