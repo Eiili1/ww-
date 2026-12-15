@@ -297,14 +297,20 @@ struct MainTabView: View {
     }
     private func loadAddress() async {
         guard let lat = state.car?.latitude, let lon = state.car?.longitude else { return }
-        // 车端 GPS 是高德 GCJ-02 坐标系（第三方版走高德逆地理），
-        // 苹果逆地理是 WGS-84，直接喂会偏几百米、地址对不上官方。
-        let wgs = gcj02ToWgs84(lat: lat, lon: lon)
-        let loc = CLLocation(latitude: wgs.lat, longitude: wgs.lon)
+        // 车端上报的是原始 GPS 坐标（WGS-84，TSP 标准口径）；
+        // 官方软件是转 GCJ-02 后走高德逆地理，苹果逆地理本身吃 WGS-84，
+        // 所以直接喂原始坐标。之前误以为车端是 GCJ-02 又反转一次，
+        // 偏了几百米（显示天山北路，与实际/官方都对不上），已去掉转换。
+        let loc = CLLocation(latitude: lat, longitude: lon)
         if let place = try? await CLGeocoder().reverseGeocodeLocation(loc).first {
-            let parts = [place.administrativeArea, place.locality, place.subLocality,
+            // 省名占位又没信息量，去掉省，让路名+小区名（place.name）
+            // 在小组件一行里露得出来，不被尾部截断
+            var parts = [place.locality, place.subLocality,
                          place.thoroughfare, place.subThoroughfare, place.name]
                 .compactMap { $0 }
+            if parts.isEmpty, let admin = place.administrativeArea {
+                parts = [admin]
+            }
             var seen: [String] = []
             for p in parts where !seen.contains(p) { seen.append(p) }
             address = seen.joined()
@@ -642,9 +648,8 @@ struct VehiclePage: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("车辆位置").font(.caption).foregroundColor(Theme.ink3)
                 if let lat0 = car.latitude, let lon0 = car.longitude,
-                   let wgs = Optional(gcj02ToWgs84(lat: lat0, lon: lon0)),
-                   let url = URL(string: "https://maps.apple.com/?ll=\(wgs.lat),\(wgs.lon)&q=车辆位置") {
-                    Link(address.isEmpty ? String(format: "%.5f, %.5f", wgs.lat, wgs.lon) : address,
+                   let url = URL(string: "https://maps.apple.com/?ll=\(lat0),\(lon0)&q=车辆位置") {
+                    Link(address.isEmpty ? String(format: "%.5f, %.5f", lat0, lon0) : address,
                          destination: url)
                         .font(.subheadline).foregroundColor(Theme.ink).lineLimit(2)
                 } else {
@@ -1446,39 +1451,3 @@ extension View {
 }
 
 
-/// GCJ-02（高德/车端 GPS）→ WGS-84（苹果地图/逆地理）坐标转换，
-/// 不转会偏几百米，地址与官方软件对不上。
-func gcj02ToWgs84(lat: Double, lon: Double) -> (lat: Double, lon: Double) {
-    let a = 6378245.0
-    let ee = 0.00669342162296594323
-    func outOfChina(_ lat: Double, _ lon: Double) -> Bool {
-        lon < 72.004 || lon > 137.8347 || lat < 0.8293 || lat > 55.8271
-    }
-    if outOfChina(lat, lon) { return (lat, lon) }
-    func transformLat(_ x: Double, _ y: Double) -> Double {
-        var ret = -100.0 + 2.0 * x + 3.0 * y + 0.2 * y * y
-            + 0.1 * x * y + 0.2 * sqrt(abs(x))
-        ret += (20.0 * sin(6.0 * x * .pi) + 20.0 * sin(2.0 * x * .pi)) * 2.0 / 3.0
-        ret += (20.0 * sin(y * .pi) + 40.0 * sin(y / 3.0 * .pi)) * 2.0 / 3.0
-        ret += (160.0 * sin(y / 12.0 * .pi) + 320.0 * sin(y * .pi / 30.0)) * 2.0 / 3.0
-        return ret
-    }
-    func transformLon(_ x: Double, _ y: Double) -> Double {
-        var ret = 300.0 + x + 2.0 * y + 0.1 * x * x
-            + 0.1 * x * y + 0.1 * sqrt(abs(x))
-        ret += (20.0 * sin(6.0 * x * .pi) + 20.0 * sin(2.0 * x * .pi)) * 2.0 / 3.0
-        ret += (20.0 * sin(x * .pi) + 40.0 * sin(x / 3.0 * .pi)) * 2.0 / 3.0
-        ret += (150.0 * sin(x / 12.0 * .pi) + 300.0 * sin(x / 30.0 * .pi)) * 2.0 / 3.0
-        return ret
-    }
-    var dLat = transformLat(lon - 105.0, lat - 35.0)
-    var dLon = transformLon(lon - 105.0, lat - 35.0)
-    let radLat = lat / 180.0 * .pi
-    var magic = sin(radLat)
-    magic = 1 - ee * magic * magic
-    let sqrtMagic = sqrt(magic)
-    dLat = (dLat * 180.0) / ((a * (1 - ee)) / (magic * sqrtMagic) * .pi)
-    dLon = (dLon * 180.0) / (a / sqrtMagic * cos(radLat) * .pi)
-    // GCJ = WGS + 偏移，反解近似 WGS = GCJ - 偏移（误差米级，够地址用）
-    return (lat - dLat, lon - dLon)
-}

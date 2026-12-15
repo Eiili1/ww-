@@ -162,11 +162,11 @@ struct WCarWidgetView: View {
                     // 避免误以为正在充电
                     // 电池图标竖起来（尖端朝上）；闪电保持原样
                     Image(systemName: socIcon)
-                        .font(.system(size: isSmall ? 10 : 11, weight: .bold))
+                        .font(.system(size: isSmall ? 8 : 9, weight: .regular))
                         .foregroundColor(socIconColor)
                         .rotationEffect(.degrees(snap.charging == true ? 0 : -90))
-                        .frame(width: isSmall ? 10 : 11,
-                               height: isSmall ? 14 : 16)
+                        .frame(width: isSmall ? 8 : 9,
+                               height: isSmall ? 11 : 13)
                 }
                 Text(snap.rangeKm.map { "\(Int($0.rounded())) km" } ?? "-- km")
                     .font(.system(size: isSmall ? 13 : 15, weight: .medium, design: .rounded))
@@ -180,10 +180,10 @@ struct WCarWidgetView: View {
                 Image(uiImage: img)
                     .resizable()
                     .scaledToFit()
-                    .frame(width: isSmall ? 62 : (isMedium ? 128 : 140),
-                           height: isSmall ? 40 : (isMedium ? 48 : 56))
-                    // 车图下移，与电量条拉开距离不贴在一起
-                    .offset(y: isSmall ? 5 : (isMedium ? 10 : 9))
+                    .frame(width: isSmall ? 66 : (isMedium ? 136 : 148),
+                           height: isSmall ? 42 : (isMedium ? 51 : 59))
+                    // 车图略放大并上提，轮底与电量条留间隙不重合
+                    .offset(y: isSmall ? 3 : (isMedium ? 4 : 5))
             }
         }
     }
@@ -206,8 +206,9 @@ struct WCarWidgetView: View {
 
     /// 固定宽度进度条（不用 GeometryReader，避免归档渲染问题）
     private var progressBar: some View {
-        // 电量条缩短（中号不满宽），给右侧车图下移留空间
-        let total: CGFloat = isSmall ? 118 : (isMedium ? 232 : 306)
+        // 电量条延长一截：绿条右端到近车头位置为止，
+        // 车图已上提，条在轮底下方不与车模重合
+        let total: CGFloat = isSmall ? 122 : (isMedium ? 246 : 312)
         let frac = CGFloat(min(max(snap.soc ?? 0, 0), 100)) / 100
         return ZStack(alignment: .leading) {
             Capsule().fill(ink.opacity(0.12))
