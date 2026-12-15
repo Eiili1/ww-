@@ -491,11 +491,9 @@ struct VehiclePage: View {
                     heroChip(car.charging == true ? "充电中" : parkText(car),
                              icon: car.charging == true ? "bolt.fill" : "p.square.fill")
                 }
-                if let t = car.updatedText, t.count >= 16 {
-                    Text("车辆数据 \(String(t.dropFirst(11).prefix(5)))")
-                        .font(.caption2)
-                        .foregroundColor(Theme.heroSub.opacity(scheme == .dark ? 0.55 : 0.8))
-                }
+                Text(heroTimeText(car))
+                    .font(.caption2)
+                    .foregroundColor(Theme.heroSub.opacity(scheme == .dark ? 0.55 : 0.8))
             }
             Spacer(minLength: 0)
             NavigationLink {
@@ -536,6 +534,19 @@ struct VehiclePage: View {
         }
         .padding(.horizontal, 9).padding(.vertical, 5)
         .liquidGlass(cornerRadius: 20)
+    }
+    /// 顶部卡片时间：已刷新=本地拉取时间（每次刷新变），车辆数据=车上报时间（车没上报就不变）
+    private func heroTimeText(_ car: CarState) -> String {
+        var parts: [String] = []
+        if let at = state.lastRefreshAt {
+            let fmt = DateFormatter()
+            fmt.dateFormat = "HH:mm"
+            parts.append("已刷新 \(fmt.string(from: at))")
+        }
+        if let t = car.updatedText, t.count >= 16 {
+            parts.append("车辆数据 \(String(t.dropFirst(11).prefix(5)))")
+        }
+        return parts.isEmpty ? "下拉刷新车况" : parts.joined(separator: " · ")
     }
     private func parkText(_ car: CarState) -> String {
         (car.speedKmh ?? 0) > 0 ? "行驶中 \(intText(car.speedKmh)) km/h" : "已驻车"
@@ -583,9 +594,18 @@ struct VehiclePage: View {
             }
             HStack(spacing: 12) {
                 InfoTile(icon: "speedometer", label: "总里程", value: "\(intText(car.odoKm)) km")
-                InfoTile(icon: "gauge.with.needle", label: "车速", value: "\(intText(car.speedKmh)) km/h")
+                InfoTile(icon: "bolt.fill", label: "充电状态", value: chargeTileText(car))
             }
         }
+    }
+    private func chargeTileText(_ car: CarState) -> String {
+        if car.charging == true {
+            if let kw = car.effectivePowerKw, kw > 0 {
+                return String(format: "充电中 %.1f kW", kw)
+            }
+            return "充电中"
+        }
+        return car.plugged == true ? "已插枪" : "未充电"
     }
     @ViewBuilder private func locationCard(_ car: CarState) -> some View {
         HStack(spacing: 12) {

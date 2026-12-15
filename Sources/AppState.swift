@@ -87,10 +87,26 @@ final class AppState: ObservableObject {
         }
     }
 
+    /// 是否任务取消（下拉刷新松手/切页/回后台都会取消请求，不是真错误）
+    static func isCancellation(_ e: Error) -> Bool {
+        if e is CancellationError { return true }
+        if let u = e as? URLError, u.code == .cancelled { return true }
+        let ns = e as NSError
+        return ns.domain == NSURLErrorDomain && ns.code == NSURLErrorCancelled
+    }
+
     private func fail(_ e: Error) {
+        busy = false
+        if Self.isCancellation(e) {
+            // 取消不算错误：不红字、不清已有状态，只给中文提示
+            errorText = ""
+            if statusText.isEmpty || statusText.contains("正在") {
+                statusText = "已取消，可下拉或点刷新重试"
+            }
+            return
+        }
         errorText = (e as? ApiError)?.message ?? e.localizedDescription
         statusText = ""
-        busy = false
     }
 
     // MARK: 第一段：滑块票据 -> 短信 -> 主登录
@@ -192,6 +208,14 @@ final class AppState: ObservableObject {
 
     // MARK: 车况刷新（含 tspToken 续期）
     func refresh(silent: Bool = false) async {
+        // 用非结构化 Task 跑：下拉刷新松手/切标签/页面消失取消调用方时，
+        // 不连带取消网络请求（此前会报 cancelled 且数据时间不更新）
+        await Task { @MainActor [weak self] in
+            await self?.performRefresh(silent: silent)
+        }.value
+    }
+
+    private func performRefresh(silent: Bool = false) async {
         guard phase == .ready else { return }
         if refreshing {
             if !silent { statusText = "正在刷新车况…" }
@@ -232,6 +256,11 @@ final class AppState: ObservableObject {
             }
             syncWidgetSnapshot(car: state)
             lastRefreshAt = Date()
+            if silent && (statusText.contains("已取消") || statusText.contains("正在刷新")) {
+                let fmt = DateFormatter()
+                fmt.dateFormat = "HH:mm"
+                statusText = "车况已更新（\(fmt.string(from: Date())) 刷新）"
+            }
             if !silent {
                 let fmt = DateFormatter()
                 fmt.dateFormat = "HH:mm"
