@@ -29,7 +29,9 @@ xcodegen generate
 xcodebuild -project WCar.xcodeproj -scheme WCar -configuration Release \
   -destination 'generic/platform=iOS' \
   -archivePath build/WCar.xcarchive archive \
-  CODE_SIGNING_ALLOWED=NO
+  CODE_SIGNING_ALLOWED=NO \
+  SWIFT_OPTIMIZATION_LEVEL=-Onone \
+  SWIFT_COMPILATION_MODE=singlefile
 
 mkdir -p build/Payload
 cp -R build/WCar.xcarchive/Products/Applications/WCar.app build/Payload/
