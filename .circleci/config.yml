@@ -1,0 +1,24 @@
+# CircleCI 免费打包 W控车（Codemagic 排队时的替代主力）：
+# 复用 build.sh（无签名编译 + ad-hoc 签名 IPA），产物 out/WCar.ipa。
+# Free 计划 30,000 credits/月，macOS m4pro.medium 200 credits/分钟，
+# 约 150 分钟/月；液态玻璃需要 iOS 26 SDK，选 Xcode 26.6。
+version: 2.1
+jobs:
+  build-ipa:
+    macos:
+      xcode: "26.6"
+    resource_class: m4pro.medium
+    steps:
+      - checkout
+      - run:
+          name: Build unsigned IPA
+          command: bash build.sh
+      - store_artifacts:
+          path: out
+workflows:
+  ios-ipa:
+    jobs:
+      - build-ipa:
+          filters:
+            branches:
+              only: main
