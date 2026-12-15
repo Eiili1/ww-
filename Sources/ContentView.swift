@@ -824,39 +824,8 @@ struct AcPage: View {
             VStack(alignment: .leading, spacing: 16) {
                 PageHeader(title: "空调")
                 if let car = state.car {
-                    tempCard(car)
-                    sectionTitle("方向盘")
-                    VStack(spacing: 18) {
-                        segmentRow(icon: "steeringwheel", title: "方向盘加热",
-                                   selection: $wheelHeat) { level in
-                            Task { await state.operate(.wheelHeat(level: level)) }
-                        }
-                    }.card()
-                    sectionTitle("主驾座椅")
-                    VStack(spacing: 18) {
-                        segmentRow(icon: "sun.max.fill", title: "座椅加热",
-                                   selection: $seatHeat) { level in
-                            Task { await state.operate(.seatHeat(level: level, seat: 1)) }
-                        }
-                        segmentRow(icon: "fan.fill", title: "座椅通风",
-                                   selection: $seatVent) { level in
-                            Task { await state.operate(.seatVent(level: level, seat: 1)) }
-                        }
-                    }.card()
-                    sectionTitle("副驾座椅")
-                    VStack(spacing: 18) {
-                        segmentRow(icon: "sun.max.fill", title: "座椅加热",
-                                   selection: $seatHeatP) { level in
-                            Task { await state.operate(.seatHeat(level: level, seat: 2)) }
-                        }
-                        segmentRow(icon: "fan.fill", title: "座椅通风",
-                                   selection: $seatVentP) { level in
-                            Task { await state.operate(.seatVent(level: level, seat: 2)) }
-                        }
-                        Text("已接官方指令编码，点档位直接下发；状态看顶部提示。")
-                            .font(.footnote).foregroundColor(Theme.ink3)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }.card()
+                    topView(car)
+                    controlCard(car)
                 } else {
                     Text("暂无数据，下拉刷新。").foregroundColor(Theme.ink3).padding(.top, 40)
                 }
@@ -865,27 +834,83 @@ struct AcPage: View {
         .background(Theme.bg.ignoresSafeArea())
         .refreshable { await state.refresh() }
     }
-    private func tempCard(_ car: CarState) -> some View {
-        VStack(spacing: 18) {
-            HStack {
-                Label("车内 \(tempText(car.insideTemp))", systemImage: "thermometer.medium")
-                Spacer()
-                Label("车外 \(tempText(car.outsideTemp))", systemImage: "thermometer.snowflake")
-            }.font(.subheadline).foregroundColor(Theme.ink2)
-            HStack {
-                roundStep("minus") { state.acTemp = max(16, state.acTemp - 1) }
-                Spacer()
-                VStack(spacing: 2) {
-                    HStack(alignment: .firstTextBaseline, spacing: 2) {
-                        Text("\(state.acTemp)")
-                            .font(.system(size: 64, weight: .bold, design: .rounded))
-                            .foregroundColor(Theme.ink)
-                        Text("℃").font(.title3).foregroundColor(Theme.ink3)
-                    }
-                    Text("设定温度").font(.caption).foregroundColor(Theme.ink3)
+
+    /// 俯视图 + 四角胎压（借鉴参考布局，图为自备俯拍抠图）
+    private func topView(_ car: CarState) -> some View {
+        ZStack {
+            carImage(CarTopImage.top, height: 330)
+                .shadow(color: .black.opacity(0.18), radius: 14, y: 8)
+            VStack {
+                HStack {
+                    tireLabel(car.tiresKpa[0])
+                    Spacer()
+                    tireLabel(car.tiresKpa[1])
                 }
                 Spacer()
-                roundStep("plus") { state.acTemp = min(32, state.acTemp + 1) }
+                HStack {
+                    tireLabel(car.tiresKpa[2])
+                    Spacer()
+                    tireLabel(car.tiresKpa[3])
+                }
+            }
+            .padding(.vertical, 46)
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: 350)
+    }
+    private func tireLabel(_ kpa: Double?) -> some View {
+        Text(tireKpa(kpa))
+            .font(.system(size: 15, weight: .medium, design: .rounded))
+            .foregroundColor(Theme.ink2)
+            .frame(width: 76, alignment: .center)
+    }
+
+    private func controlCard(_ car: CarState) -> some View {
+        VStack(spacing: 20) {
+            // 温度拨轮：左右圆钮 + 前/当前/后三档数字
+            HStack {
+                roundStep("chevron.left") { state.acTemp = max(16, state.acTemp - 1) }
+                Spacer()
+                VStack(spacing: 2) {
+                    HStack(alignment: .firstTextBaseline, spacing: 14) {
+                        Text(state.acTemp > 16 ? "\(state.acTemp - 1)" : " ")
+                            .font(.system(size: 22, weight: .medium, design: .rounded))
+                            .foregroundColor(Theme.ink3)
+                            .frame(width: 34)
+                        Text("\(state.acTemp)")
+                            .font(.system(size: 44, weight: .bold, design: .rounded))
+                            .foregroundColor(Theme.ink)
+                        Text(state.acTemp < 32 ? "\(state.acTemp + 1)" : " ")
+                            .font(.system(size: 22, weight: .medium, design: .rounded))
+                            .foregroundColor(Theme.ink3)
+                            .frame(width: 34)
+                    }
+                    Text("设定温度 · 车内 \(tempText(car.insideTemp)) · 车外 \(tempText(car.outsideTemp))")
+                        .font(.caption).foregroundColor(Theme.ink3)
+                }
+                Spacer()
+                roundStep("chevron.right") { state.acTemp = min(32, state.acTemp + 1) }
+            }
+            Divider().overlay(Theme.stroke)
+            segmentRow(icon: "steeringwheel", title: "方向盘加热",
+                       selection: $wheelHeat) { level in
+                Task { await state.operate(.wheelHeat(level: level)) }
+            }
+            segmentRow(icon: "sun.max.fill", title: "主驾加热",
+                       selection: $seatHeat) { level in
+                Task { await state.operate(.seatHeat(level: level, seat: 1)) }
+            }
+            segmentRow(icon: "fan.fill", title: "主驾通风",
+                       selection: $seatVent) { level in
+                Task { await state.operate(.seatVent(level: level, seat: 1)) }
+            }
+            segmentRow(icon: "sun.max.fill", title: "副驾加热",
+                       selection: $seatHeatP) { level in
+                Task { await state.operate(.seatHeat(level: level, seat: 2)) }
+            }
+            segmentRow(icon: "fan.fill", title: "副驾通风",
+                       selection: $seatVentP) { level in
+                Task { await state.operate(.seatVent(level: level, seat: 2)) }
             }
             HStack(spacing: 12) {
                 Button(car.acOn == true ? "关空调" : "开空调") {
@@ -899,10 +924,11 @@ struct AcPage: View {
     }
     private func roundStep(_ icon: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: icon).font(.system(size: 18, weight: .semibold))
-                .frame(width: 54, height: 54)
-                .liquidGlassCircle()
+            Image(systemName: icon).font(.system(size: 16, weight: .semibold))
+                .frame(width: 52, height: 52)
                 .foregroundColor(Theme.ink)
+                .overlay(Circle().stroke(Theme.mint.opacity(0.65), lineWidth: 1.5))
+                .liquidGlassCircle()
         }
     }
     private func segmentRow(icon: String, title: String,
@@ -925,8 +951,8 @@ struct AcPage: View {
                             .frame(width: 42, height: 34)
                     }
                     .disabled(state.busy)
-                        .background(selection.wrappedValue == i ? Theme.surface : Color.clear)
-                        .foregroundColor(selection.wrappedValue == i ? Theme.mint : Theme.ink2)
+                        .background(selection.wrappedValue == i ? Theme.mint : Color.clear)
+                        .foregroundColor(selection.wrappedValue == i ? .white : Theme.ink2)
                         .cornerRadius(16)
                 }
             }.padding(3).background(Theme.tile).cornerRadius(19)

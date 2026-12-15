@@ -61,8 +61,9 @@ enum Car3DBackground: Int, CaseIterable, Identifiable {
             return (c(0.02, 0.05, 0.13), c(0.04, 0.18, 0.20),
                     c(0.02, 0.04, 0.08), c(0.03, 0.08, 0.11), true)
         case .deepSpace:
-            return (c(0.03, 0.04, 0.11), c(0.08, 0.10, 0.20),
-                    c(0.02, 0.03, 0.06), c(0.04, 0.05, 0.10), true)
+            // 深蓝夜空（参考图）：上深蓝、地平线亮一档、底部沉黑蓝
+            return (c(0.015, 0.045, 0.105), c(0.045, 0.125, 0.235),
+                    c(0.008, 0.025, 0.055), c(0.018, 0.055, 0.105), true)
         case .sunset:
             return (c(0.20, 0.12, 0.30), c(0.72, 0.36, 0.28),
                     c(0.12, 0.07, 0.13), c(0.16, 0.10, 0.14), true)
@@ -70,8 +71,8 @@ enum Car3DBackground: Int, CaseIterable, Identifiable {
             return (c(0.82, 0.87, 0.92), c(0.93, 0.95, 0.96),
                     c(0.78, 0.81, 0.84), c(0.80, 0.83, 0.86), false)
         case .auto:
-            return (c(0.03, 0.04, 0.11), c(0.08, 0.10, 0.20),
-                    c(0.02, 0.03, 0.06), c(0.04, 0.05, 0.10), true)
+            return (c(0.015, 0.045, 0.105), c(0.045, 0.125, 0.235),
+                    c(0.008, 0.025, 0.055), c(0.018, 0.055, 0.105), true)
         }
     }
 }
@@ -119,7 +120,7 @@ struct Car3DPage: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dismiss) private var dismiss
     @AppStorage("car3d.paint") private var paintIndex = 1
-    @AppStorage("car3d.background") private var backgroundIndex = 0
+    @AppStorage("car3d.background.v2") private var backgroundIndex = Car3DBackground.deepSpace.rawValue
     @State private var mode: Car3DMode = .rotate
     @State private var confirm: ConfirmKind?
     @State private var brushIndex = 0
@@ -169,7 +170,6 @@ struct Car3DPage: View {
             VStack(spacing: 10) {
                 topBar
                 modeBar
-                backgroundBar
                 Spacer().allowsHitTesting(false)
                 statusChips.allowsHitTesting(false)
                 bottomPanel
@@ -195,70 +195,54 @@ struct Car3DPage: View {
         HStack(spacing: 10) {
             Button { dismiss() } label: {
                 Image(systemName: "chevron.left")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundColor(Theme.ink)
-                    .frame(width: 44, height: 44)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(.white.opacity(0.9))
+                    .frame(width: 38, height: 38)
                     .liquidGlassCircle()
             }
-            Text("3D看车")
-                .font(.headline)
-                .padding(.horizontal, 16).padding(.vertical, 10)
-                .liquidGlass(cornerRadius: 22)
             Spacer()
-            Text(mode == .rotate ? "拖动旋转 · 双指缩放"
-                 : mode == .control ? "点车门/玻璃/车尾控车"
-                 : "在车身上涂鸦")
-                .font(.caption)
-                .padding(.horizontal, 12).padding(.vertical, 8)
-                .liquidGlass(cornerRadius: 18)
+            // 背景切换只留小图标，点按循环五档并记住
+            Button {
+                backgroundIndex = (backgroundIndex + 1)
+                    % Car3DBackground.allCases.count
+            } label: {
+                Image(systemName: background.icon)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(.white.opacity(0.9))
+                    .frame(width: 38, height: 38)
+                    .liquidGlassCircle()
+            }
+            .accessibilityLabel("背景 · \(background.title)")
         }
+        .opacity(0.92)
     }
 
     private var modeBar: some View {
         GlassGroup {
-            HStack(spacing: 6) {
+            HStack(spacing: 4) {
                 ForEach(Car3DMode.allCases) { m in
                     Button { mode = m } label: {
                         Text(m.title)
-                            .font(.subheadline.weight(mode == m ? .semibold : .regular))
-                            .foregroundColor(mode == m ? .white : Theme.ink)
+                            .font(.footnote.weight(mode == m ? .semibold : .regular))
+                            .foregroundColor(mode == m ? .white : .white.opacity(0.75))
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 10)
-                            .liquidGlass(cornerRadius: 20,
+                            .padding(.vertical, 7)
+                            .liquidGlass(cornerRadius: 16,
                                          tint: mode == m ? Theme.mint : nil,
                                          interactive: true)
                     }
                 }
             }
+            .frame(maxWidth: 300)
         }
-    }
-
-    /// 背景切换悬浮按钮：点按循环五档，选择记住
-    private var backgroundBar: some View {
-        HStack {
-            Spacer()
-            Button {
-                backgroundIndex = (backgroundIndex + 1)
-                    % Car3DBackground.allCases.count
-            } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: background.icon)
-                        .font(.caption.weight(.semibold))
-                    Text("背景 · \(background.title)")
-                        .font(.caption)
-                }
-                .foregroundColor(Theme.ink)
-                .padding(.horizontal, 12).padding(.vertical, 8)
-                .liquidGlass(cornerRadius: 18, interactive: true)
-            }
-        }
+        .frame(maxWidth: .infinity, alignment: .center)
+        .opacity(0.92)
     }
 
     private var statusChips: some View {
         HStack(spacing: 6) {
-            chip(car?.locked == true ? "已锁车" : "未锁车",
-                 icon: car?.locked == true ? "lock.fill" : "lock.open.fill")
-            chip(car?.windowOpen == true ? "车窗开" : "车窗关", icon: "macwindow")
+            if car?.locked == false { chip("未锁车", icon: "lock.open.fill") }
+            if car?.windowOpen == true { chip("车窗开", icon: "macwindow") }
             if car?.charging == true { chip("充电中", icon: "bolt.fill") }
             Spacer()
         }
@@ -270,24 +254,23 @@ struct Car3DPage: View {
             if mode == .draw {
                 brushControls
             } else if mode == .control {
-                Text("点车门锁/解锁 · 点玻璃或上下滑升降车窗 · 点车尾开后备箱 · 点车灯暂无远程接口")
-                    .font(.caption).foregroundColor(Theme.ink2)
-            } else {
-                Text("状态跟随实车：锁车折叠后视镜、车窗开侧窗降下。切「交互控车」直接点车模控车。")
-                    .font(.caption).foregroundColor(Theme.ink2)
+                Text("点车门锁/解锁 · 点玻璃升降车窗 · 点车尾开后备箱")
+                    .font(.caption2).foregroundColor(.white.opacity(0.65))
+                    .frame(maxWidth: .infinity, alignment: .center)
             }
         }
-        .padding(14)
-        .liquidGlass(cornerRadius: 24)
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .liquidGlass(cornerRadius: 22)
+        .opacity(0.94)
     }
 
     private var paintRow: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 16) {
             ForEach(carPaints) { p in
                 Button { paintIndex = p.id } label: {
                     VStack(spacing: 5) {
                         Circle().fill(p.color)
-                            .frame(width: 34, height: 34)
+                            .frame(width: 28, height: 28)
                             .overlay(Circle().stroke(
                                 paintIndex == p.id ? Theme.mint : Theme.stroke,
                                 lineWidth: paintIndex == p.id ? 2.5 : 1))
@@ -296,8 +279,8 @@ struct Car3DPage: View {
                     }
                 }
             }
-            Spacer()
         }
+        .frame(maxWidth: .infinity, alignment: .center)
     }
 
     private var brushControls: some View {
@@ -446,9 +429,9 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     private var floorMaterial = SCNMaterial()
 
     // 初始相机：左前 45°、微俯，整车完整入画（竖屏横向视野窄，距离拉够）
-    private static let homeYaw: Float = 1.0
-    private static let homePitch: Float = 0.32
-    private static let homeDistance: Float = 11.4
+    private static let homeYaw: Float = 0.80
+    private static let homePitch: Float = 0.25
+    private static let homeDistance: Float = 10.3
     private var yaw: Float = CarSceneCoordinator.homeYaw
     private var pitch: Float = CarSceneCoordinator.homePitch
     private var distance: Float = CarSceneCoordinator.homeDistance
@@ -593,19 +576,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             }
             switch style {
             case .deepSpace:
-                stars(count: 220, maxY: size.height * 0.85, alpha: 0.95)
-                // 银河微光带
-                g.setFillColor(UIColor(red: 0.55, green: 0.65, blue: 0.95,
-                                       alpha: 0.10).cgColor)
-                let band = CGMutablePath()
-                band.move(to: CGPoint(x: -40, y: 150))
-                band.addQuadCurve(to: CGPoint(x: 552, y: 30),
-                                  control: CGPoint(x: 256, y: 40))
-                band.addLine(to: CGPoint(x: 552, y: 90))
-                band.addQuadCurve(to: CGPoint(x: -40, y: 215),
-                                  control: CGPoint(x: 256, y: 105))
-                band.closeSubpath()
-                g.addPath(band); g.fillPath()
+                stars(count: 80, maxY: size.height * 0.7, alpha: 0.55)
             case .aurora:
                 stars(count: 90, maxY: size.height * 0.6, alpha: 0.7)
                 // 三层极光波浪带（薄荷→青→紫，半透明叠加）
@@ -654,7 +625,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
                 break
             }
             // 环境高光带（车漆反射用）
-            ctx.cgContext.setFillColor(UIColor.white.withAlphaComponent(palette.dark ? 0.55 : 0.8).cgColor)
+            ctx.cgContext.setFillColor(UIColor.white.withAlphaComponent(palette.dark ? 0.26 : 0.8).cgColor)
             ctx.cgContext.fill(CGRect(x: 40, y: 52, width: 180, height: 16))
             ctx.cgContext.fill(CGRect(x: 300, y: 70, width: 130, height: 10))
         }
@@ -666,13 +637,13 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     /// 远处反射衰减融入背景。换色/旋转倒影自动跟随。
     private func buildGround() {
         let floor = SCNFloor()
-        floor.reflectivity = 0.38
-        floor.reflectionFalloffStart = 2.5
-        floor.reflectionFalloffEnd = 9.0
+        floor.reflectivity = 0.52
+        floor.reflectionFalloffStart = 1.8
+        floor.reflectionFalloffEnd = 7.5
         floorMaterial.lightingModel = .physicallyBased
         floorMaterial.diffuse.contents =
             UIColor(red: 0.05, green: 0.07, blue: 0.11, alpha: 1)
-        floorMaterial.roughness.contents = 0.35
+        floorMaterial.roughness.contents = 0.22
         floorMaterial.metalness.contents = 0.0
         floor.materials = [floorMaterial]
         let node = SCNNode(geometry: floor)
@@ -998,7 +969,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     // MARK: 相机轨道（上下左右跟随 + 惯性）
 
     private func updateCamera() {
-        let target = SCNVector3(0, 0.58, 0)
+        let target = SCNVector3(0, 0.48, 0)
         let cx = target.x + distance * cos(pitch) * sin(yaw)
         let cy = target.y + distance * sin(pitch)
         let cz = target.z + distance * cos(pitch) * cos(yaw)
@@ -1055,7 +1026,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
 
     @objc private func handlePinch(_ g: UIPinchGestureRecognizer) {
         if g.state == .changed {
-            distance = min(max(distance / Float(g.scale), 7.0), 15)
+            distance = min(max(distance / Float(g.scale), 6.0), 15)
             g.scale = 1
             updateCamera()
         }
