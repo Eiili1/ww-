@@ -113,91 +113,124 @@ private struct CarSideView: View {
     var bodyColor: Color
     var glassColor: Color
 
+    // 2024 款阿尔法 S5 侧面：长 4820 / 高 1480 / 轴距 2900，
+    // 设计坐标 260x80，车头朝左，前轴 x=51、后轴 x=207（轴距占比 0.60），
+    // 低趴车头、大溜背一线到尾、银色窗框、隐藏把手、绿色卡钳。
     var body: some View {
         GeometryReader { geo in
             let w = geo.size.width, h = geo.size.height
-            // 设计坐标系 200x72，按实际尺寸等比缩放
-            let s = min(w / 200, h / 72)
-            let ox = (w - 200 * s) / 2, oy = (h - 72 * s) / 2
+            let s = min(w / 260, h / 80)
+            let ox = (w - 260 * s) / 2, oy = (h - 80 * s) / 2
             func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
                 CGPoint(x: ox + x * s, y: oy + y * s)
             }
             ZStack {
-                // 地面阴影
                 Ellipse()
-                    .fill(Color.black.opacity(0.18))
-                    .frame(width: 182 * s, height: 9 * s)
-                    .position(p(100, 66))
-                // 车身轮廓（流线轿跑，车头朝左）
+                    .fill(Color.black.opacity(0.16))
+                    .frame(width: 238 * s, height: 8 * s)
+                    .position(p(130, 73))
+                // 车身轮廓
                 Path { path in
-                    path.move(to: p(10, 54))
-                    path.addCurve(to: p(26, 40), control1: p(8, 46), control2: p(14, 41))
-                    path.addCurve(to: p(62, 33), control1: p(40, 36), control2: p(52, 34))
-                    path.addCurve(to: p(92, 17), control1: p(74, 24), control2: p(82, 18))
-                    path.addCurve(to: p(126, 15), control1: p(102, 13), control2: p(114, 14))
-                    path.addCurve(to: p(168, 34), control1: p(142, 18), control2: p(156, 27))
-                    path.addCurve(to: p(190, 40), control1: p(178, 37), control2: p(186, 38))
-                    path.addCurve(to: p(192, 54), control1: p(194, 45), control2: p(194, 50))
-                    path.addLine(to: p(175, 56))
-                    // 后轮拱（贝塞尔拱起，避开轮胎）
-                    path.addCurve(to: p(141, 56), control1: p(172, 40), control2: p(144, 40))
-                    path.addLine(to: p(65, 56))
-                    // 前轮拱
-                    path.addCurve(to: p(31, 56), control1: p(62, 40), control2: p(34, 40))
-                    path.addLine(to: p(12, 56))
+                    path.move(to: p(7, 58))
+                    path.addCurve(to: p(16, 47), control1: p(6, 52), control2: p(10, 48))
+                    path.addCurve(to: p(52, 40), control1: p(28, 42), control2: p(40, 40.5))
+                    path.addCurve(to: p(96, 35), control1: p(68, 37), control2: p(82, 35.5))
+                    // 前风挡大斜度上扬至车顶
+                    path.addCurve(to: p(140, 13), control1: p(112, 27), control2: p(124, 16))
+                    path.addCurve(to: p(172, 15), control1: p(150, 11.5), control2: p(162, 12.5))
+                    // 大溜背一线滑到鸭尾
+                    path.addCurve(to: p(246, 40), control1: p(202, 20), control2: p(228, 32))
+                    path.addCurve(to: p(253, 50), control1: p(251, 43), control2: p(253, 46))
+                    path.addCurve(to: p(250, 61), control1: p(253, 56), control2: p(252, 60))
+                    path.addLine(to: p(230, 63))
+                    path.addCurve(to: p(184, 63), control1: p(226, 42), control2: p(188, 42))
+                    path.addLine(to: p(74, 63))
+                    path.addCurve(to: p(28, 63), control1: p(70, 42), control2: p(32, 42))
+                    path.addLine(to: p(10, 62))
                     path.closeSubpath()
                 }
-                .fill(LinearGradient(colors: [bodyColor.opacity(0.75), bodyColor],
+                .fill(LinearGradient(
+                    stops: [.init(color: bodyColor.opacity(0.72), location: 0),
+                            .init(color: bodyColor, location: 0.45),
+                            .init(color: bodyColor.opacity(0.82), location: 1)],
+                    startPoint: .top, endPoint: .bottom))
+                // 玻璃座舱（全玻璃溜背 + 黑色悬浮车顶）
+                Path { path in
+                    path.move(to: p(104, 34))
+                    path.addCurve(to: p(141, 16), control1: p(118, 25), control2: p(129, 18))
+                    path.addCurve(to: p(170, 17.5), control1: p(151, 14.5), control2: p(161, 15.5))
+                    path.addCurve(to: p(222, 36), control1: p(192, 22), control2: p(208, 29))
+                    path.addCurve(to: p(196, 36.5), control1: p(210, 37), control2: p(200, 37))
+                    path.addLine(to: p(112, 35.5))
+                    path.closeSubpath()
+                }
+                .fill(LinearGradient(colors: [glassColor.opacity(0.85), glassColor],
                                      startPoint: .top, endPoint: .bottom))
-                // 玻璃座舱
+                // B 柱 + 银色窗框下沿
                 Path { path in
-                    path.move(to: p(68, 32))
-                    path.addCurve(to: p(94, 19), control1: p(78, 24), control2: p(86, 20))
-                    path.addCurve(to: p(122, 18), control1: p(102, 16), control2: p(112, 17))
-                    path.addCurve(to: p(152, 32), control1: p(134, 21), control2: p(144, 27))
-                    path.closeSubpath()
+                    path.move(to: p(158, 16)); path.addLine(to: p(156, 36))
                 }
-                .fill(glassColor)
-                // B 柱
+                .stroke(bodyColor.opacity(0.9), lineWidth: 3.2 * s)
                 Path { path in
-                    path.move(to: p(110, 18)); path.addLine(to: p(110, 32))
+                    path.move(to: p(102, 35.5))
+                    path.addCurve(to: p(224, 37), control1: p(150, 37.5), control2: p(190, 37.5))
                 }
-                .stroke(bodyColor, lineWidth: 3 * s)
-                // 车门线 + 把手
+                .stroke(Color.white.opacity(0.55), lineWidth: 1.4 * s)
+                // 腰线 + 门缝 + 隐藏把手
                 Path { path in
-                    path.move(to: p(84, 34)); path.addLine(to: p(84, 54))
-                    path.move(to: p(128, 34)); path.addLine(to: p(128, 54))
+                    path.move(to: p(30, 47))
+                    path.addCurve(to: p(238, 44), control1: p(110, 43), control2: p(180, 42))
                 }
-                .stroke(Color.black.opacity(0.18), lineWidth: 1.2 * s)
-                Capsule().fill(Color.black.opacity(0.35))
-                    .frame(width: 10 * s, height: 2.4 * s).position(p(102, 38))
-                Capsule().fill(Color.black.opacity(0.35))
-                    .frame(width: 10 * s, height: 2.4 * s).position(p(120, 38))
-                // 日行灯带 + 贯穿尾灯
-                Capsule().fill(Color(red: 0.75, green: 0.95, blue: 0.88))
-                    .frame(width: 16 * s, height: 3 * s)
-                    .rotationEffect(.degrees(-8)).position(p(20, 44))
-                Capsule().fill(Color(red: 0.92, green: 0.30, blue: 0.28))
-                    .frame(width: 13 * s, height: 3 * s).position(p(186, 43))
-                // 车轮
-                wheel(center: p(48, 56), r: 15 * s)
-                wheel(center: p(158, 56), r: 15 * s)
+                .stroke(Color.white.opacity(0.28), lineWidth: 1.3 * s)
+                Path { path in
+                    path.move(to: p(118, 38)); path.addLine(to: p(116, 61))
+                    path.move(to: p(168, 38)); path.addLine(to: p(168, 61))
+                }
+                .stroke(Color.black.opacity(0.16), lineWidth: 1.1 * s)
+                Capsule().fill(Color.black.opacity(0.30))
+                    .frame(width: 11 * s, height: 2.2 * s).position(p(140, 42))
+                Capsule().fill(Color.black.opacity(0.30))
+                    .frame(width: 11 * s, height: 2.2 * s).position(p(190, 42))
+                // 回旋镖日行灯 + 分段尾灯 + 鸭尾
+                Capsule().fill(Color(red: 0.82, green: 0.95, blue: 1.0))
+                    .frame(width: 20 * s, height: 3 * s)
+                    .rotationEffect(.degrees(-10)).position(p(20, 48))
+                Capsule().fill(Color(red: 0.90, green: 0.22, blue: 0.20))
+                    .frame(width: 15 * s, height: 3.2 * s)
+                    .rotationEffect(.degrees(6)).position(p(245, 47))
+                Path { path in
+                    path.move(to: p(232, 39)); path.addLine(to: p(252, 42))
+                }
+                .stroke(bodyColor.opacity(0.9), lineWidth: 2.6 * s)
+                wheel(center: p(51, 63), r: 17.5 * s)
+                wheel(center: p(207, 63), r: 17.5 * s)
             }
         }
     }
 
     private func wheel(center: CGPoint, r: CGFloat) -> some View {
         ZStack {
-            Circle().fill(Color(red: 0.10, green: 0.10, blue: 0.11))
+            Circle().fill(Color(red: 0.09, green: 0.09, blue: 0.10))
                 .frame(width: r * 2, height: r * 2)
-            Circle().fill(Color(red: 0.72, green: 0.74, blue: 0.78))
-                .frame(width: r * 1.15, height: r * 1.15)
+            Circle().stroke(Color(red: 0.30, green: 0.31, blue: 0.33),
+                            lineWidth: r * 0.10)
+                .frame(width: r * 1.86, height: r * 1.86)
+            // 刹车盘 + 荧光绿卡钳
+            Circle().fill(Color(red: 0.62, green: 0.63, blue: 0.65))
+                .frame(width: r * 0.92, height: r * 0.92)
+            Capsule().fill(Color(red: 0.45, green: 0.85, blue: 0.25))
+                .frame(width: r * 0.30, height: r * 0.62)
+                .offset(x: -r * 0.34)
+            // 双五辐
             ForEach(0..<5, id: \.self) { i in
-                Capsule().fill(Color(red: 0.25, green: 0.26, blue: 0.28))
-                    .frame(width: r * 0.22, height: r * 1.0)
-                    .rotationEffect(.degrees(Double(i) * 72))
+                ForEach([-5.0, 5.0], id: \.self) { off in
+                    Capsule().fill(Color(red: 0.78, green: 0.80, blue: 0.83))
+                        .frame(width: r * 0.16, height: r * 1.18)
+                        .offset(y: -r * 0.28)
+                        .rotationEffect(.degrees(Double(i) * 72 + off))
+                }
             }
-            Circle().fill(Color(red: 0.25, green: 0.26, blue: 0.28))
+            Circle().fill(Color(red: 0.22, green: 0.23, blue: 0.25))
                 .frame(width: r * 0.34, height: r * 0.34)
         }
         .position(center)
@@ -246,7 +279,7 @@ struct WCarWidgetView: View {
 
     private var smallLayout: some View {
         VStack(alignment: .leading, spacing: 6) {
-            socLine(size: 34)
+            socLine(size: 36)
             progressBar
             statusLine
             Spacer(minLength: 0)
@@ -255,16 +288,17 @@ struct WCarWidgetView: View {
     }
 
     private var mediumLayout: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .top, spacing: 8) {
-                VStack(alignment: .leading, spacing: 5) {
-                    socLine(size: 34)
-                    progressBar.frame(width: 150)
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(alignment: .top, spacing: 6) {
+                VStack(alignment: .leading, spacing: 6) {
+                    socLine(size: 37)
+                    progressBar.frame(width: 148)
                     statusLine
                 }
                 Spacer(minLength: 0)
                 CarSideView(bodyColor: pal.carBody, glassColor: pal.carGlass)
-                    .frame(width: 122, height: 46)
+                    .frame(width: 140, height: 52)
+                    .padding(.top, 2)
             }
             addressLine
             if ready { buttonRow(includeOpen: true) } else { syncHint }
@@ -280,12 +314,12 @@ struct WCarWidgetView: View {
                         .font(.subheadline.weight(.semibold))
                         .foregroundColor(pal.ink)
                     socLine(size: 48)
-                    progressBar.frame(width: 170)
+                    progressBar.frame(width: 178)
                     statusLine
                 }
                 Spacer(minLength: 0)
                 CarSideView(bodyColor: pal.carBody, glassColor: pal.carGlass)
-                    .frame(width: 150, height: 62)
+                    .frame(width: 168, height: 64)
             }
             addressLine
             HStack(spacing: 14) {
@@ -313,7 +347,8 @@ struct WCarWidgetView: View {
     private func socLine(size: CGFloat) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Text(snap.soc.map { "\(Int($0.rounded()))%" } ?? "--%")
-                .font(.system(size: size, weight: .bold, design: .rounded))
+                .font(.system(size: size, weight: .semibold, design: .rounded))
+                .monospacedDigit()
                 .foregroundColor(pal.ink)
                 .lineLimit(1).minimumScaleFactor(0.7)
             Image(systemName: snap.charging == true ? "bolt.fill" : "bolt")
@@ -335,7 +370,7 @@ struct WCarWidgetView: View {
                     .frame(width: geo.size.width * CGFloat(min(max(snap.soc ?? 0, 0), 100)) / 100)
             }
         }
-        .frame(height: 6)
+        .frame(height: 5)
     }
 
     private var statusText: String {
@@ -403,7 +438,7 @@ struct WCarWidgetView: View {
 
     /// 底部一排图标按钮：锁车切换 / 空调 / 车窗 / 寻车 / 打开 App
     private func buttonRow(includeOpen: Bool) -> some View {
-        HStack(spacing: family == .systemSmall ? 6 : 10) {
+        HStack(spacing: family == .systemSmall ? 6 : 8) {
             iconButton(icon: snap.locked == true ? "lock.fill" : "lock.open.fill",
                        active: snap.locked == true,
                        intent: LockCarIntent(lock: snap.locked != true))
@@ -419,9 +454,11 @@ struct WCarWidgetView: View {
             if includeOpen {
                 Link(destination: URL(string: "wcar://open")!) {
                     Image(systemName: "arrow.up.forward.square")
-                        .font(.system(size: 19, weight: .medium))
+                        .font(.system(size: 18, weight: .medium))
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 7)
+                        .frame(height: 40)
+                        .background(pal.buttonBg)
+                        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
                         .foregroundColor(pal.ink)
                 }
             }
@@ -431,12 +468,12 @@ struct WCarWidgetView: View {
     private func iconButton<I: AppIntent>(icon: String, active: Bool, intent: I) -> some View {
         Button(intent: intent) {
             Image(systemName: icon)
-                .font(.system(size: 19, weight: .medium))
+                .font(.system(size: 18, weight: .medium))
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 7)
-                .background(active ? mint.opacity(0.18) : pal.buttonBg)
+                .frame(height: 40)
+                .background(active ? mint.opacity(0.16) : pal.buttonBg)
                 .foregroundColor(active ? mint : pal.ink)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
         }
         .buttonStyle(.plain)
     }
