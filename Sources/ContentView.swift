@@ -811,10 +811,11 @@ struct ChargeDetailPage: View {
 }
 
 // MARK: - 空调页
+// 重构：去顶部车模图，只剩「温度」+「方向盘与座椅」两张融合卡；
+// 档位行压成单行，横滑（横向占优）才调档，竖滑页面 / 点按都不触发，防误触。
 
 struct AcPage: View {
     @EnvironmentObject var state: AppState
-    @Environment(\.colorScheme) private var scheme
     @State private var wheelHeat = 0
     @State private var seatHeat = 0
     @State private var seatVent = 0
@@ -822,11 +823,11 @@ struct AcPage: View {
     @State private var seatVentP = 0
     var body: some View {
         ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 14) {
                 PageHeader(title: "空调")
                 if let car = state.car {
-                    topView(car)
-                    controlCard(car)
+                    tempCard(car)
+                    comfortCard()
                 } else {
                     Text("暂无数据，下拉刷新。").foregroundColor(Theme.ink3).padding(.top, 40)
                 }
@@ -836,82 +837,27 @@ struct AcPage: View {
         .refreshable { await state.refresh() }
     }
 
-    /// 俯视图 + 四角胎压（借鉴参考布局，图为自备俯拍抠图）
-    private func topView(_ car: CarState) -> some View {
-        ZStack {
-            carImage(scheme == .dark ? CarTopImage.topDark : CarTopImage.top, height: 330)
-                .shadow(color: .black.opacity(0.18), radius: 14, y: 8)
-            VStack {
-                HStack {
-                    tireLabel(car.tiresKpa[0])
-                    Spacer()
-                    tireLabel(car.tiresKpa[1])
-                }
-                Spacer()
-                HStack {
-                    tireLabel(car.tiresKpa[2])
-                    Spacer()
-                    tireLabel(car.tiresKpa[3])
-                }
-            }
-            .padding(.vertical, 46)
-        }
-        .frame(maxWidth: .infinity)
-        .frame(height: 350)
-    }
-    private func tireLabel(_ kpa: Double?) -> some View {
-        Text(tireKpa(kpa))
-            .font(.system(size: 15, weight: .medium, design: .rounded))
-            .foregroundColor(Theme.ink2)
-            .frame(width: 76, alignment: .center)
-    }
-
-    private func controlCard(_ car: CarState) -> some View {
-        VStack(spacing: 20) {
-            // 温度拨轮：左右圆钮 + 前/当前/后三档数字
-            HStack {
-                roundStep("chevron.left") { state.acTemp = max(16, state.acTemp - 1) }
-                Spacer()
-                VStack(spacing: 2) {
-                    HStack(alignment: .firstTextBaseline, spacing: 14) {
-                        Text(state.acTemp > 16 ? "\(state.acTemp - 1)" : " ")
-                            .font(.system(size: 22, weight: .medium, design: .rounded))
-                            .foregroundColor(Theme.ink3)
-                            .frame(width: 34)
+    /// 温度卡：设定温度 + 步进 + 车内/车外 + 空调/车窗，一卡融合
+    private func tempCard(_ car: CarState) -> some View {
+        VStack(spacing: 16) {
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("设定温度").font(.caption).foregroundColor(Theme.ink3)
+                    HStack(alignment: .firstTextBaseline, spacing: 3) {
                         Text("\(state.acTemp)")
-                            .font(.system(size: 44, weight: .bold, design: .rounded))
+                            .font(.system(size: 46, weight: .bold, design: .rounded))
                             .foregroundColor(Theme.ink)
-                        Text(state.acTemp < 32 ? "\(state.acTemp + 1)" : " ")
-                            .font(.system(size: 22, weight: .medium, design: .rounded))
-                            .foregroundColor(Theme.ink3)
-                            .frame(width: 34)
+                            .contentTransition(.numericText())
+                        Text("°C").font(.title3.weight(.semibold)).foregroundColor(Theme.ink3)
                     }
-                    Text("设定温度 · 车内 \(tempText(car.insideTemp)) · 车外 \(tempText(car.outsideTemp))")
-                        .font(.caption).foregroundColor(Theme.ink3)
+                    Text("车内 \(tempText(car.insideTemp)) · 车外 \(tempText(car.outsideTemp))")
+                        .font(.caption).foregroundColor(Theme.ink2)
                 }
                 Spacer()
-                roundStep("chevron.right") { state.acTemp = min(32, state.acTemp + 1) }
-            }
-            Divider().overlay(Theme.stroke)
-            segmentRow(icon: "steeringwheel", title: "方向盘加热", tint: Color(red: 0.91, green: 0.45, blue: 0.16),
-                       selection: $wheelHeat) { level in
-                Task { await state.operate(.wheelHeat(level: level)) }
-            }
-            segmentRow(icon: "sun.max.fill", title: "主驾加热", tint: Color(red: 0.91, green: 0.38, blue: 0.18),
-                       selection: $seatHeat) { level in
-                Task { await state.operate(.seatHeat(level: level, seat: 1)) }
-            }
-            segmentRow(icon: "fan.fill", title: "主驾通风", tint: Color(red: 0.16, green: 0.55, blue: 0.86),
-                       selection: $seatVent) { level in
-                Task { await state.operate(.seatVent(level: level, seat: 1)) }
-            }
-            segmentRow(icon: "sun.max.fill", title: "副驾加热", tint: Color(red: 0.91, green: 0.38, blue: 0.18),
-                       selection: $seatHeatP) { level in
-                Task { await state.operate(.seatHeat(level: level, seat: 2)) }
-            }
-            segmentRow(icon: "fan.fill", title: "副驾通风", tint: Color(red: 0.16, green: 0.55, blue: 0.86),
-                       selection: $seatVentP) { level in
-                Task { await state.operate(.seatVent(level: level, seat: 2)) }
+                HStack(spacing: 10) {
+                    roundStep("minus") { state.acTemp = max(16, state.acTemp - 1) }
+                    roundStep("plus") { state.acTemp = min(32, state.acTemp + 1) }
+                }
             }
             HStack(spacing: 12) {
                 Button(car.acOn == true ? "关空调" : "开空调") {
@@ -923,26 +869,75 @@ struct AcPage: View {
             }
         }.card()
     }
+
+    /// 舒适卡：方向盘 + 主副驾加热/通风五档位融合一卡，行间细分隔
+    private func comfortCard() -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 6) {
+                Text("方向盘与座椅").font(.subheadline.weight(.semibold))
+                Spacer()
+                Image(systemName: "arrow.left.and.right")
+                    .font(.caption2).foregroundColor(Theme.ink3)
+                Text("横滑调档").font(.caption).foregroundColor(Theme.ink3)
+            }
+            .padding(.bottom, 6)
+            levelRow(icon: "steeringwheel", title: "方向盘加热",
+                     tint: Color(red: 0.91, green: 0.45, blue: 0.16),
+                     selection: $wheelHeat) { level in
+                Task { await state.operate(.wheelHeat(level: level)) }
+            }
+            rowDivider
+            levelRow(icon: "sun.max.fill", title: "主驾加热",
+                     tint: Color(red: 0.91, green: 0.38, blue: 0.18),
+                     selection: $seatHeat) { level in
+                Task { await state.operate(.seatHeat(level: level, seat: 1)) }
+            }
+            rowDivider
+            levelRow(icon: "fan.fill", title: "主驾通风",
+                     tint: Color(red: 0.16, green: 0.55, blue: 0.86),
+                     selection: $seatVent) { level in
+                Task { await state.operate(.seatVent(level: level, seat: 1)) }
+            }
+            rowDivider
+            levelRow(icon: "sun.max.fill", title: "副驾加热",
+                     tint: Color(red: 0.91, green: 0.38, blue: 0.18),
+                     selection: $seatHeatP) { level in
+                Task { await state.operate(.seatHeat(level: level, seat: 2)) }
+            }
+            rowDivider
+            levelRow(icon: "fan.fill", title: "副驾通风",
+                     tint: Color(red: 0.16, green: 0.55, blue: 0.86),
+                     selection: $seatVentP) { level in
+                Task { await state.operate(.seatVent(level: level, seat: 2)) }
+            }
+        }.card()
+    }
+
+    private var rowDivider: some View {
+        Divider().overlay(Theme.stroke).padding(.leading, 42)
+    }
+
     private func roundStep(_ icon: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: icon).font(.system(size: 16, weight: .semibold))
-                .frame(width: 52, height: 52)
+                .frame(width: 46, height: 46)
                 .foregroundColor(Theme.ink)
                 .overlay(Circle().stroke(Theme.mint.opacity(0.65), lineWidth: 1.5))
                 .liquidGlassCircle()
         }
     }
-    private func segmentRow(icon: String, title: String, tint: Color,
-                            selection: Binding<Int>,
-                            action: @escaping (Int) -> Void) -> some View {
+
+    private func levelRow(icon: String, title: String, tint: Color,
+                          selection: Binding<Int>,
+                          action: @escaping (Int) -> Void) -> some View {
         LevelSliderRow(icon: icon, title: title, tint: tint,
                        selection: selection, busy: state.busy, action: action)
     }
 }
 
-/// 档位滑杆（W 自己的样式）：整行滑动、松手吸附到关/1/2/3，
-/// 滑过刻度有震动，指令只在松手且档位变化时下发一次，
-/// 不会拖动途中连发。加热橙、通风蓝，滑块上直接标当前档。
+/// 档位行（融合单行版）：图标 + 标题 + 右侧四档轨道。
+/// 防误触：只有横向占优的横滑才调档（相对位移，每约 34pt 一档），
+/// 竖滑页面时手势直接锁定放弃、点按不跳档；松手才下发一次指令。
 struct LevelSliderRow: View {
     let icon: String
     let title: String
@@ -950,117 +945,29 @@ struct LevelSliderRow: View {
     @Binding var selection: Int
     let busy: Bool
     let action: (Int) -> Void
-    @State private var dragFraction: Double?
-    @State private var startLevel: Int?
+    @State private var previewLevel: Int?
+    @State private var startLevel = 0
+    @State private var engaged: Bool?
     private let labels = ["关", "1", "2", "3"]
+    private let trackW: CGFloat = 172
+    private let trackH: CGFloat = 38
 
-    private var fraction: Double { dragFraction ?? Double(selection) / 3 }
-    private var displayLevel: Int {
-        min(3, max(0, Int((fraction * 3).rounded())))
-    }
+    private var displayLevel: Int { previewLevel ?? selection }
 
     var body: some View {
-        VStack(spacing: 6) {
-            HStack(spacing: 10) {
-                Image(systemName: icon)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundColor(displayLevel == 0 ? Theme.ink3 : tint)
-                    .frame(width: 30, height: 30)
-                    .background((displayLevel == 0 ? Theme.tile : tint.opacity(0.14)))
-                    .clipShape(Circle())
-                Text(title).font(.subheadline.weight(.medium))
-                Spacer()
-                Text(displayLevel == 0 ? "已关闭" : "\(displayLevel) 档")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundColor(displayLevel == 0 ? Theme.ink3 : tint)
-                    .contentTransition(.numericText())
-            }
-            GeometryReader { geo in
-                let thumbW: CGFloat = 54
-                let travel = max(1, geo.size.width - thumbW)
-                let thumbX = CGFloat(fraction) * travel
-                ZStack(alignment: .leading) {
-                    // 轨道
-                    Capsule().fill(Theme.tile)
-                        .frame(height: 26)
-                        .overlay(Capsule().stroke(Theme.stroke, lineWidth: 1))
-                    // 已选填充（到滑块中心）
-                    Capsule()
-                        .fill(LinearGradient(
-                            colors: [tint.opacity(0.45), tint],
-                            startPoint: .leading, endPoint: .trailing))
-                        .frame(width: thumbX + thumbW / 2, height: 26)
-                        .opacity(displayLevel == 0 && dragFraction == nil ? 0 : 1)
-                    // 刻度：越往右越高，像强度条
-                    ForEach(0..<4, id: \.self) { i in
-                        RoundedRectangle(cornerRadius: 1)
-                            .fill(i <= displayLevel && displayLevel > 0
-                                  ? Color.white.opacity(0.85)
-                                  : Theme.ink3.opacity(0.45))
-                            .frame(width: 2.5, height: CGFloat(7 + i * 3))
-                            .offset(x: thumbW / 2 + CGFloat(i) / 3 * travel - 1.25)
-                    }
-                    // 滑块
-                    HStack(spacing: 3) {
-                        Capsule().fill(Theme.ink3.opacity(0.5))
-                            .frame(width: 2, height: 10)
-                        Text(labels[displayLevel])
-                            .font(.system(size: 15, weight: .bold, design: .rounded))
-                            .foregroundColor(displayLevel == 0 ? Theme.ink2 : tint)
-                        Capsule().fill(Theme.ink3.opacity(0.5))
-                            .frame(width: 2, height: 10)
-                    }
-                    .frame(width: thumbW, height: 36)
-                    .background(Theme.surface)
-                    .clipShape(Capsule())
-                    .overlay(Capsule().stroke(
-                        displayLevel == 0 ? Theme.stroke : tint.opacity(0.7),
-                        lineWidth: 1.5))
-                    .shadow(color: .black.opacity(0.16), radius: 5, y: 2)
-                    .offset(x: thumbX)
-                }
-                .frame(height: 40)
-                .contentShape(Rectangle())
-                .gesture(
-                    DragGesture(minimumDistance: 0)
-                        .onChanged { value in
-                            if startLevel == nil { startLevel = selection }
-                            let f = min(1, max(0,
-                                Double(value.location.x - thumbW / 2) / Double(travel)))
-                            let snapped = Int((f * 3).rounded())
-                            if snapped != displayLevel {
-                                UISelectionFeedbackGenerator().selectionChanged()
-                            }
-                            dragFraction = f
-                        }
-                        .onEnded { _ in
-                            let level = displayLevel
-                            let start = startLevel ?? selection
-                            withAnimation(.spring(response: 0.3,
-                                                  dampingFraction: 0.82)) {
-                                dragFraction = nil
-                                selection = level
-                            }
-                            startLevel = nil
-                            if level != start { action(level) }
-                        }
-                )
-            }
-            .frame(height: 40)
-            HStack {
-                ForEach(0..<4, id: \.self) { i in
-                    Text(labels[i])
-                        .font(.caption.weight(i == displayLevel ? .bold : .regular))
-                        .foregroundColor(i == displayLevel
-                                         ? (i == 0 ? Theme.ink2 : tint)
-                                         : Theme.ink3)
-                    if i < 3 { Spacer() }
-                }
-            }
-            .padding(.horizontal, 22)
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundColor(displayLevel == 0 ? Theme.ink3 : tint)
+                .frame(width: 30, height: 30)
+                .background(displayLevel == 0 ? Theme.tile : tint.opacity(0.14))
+                .clipShape(Circle())
+            Text(title).font(.subheadline.weight(.medium)).lineLimit(1)
+            Spacer(minLength: 8)
+            track
         }
+        .padding(.vertical, 9)
         .opacity(busy ? 0.55 : 1)
-        .allowsHitTesting(!busy)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
         .accessibilityValue(displayLevel == 0 ? "关闭" : "\(displayLevel)档")
@@ -1071,6 +978,72 @@ struct LevelSliderRow: View {
                 action(next)
             }
         }
+    }
+
+    private var track: some View {
+        let seg = trackW / 4
+        return ZStack(alignment: .leading) {
+            Capsule().fill(Theme.tile)
+                .overlay(Capsule().stroke(Theme.stroke, lineWidth: 1))
+            if displayLevel > 0 {
+                Capsule().fill(tint.opacity(0.32))
+                    .frame(width: seg * CGFloat(displayLevel + 1) - 2)
+            }
+            Capsule()
+                .fill(displayLevel == 0 ? Theme.surface : tint)
+                .overlay(Capsule().stroke(
+                    displayLevel == 0 ? Theme.stroke : tint.opacity(0.7),
+                    lineWidth: 1.5))
+                .shadow(color: .black.opacity(0.14), radius: 4, y: 1)
+                .frame(width: seg - 4, height: trackH - 6)
+                .offset(x: seg * CGFloat(displayLevel) + 2)
+            HStack(spacing: 0) {
+                ForEach(0..<4, id: \.self) { i in
+                    Text(labels[i])
+                        .font(.system(size: 14, weight: i == displayLevel ? .bold : .medium,
+                                      design: .rounded))
+                        .foregroundColor(i == displayLevel
+                                         ? (i == 0 ? Theme.ink : Color.white)
+                                         : Theme.ink3)
+                        .frame(width: seg)
+                }
+            }
+        }
+        .frame(width: trackW, height: trackH)
+        .contentShape(Capsule())
+        .animation(.spring(response: 0.3, dampingFraction: 0.82), value: displayLevel)
+        .allowsHitTesting(!busy)
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 16)
+                .onChanged { value in
+                    let dx = value.translation.width
+                    let dy = value.translation.height
+                    if engaged == nil {
+                        if abs(dx) > 12 && abs(dx) > abs(dy) * 1.4 {
+                            engaged = true
+                            startLevel = selection
+                        } else if abs(dy) > 12 {
+                            engaged = false
+                        }
+                    }
+                    if engaged == true {
+                        let level = min(3, max(0,
+                            startLevel + Int((dx / 34).rounded())))
+                        if level != displayLevel {
+                            UISelectionFeedbackGenerator().selectionChanged()
+                        }
+                        previewLevel = level
+                    }
+                }
+                .onEnded { _ in
+                    if engaged == true, let level = previewLevel, level != selection {
+                        selection = level
+                        action(level)
+                    }
+                    engaged = nil
+                    previewLevel = nil
+                }
+        )
     }
 }
 
