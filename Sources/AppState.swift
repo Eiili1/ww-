@@ -29,6 +29,19 @@ final class AppState: ObservableObject {
     @Published var lastRefreshAt: Date?
     @Published var immersive3D = false   // 3D看车整页沉浸时藏顶部状态行
     private var refreshing = false
+    private var statusHideTask: Task<Void, Never>?
+
+    /// 刷新成功提示只显示 3 秒就消失（冷启动自动刷新/手动刷新），
+    /// 不常显在顶部——从 3D 页返回时不再弹旧提示显得动画不流畅。
+    private func showTransientStatus(_ text: String) {
+        statusText = text
+        statusHideTask?.cancel()
+        statusHideTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            guard !Task.isCancelled else { return }
+            if self?.statusText == text { self?.statusText = "" }
+        }
+    }
     /// 冷启动自动刷新只做一次（进程被清后重进才再来）；之后只手动刷新
     private var didColdStartRefresh = false
 
@@ -272,19 +285,8 @@ final class AppState: ObservableObject {
             }
             syncWidgetSnapshot(car: state)
             lastRefreshAt = Date()
-            // 静默刷新成功也要让时间动起来（状态行+主页「已刷新」），
-            // 但不覆盖控车回执等重要提示。
-            if silent && (statusText.isEmpty || statusText.contains("已取消")
-                          || statusText.contains("正在刷新")
-                          || statusText.contains("车况已更新")) {
-                let fmt = DateFormatter()
-                fmt.dateFormat = "HH:mm"
-                var msg = "车况已更新（\(fmt.string(from: Date())) 刷新）"
-                if let t = state.updatedText, t.count >= 16 {
-                    msg += "，车辆数据 \(String(t.dropFirst(11).prefix(5)))"
-                }
-                statusText = msg
-            }
+            // 刷新提示只在冷启动自动刷新/手动刷新后显示 3 秒；
+            // 静默刷新（控车后纠正状态）不弹提示，主页「已刷新」时间照常更新。
             if !silent {
                 let fmt = DateFormatter()
                 fmt.dateFormat = "HH:mm"
@@ -293,7 +295,7 @@ final class AppState: ObservableObject {
                 if let t = state.updatedText, t.count >= 16 {
                     msg += "，车辆数据 \(String(t.dropFirst(11).prefix(5)))"
                 }
-                statusText = msg
+                showTransientStatus(msg)
             }
             busy = false
         } catch { fail(error) }

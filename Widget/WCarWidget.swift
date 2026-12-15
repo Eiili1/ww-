@@ -83,7 +83,7 @@ struct WCarWidgetView: View {
         // 小号不显示地址保持原布局，大号地址+里程不变
         VStack(alignment: .leading, spacing: isMedium ? 4 : 6) {
             headerRow
-                .frame(height: isSmall ? 44 : (isMedium ? 46 : 58))
+                .frame(height: isSmall ? 44 : (isMedium ? 52 : 58))
             progressBar
                 .frame(height: isMedium ? 4 : 5)
             Text(statusText)
@@ -162,11 +162,11 @@ struct WCarWidgetView: View {
                     // 避免误以为正在充电
                     // 电池图标竖起来（尖端朝上）；闪电保持原样
                     Image(systemName: socIcon)
-                        .font(.system(size: isSmall ? 12 : 15, weight: .bold))
+                        .font(.system(size: isSmall ? 10 : 11, weight: .bold))
                         .foregroundColor(socIconColor)
                         .rotationEffect(.degrees(snap.charging == true ? 0 : -90))
-                        .frame(width: isSmall ? 12 : 15,
-                               height: isSmall ? 18 : 22)
+                        .frame(width: isSmall ? 10 : 11,
+                               height: isSmall ? 14 : 16)
                 }
                 Text(snap.rangeKm.map { "\(Int($0.rounded())) km" } ?? "-- km")
                     .font(.system(size: isSmall ? 13 : 15, weight: .medium, design: .rounded))
@@ -181,9 +181,9 @@ struct WCarWidgetView: View {
                     .resizable()
                     .scaledToFit()
                     .frame(width: isSmall ? 62 : (isMedium ? 128 : 140),
-                           height: isSmall ? 40 : (isMedium ? 46 : 56))
-                    // 车图下移，离小组件顶部留距
-                    .offset(y: isSmall ? 5 : (isMedium ? 6 : 9))
+                           height: isSmall ? 40 : (isMedium ? 48 : 56))
+                    // 车图下移，与电量条拉开距离不贴在一起
+                    .offset(y: isSmall ? 5 : (isMedium ? 10 : 9))
             }
         }
     }
@@ -206,7 +206,8 @@ struct WCarWidgetView: View {
 
     /// 固定宽度进度条（不用 GeometryReader，避免归档渲染问题）
     private var progressBar: some View {
-        let total: CGFloat = isSmall ? 128 : 306
+        // 电量条缩短（中号不满宽），给右侧车图下移留空间
+        let total: CGFloat = isSmall ? 118 : (isMedium ? 232 : 306)
         let frac = CGFloat(min(max(snap.soc ?? 0, 0), 100)) / 100
         return ZStack(alignment: .leading) {
             Capsule().fill(ink.opacity(0.12))
@@ -271,13 +272,9 @@ struct WCarWidgetView: View {
                        active: snap.acOn == true,
                        intent: AcCarIntent(on: snap.acOn != true))
         case "trunk":
-            // 注意：SF Symbols 只有 car.side.rear.open(.fill)，
-            // 没有 car.side.rear.closed，关状态用 car.side.fill，
-            // 否则默认关状态第三钮空白（2026-12-15 两次实测）
-            iconButton(icon: snap.trunkOpen == true
-                           ? "car.side.rear.open.fill" : "car.side.fill",
-                       active: snap.trunkOpen == true,
-                       intent: TrunkCarIntent(open: snap.trunkOpen != true))
+            // 后备箱自绘图标：车尾轮廓+尾门，关=尾门合上，开=尾门上掀+箭头，
+            // 一眼能认（SF 的 car.side.fill 太像普通车，模棱两可）
+            trunkButton(open: snap.trunkOpen == true)
         case "find":
             iconButton(icon: "speaker.wave.2.fill",
                        active: false,
@@ -307,6 +304,74 @@ struct WCarWidgetView: View {
                                             style: .continuous))
         }
         .buttonStyle(.plain)
+    }
+
+    private func trunkButton(open: Bool) -> some View {
+        Button(intent: TrunkCarIntent(open: !open)) {
+            TrunkIcon(open: open, color: open ? mint : ink)
+                .frame(maxWidth: .infinity)
+                .frame(height: isMedium ? 36 : 40)
+                .background(open ? mint.opacity(0.16) : buttonBg)
+                .foregroundColor(open ? mint : ink)
+                .clipShape(RoundedRectangle(cornerRadius: 13,
+                                            style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// 后备箱图标（自绘）：侧面车尾 + 尾门。关：尾门与车身齐平；
+/// 开：尾门上掀露出开口 + 上箭头。
+struct TrunkIcon: View {
+    var open: Bool
+    var color: Color
+    var body: some View {
+        Canvas { ctx, size in
+            let w = size.width, h = size.height
+            let cx = w / 2, cy = h / 2
+            var path = Path()
+            // 车身侧面轮廓（车头在左，车尾在右）
+            path.move(to: CGPoint(x: cx - 13, y: cy + 5))
+            path.addLine(to: CGPoint(x: cx - 12, y: cy - 1))
+            path.addQuadCurve(to: CGPoint(x: cx - 5, y: cy - 6),
+                              control: CGPoint(x: cx - 10, y: cy - 5))
+            path.addLine(to: CGPoint(x: cx + 3, y: cy - 6))
+            if open {
+                // 尾门上掀
+                path.addLine(to: CGPoint(x: cx + 12, y: cy - 11))
+                path.move(to: CGPoint(x: cx + 4, y: cy - 2))
+                path.addLine(to: CGPoint(x: cx + 12, y: cy + 1))
+                path.addLine(to: CGPoint(x: cx + 12, y: cy + 5))
+            } else {
+                path.addQuadCurve(to: CGPoint(x: cx + 12, y: cy + 1),
+                                  control: CGPoint(x: cx + 10, y: cy - 5))
+                path.addLine(to: CGPoint(x: cx + 12, y: cy + 5))
+            }
+            path.addLine(to: CGPoint(x: cx - 13, y: cy + 5))
+            ctx.stroke(path, with: .color(color),
+                       style: StrokeStyle(lineWidth: 1.8, lineCap: .round,
+                                          lineJoin: .round))
+            // 车轮
+            for dx in [-7.0, 7.0] {
+                let r: CGFloat = 2.6
+                ctx.fill(Path(ellipseIn: CGRect(x: cx + dx - r, y: cy + 5 - r,
+                                                width: r * 2, height: r * 2)),
+                         with: .color(color))
+            }
+            if open {
+                // 上箭头提示开启
+                var arrow = Path()
+                arrow.move(to: CGPoint(x: cx + 9, y: cy - 6))
+                arrow.addLine(to: CGPoint(x: cx + 9, y: cy - 12))
+                arrow.move(to: CGPoint(x: cx + 6.5, y: cy - 9.5))
+                arrow.addLine(to: CGPoint(x: cx + 9, y: cy - 12))
+                arrow.addLine(to: CGPoint(x: cx + 11.5, y: cy - 9.5))
+                ctx.stroke(arrow, with: .color(color),
+                           style: StrokeStyle(lineWidth: 1.8, lineCap: .round,
+                                              lineJoin: .round))
+            }
+        }
+        .frame(width: 34, height: 26)
     }
 }
 

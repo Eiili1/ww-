@@ -218,8 +218,8 @@ struct Car3DPage: View {
     }
 
     private var modeBar: some View {
-        GlassGroup {
-            HStack(spacing: 4) {
+        // 三个按钮各自独立玻璃，不用 GlassEffectContainer（会融合成一坨）
+            HStack(spacing: 8) {
                 ForEach(Car3DMode.allCases) { m in
                     Button { mode = m } label: {
                         Text(m.title)
@@ -233,8 +233,7 @@ struct Car3DPage: View {
                     }
                 }
             }
-            .frame(maxWidth: 300)
-        }
+            .frame(maxWidth: 320)
         .frame(maxWidth: .infinity, alignment: .center)
         .opacity(0.92)
     }
@@ -469,13 +468,13 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         let ambient = SCNNode()
         ambient.light = SCNLight()
         ambient.light?.type = .ambient
-        ambient.light?.intensity = 260
+        ambient.light?.intensity = 400
         scene.rootNode.addChildNode(ambient)
 
         let sun = SCNNode()
         sun.light = SCNLight()
         sun.light?.type = .directional
-        sun.light?.intensity = 850
+        sun.light?.intensity = 620
         sun.light?.castsShadow = true
         sun.light?.shadowRadius = 6
         sun.light?.shadowSampleCount = 16
@@ -842,9 +841,9 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
 
     private func buildCar() {
         // AI 图生3D 车模（CarModelData 内嵌，顶点色外观，极狐白不乘色）
-        bodyMaterial = pbr(UIColor.white, roughness: 0.38, metalness: 0.05)
-        bodyMaterial.clearCoat.contents = 0.7
-        bodyMaterial.clearCoatRoughness.contents = 0.15
+        bodyMaterial = pbr(UIColor.white, roughness: 0.55, metalness: 0.0)
+        bodyMaterial.clearCoat.contents = 0.3
+        bodyMaterial.clearCoatRoughness.contents = 0.35
         bodyMaterial.isDoubleSided = true
         if let geo = CarModelData.makeGeometry() {
             geo.materials = [bodyMaterial]

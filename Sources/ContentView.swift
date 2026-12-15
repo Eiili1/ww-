@@ -297,7 +297,10 @@ struct MainTabView: View {
     }
     private func loadAddress() async {
         guard let lat = state.car?.latitude, let lon = state.car?.longitude else { return }
-        let loc = CLLocation(latitude: lat, longitude: lon)
+        // 车端 GPS 是高德 GCJ-02 坐标系（第三方版走高德逆地理），
+        // 苹果逆地理是 WGS-84，直接喂会偏几百米、地址对不上官方。
+        let wgs = gcj02ToWgs84(lat: lat, lon: lon)
+        let loc = CLLocation(latitude: wgs.lat, longitude: wgs.lon)
         if let place = try? await CLGeocoder().reverseGeocodeLocation(loc).first {
             let parts = [place.administrativeArea, place.locality, place.subLocality,
                          place.thoroughfare, place.subThoroughfare, place.name]
@@ -351,7 +354,10 @@ struct PageHeader: View {
         }
     }
     private var subtitle: String {
-        let model = Prefs.modelName.isEmpty ? "我的车" : Prefs.modelName
+        var model = Prefs.modelName.isEmpty ? "阿尔法S5" : Prefs.modelName
+        if model.contains("阿尔法") && !model.uppercased().contains("ARCFOX") {
+            model = "ARCFOX·" + model
+        }
         return Prefs.plate.isEmpty ? model : "\(model) · \(Prefs.plate)"
     }
 }
@@ -635,9 +641,10 @@ struct VehiclePage: View {
                 .foregroundColor(Theme.mint)
             VStack(alignment: .leading, spacing: 2) {
                 Text("车辆位置").font(.caption).foregroundColor(Theme.ink3)
-                if let lat = car.latitude, let lon = car.longitude,
-                   let url = URL(string: "https://maps.apple.com/?ll=\(lat),\(lon)&q=车辆位置") {
-                    Link(address.isEmpty ? String(format: "%.5f, %.5f", lat, lon) : address,
+                if let lat0 = car.latitude, let lon0 = car.longitude,
+                   let wgs = Optional(gcj02ToWgs84(lat: lat0, lon: lon0)),
+                   let url = URL(string: "https://maps.apple.com/?ll=\(wgs.lat),\(wgs.lon)&q=车辆位置") {
+                    Link(address.isEmpty ? String(format: "%.5f, %.5f", wgs.lat, wgs.lon) : address,
                          destination: url)
                         .font(.subheadline).foregroundColor(Theme.ink).lineLimit(2)
                 } else {
@@ -1146,23 +1153,23 @@ struct TireDetailPage: View {
     var body: some View {
         DetailPage(title: "胎压详情") {
             if let car = state.car {
-                // 俯视图居中透明底，胎压芯片落在四轮位置；深色模式车灯亮
+                // 俯视图居中透明底（抠图完整，不用夜间灯光版），
+                // 胎压芯片在四轮外侧，不压车模
                 GeometryReader { geo in
                     let w = geo.size.width
                     let h = geo.size.height
                     ZStack {
-                        carImage(scheme == .dark ? CarTopImage.topDark : CarTopImage.top,
-                                 height: h - 16)
+                        carImage(CarTopImage.top, height: h - 84)
                             .shadow(color: .black.opacity(0.18), radius: 14, y: 8)
                             .position(x: w / 2, y: h / 2)
                         tireChip("左前", car.tiresKpa[0])
-                            .position(x: w * 0.16, y: h * 0.20)
+                            .position(x: w * 0.125, y: h * 0.17)
                         tireChip("右前", car.tiresKpa[1])
-                            .position(x: w * 0.84, y: h * 0.20)
+                            .position(x: w * 0.875, y: h * 0.17)
                         tireChip("左后", car.tiresKpa[2])
-                            .position(x: w * 0.16, y: h * 0.80)
+                            .position(x: w * 0.125, y: h * 0.83)
                         tireChip("右后", car.tiresKpa[3])
-                            .position(x: w * 0.84, y: h * 0.80)
+                            .position(x: w * 0.875, y: h * 0.83)
                     }
                 }
                 .frame(height: 460)
@@ -1183,7 +1190,7 @@ struct TireDetailPage: View {
                 .foregroundColor(warn ? Theme.socLow : Theme.ink)
             Text(tireKpa(kpa)).font(.caption2).foregroundColor(Theme.ink3)
         }
-        .frame(width: 78)
+        .frame(width: 72)
         .padding(.vertical, 8)
         .background(Theme.tile.opacity(0.92))
         .cornerRadius(14)
@@ -1387,4 +1394,42 @@ extension View {
             .padding(18).background(Theme.surface).cornerRadius(20)
             .overlay(RoundedRectangle(cornerRadius: 20).stroke(Theme.stroke, lineWidth: 1))
     }
+}
+
+
+/// GCJ-02（高德/车端 GPS）→ WGS-84（苹果地图/逆地理）坐标转换，
+/// 不转会偏几百米，地址与官方软件对不上。
+func gcj02ToWgs84(lat: Double, lon: Double) -> (lat: Double, lon: Double) {
+    let a = 6378245.0
+    let ee = 0.00669342162296594323
+    func outOfChina(_ lat: Double, _ lon: Double) -> Bool {
+        lon < 72.004 || lon > 137.8347 || lat < 0.8293 || lat > 55.8271
+    }
+    if outOfChina(lat, lon) { return (lat, lon) }
+    func transformLat(_ x: Double, _ y: Double) -> Double {
+        var ret = -100.0 + 2.0 * x + 3.0 * y + 0.2 * y * y
+            + 0.1 * x * y + 0.2 * sqrt(abs(x))
+        ret += (20.0 * sin(6.0 * x * .pi) + 20.0 * sin(2.0 * x * .pi)) * 2.0 / 3.0
+        ret += (20.0 * sin(y * .pi) + 40.0 * sin(y / 3.0 * .pi)) * 2.0 / 3.0
+        ret += (160.0 * sin(y / 12.0 * .pi) + 320.0 * sin(y * .pi / 30.0)) * 2.0 / 3.0
+        return ret
+    }
+    func transformLon(_ x: Double, _ y: Double) -> Double {
+        var ret = 300.0 + x + 2.0 * y + 0.1 * x * x
+            + 0.1 * x * y + 0.1 * sqrt(abs(x))
+        ret += (20.0 * sin(6.0 * x * .pi) + 20.0 * sin(2.0 * x * .pi)) * 2.0 / 3.0
+        ret += (20.0 * sin(x * .pi) + 40.0 * sin(x / 3.0 * .pi)) * 2.0 / 3.0
+        ret += (150.0 * sin(x / 12.0 * .pi) + 300.0 * sin(x / 30.0 * .pi)) * 2.0 / 3.0
+        return ret
+    }
+    var dLat = transformLat(lon - 105.0, lat - 35.0)
+    var dLon = transformLon(lon - 105.0, lat - 35.0)
+    let radLat = lat / 180.0 * .pi
+    var magic = sin(radLat)
+    magic = 1 - ee * magic * magic
+    let sqrtMagic = sqrt(magic)
+    dLat = (dLat * 180.0) / ((a * (1 - ee)) / (magic * sqrtMagic) * .pi)
+    dLon = (dLon * 180.0) / (a / sqrtMagic * cos(radLat) * .pi)
+    // GCJ = WGS + 偏移，反解近似 WGS = GCJ - 偏移（误差米级，够地址用）
+    return (lat - dLat, lon - dLon)
 }
