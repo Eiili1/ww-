@@ -1,7 +1,7 @@
 import SwiftUI
 import SceneKit
 
-// MARK: - 真 3D 看车（SceneKit 程序化建模，按 24 款阿尔法 S5 尺寸 4820×1930×1480、轴距 2900）
+// MARK: - 真 3D 看车（AI 图生3D 车模 CarModelData，按 24 款阿尔法 S5 尺寸 4820×1930×1480）
 // 手指上下左右拖动跟随旋转（带惯性），双指缩放；
 // 交互控车融合在车模上：点车门锁/解锁、点/滑玻璃升降车窗、点车尾开后备箱、点车灯提示；
 // 涂鸦直接画在车身表面（3D 笔触点贴在车身上，旋转跟随，持久化）；
@@ -448,7 +448,12 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     func apply(_ p: CarSceneView) {
         let first = props == nil
         props = p
-        bodyMaterial.diffuse.contents = p.paint
+        // AI 车模顶点色乘车漆色：与白各半混合，玻璃/轮毂不被压黑
+        var r: CGFloat = 1, g: CGFloat = 1, b: CGFloat = 1, a: CGFloat = 1
+        p.paint.getRed(&r, green: &g, blue: &b, alpha: &a)
+        bodyMaterial.diffuse.contents = UIColor(
+            red: 0.45 + 0.55 * r, green: 0.45 + 0.55 * g,
+            blue: 0.45 + 0.55 * b, alpha: 1)
         scene.background.contents = gradientImage(dark: p.dark)
         scene.lightingEnvironment.contents = gradientImage(dark: p.dark)
         // 锁车折叠后视镜 / 解锁展开
@@ -706,196 +711,56 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     }
 
     private func buildCar() {
-        // 车漆（清漆层，换色只改 diffuse 颜色，永远清晰）
-        bodyMaterial = pbr(UIColor.white, roughness: 0.34, metalness: 0.05)
-        bodyMaterial.clearCoat.contents = 1.0
-        bodyMaterial.clearCoatRoughness.contents = 0.10
+        // AI 图生3D 车模（CarModelData 内嵌，顶点色外观，极狐白不乘色）
+        bodyMaterial = pbr(UIColor.white, roughness: 0.38, metalness: 0.05)
+        bodyMaterial.clearCoat.contents = 0.7
+        bodyMaterial.clearCoatRoughness.contents = 0.15
+        bodyMaterial.isDoubleSided = true
+        if let geo = CarModelData.makeGeometry() {
+            geo.materials = [bodyMaterial]
+            let node = SCNNode(geometry: geo)
+            node.name = "body"
+            node.castsShadow = true
+            carNode.addChildNode(node)
+        } else {
+            // 模型解码失败兜底（界面可见，不空白）
+            let fallback = box(4.82, 1.1, 1.93,
+                               pbr(UIColor(white: 0.85, alpha: 1)),
+                               name: "body", pos: SCNVector3(0, 0.65, 0),
+                               chamfer: 0.18)
+            carNode.addChildNode(fallback)
+        }
 
-        let blackMat = pbr(UIColor(red: 0.05, green: 0.05, blue: 0.06, alpha: 1),
-                           roughness: 0.55)
-        let chromeMat = pbr(UIColor(red: 0.75, green: 0.78, blue: 0.82, alpha: 1),
-                            roughness: 0.22, metalness: 0.9)
-        let glassMat = pbr(UIColor(red: 0.05, green: 0.08, blue: 0.11, alpha: 1),
-                           roughness: 0.08, metalness: 0.4)
-
-        // 车身下半部曲面放样（24 款阿尔法 S5：长 4.82、宽 1.93 含镜、
-        // 车身半宽 0.93、腰线 0.86–0.92、低趴车头、后轮包宽）
-        let bodyTable: [LoftSection] = [
-            .init(x: -2.42, w: 0.80, bottom: 0.32, top: 0.80, ratio: 0.82),
-            .init(x: -2.25, w: 0.89, bottom: 0.25, top: 0.86, ratio: 0.87),
-            .init(x: -1.90, w: 0.925, bottom: 0.23, top: 0.90, ratio: 0.90),
-            .init(x: -1.43, w: 0.935, bottom: 0.22, top: 0.92, ratio: 0.92),
-            .init(x: -1.00, w: 0.93, bottom: 0.22, top: 0.92, ratio: 0.93),
-            .init(x: -0.40, w: 0.925, bottom: 0.22, top: 0.91, ratio: 0.94),
-            .init(x: 0.40, w: 0.925, bottom: 0.22, top: 0.90, ratio: 0.94),
-            .init(x: 1.00, w: 0.93, bottom: 0.22, top: 0.89, ratio: 0.94),
-            .init(x: 1.47, w: 0.93, bottom: 0.22, top: 0.86, ratio: 0.93),
-            .init(x: 1.90, w: 0.925, bottom: 0.22, top: 0.80, ratio: 0.92),
-            .init(x: 2.20, w: 0.90, bottom: 0.22, top: 0.72, ratio: 0.90),
-            .init(x: 2.38, w: 0.84, bottom: 0.24, top: 0.66, ratio: 0.86),
-            .init(x: 2.42, w: 0.72, bottom: 0.30, top: 0.60, ratio: 0.80),
-        ]
-        var bodyXs: [Float] = []
-        var bx: Float = -2.42
-        while bx <= 2.42 { bodyXs.append(bx); bx += 0.09 }
-        if bodyXs.last != 2.42 { bodyXs.append(2.42) }
-        carNode.addChildNode(loftNode(table: bodyTable, xs: bodyXs,
-                                      archCenters: [1.47, -1.43],
-                                      mat: bodyMaterial, name: "body"))
-        // 座舱玻璃house 曲面放样（黑悬浮顶、溜背、两端收窄，
-        // 坐在腰线内，侧面圆润不再是黑板）
-        let cabinTable: [LoftSection] = [
-            .init(x: -1.98, w: 0.52, bottom: 0.89, top: 0.94, ratio: 0.65),
-            .init(x: -1.70, w: 0.63, bottom: 0.87, top: 1.08, ratio: 0.72),
-            .init(x: -1.30, w: 0.70, bottom: 0.85, top: 1.28, ratio: 0.78),
-            .init(x: -0.80, w: 0.74, bottom: 0.84, top: 1.42, ratio: 0.83),
-            .init(x: -0.30, w: 0.76, bottom: 0.84, top: 1.46, ratio: 0.85),
-            .init(x: 0.30, w: 0.76, bottom: 0.84, top: 1.44, ratio: 0.84),
-            .init(x: 0.70, w: 0.74, bottom: 0.84, top: 1.34, ratio: 0.80),
-            .init(x: 1.05, w: 0.68, bottom: 0.84, top: 1.12, ratio: 0.75),
-            .init(x: 1.28, w: 0.55, bottom: 0.84, top: 0.92, ratio: 0.70),
-        ]
-        var cabinXs: [Float] = []
-        var cx2: Float = -1.98
-        while cx2 <= 1.28 { cabinXs.append(cx2); cx2 += 0.09 }
-        if cabinXs.last != 1.28 { cabinXs.append(1.28) }
-        carNode.addChildNode(loftNode(table: cabinTable, xs: cabinXs,
-                                      archCenters: [],
-                                      mat: glassMat, name: "window"))
-        // 窗框下沿镀铬条 + 车身腰线（细管贴合曲面）
+        // 交互热区（透明盒略外于车身表面，点选优先于车身命中）
+        let blackMat = pbr(UIColor.black)
+        func hotZone(_ name: String, _ w: CGFloat, _ h: CGFloat, _ l: CGFloat,
+                     _ pos: SCNVector3) {
+            let zone = box(w, h, l, blackMat, name: name, pos: pos)
+            zone.geometry?.materials = [transparentMat()]
+            carNode.addChildNode(zone)
+        }
         for side: Float in [1, -1] {
-            carNode.addChildNode(tube(points: [
-                SCNVector3(1.15, 0.90, side * 0.62),
-                SCNVector3(0.70, 0.92, side * 0.73),
-                SCNVector3(0.0, 0.93, side * 0.75),
-                SCNVector3(-0.80, 0.93, side * 0.73),
-                SCNVector3(-1.50, 0.94, side * 0.65),
-                SCNVector3(-1.90, 0.94, side * 0.54),
-            ], radius: 0.012, mat: chromeMat, name: "window"))
-            carNode.addChildNode(tube(points: [
-                SCNVector3(2.05, 0.74, side * 0.905),
-                SCNVector3(1.40, 0.82, side * 0.925),
-                SCNVector3(0.40, 0.86, side * 0.92),
-                SCNVector3(-0.60, 0.87, side * 0.92),
-                SCNVector3(-1.50, 0.88, side * 0.93),
-                SCNVector3(-2.10, 0.84, side * 0.895),
-            ], radius: 0.008,
-               mat: pbr(UIColor(red: 0.45, green: 0.48, blue: 0.52, alpha: 1),
-                        roughness: 0.5),
-               name: "door"))
+            // 车门：点锁/解锁
+            hotZone("door", 1.95, 0.66, 0.10, SCNVector3(-0.05, 0.58, side * 0.97))
+            // 玻璃：点/滑升降车窗
+            hotZone("window", 2.0, 0.48, 0.10, SCNVector3(-0.15, 1.16, side * 0.82))
+            // 车灯：点提示无远程接口
+            hotZone("headlight", 0.16, 0.30, 0.62, SCNVector3(2.40, 0.66, side * 0.56))
         }
+        // 车尾：点开后备箱
+        hotZone("trunk", 0.18, 0.80, 1.50, SCNVector3(-2.40, 0.66, 0))
 
-        // 前下包围笑脸进气 + 后下包围（贴合车头/车尾面，不外飘）
-        carNode.addChildNode(box(0.10, 0.26, 1.28, blackMat, name: "body",
-                                 pos: SCNVector3(2.36, 0.38, 0),
-                                 euler: SCNVector3(0, 0, -0.10), chamfer: 0.05))
-        carNode.addChildNode(box(0.10, 0.28, 1.36, blackMat, name: "trunk",
-                                 pos: SCNVector3(-2.38, 0.38, 0),
-                                 euler: SCNVector3(0, 0, 0.06), chamfer: 0.05))
-
-        for side: Float in [1, -1] {
-            let z = side * 0.93
-            // 侧裙（两轮拱之间贴合）
-            carNode.addChildNode(box(1.86, 0.13, 0.04, blackMat, name: "door",
-                                     pos: SCNVector3(0.02, 0.27, z), chamfer: 0.02))
-            // 腰线 + 车门分缝 + 隐藏把手（贴车身侧面 z=±0.895）
-            let lineMat = pbr(UIColor(red: 0.45, green: 0.48, blue: 0.52, alpha: 1),
-                              roughness: 0.5)
-            carNode.addChildNode(box(0.014, 0.50, 0.015, lineMat, name: "door",
-                                     pos: SCNVector3(0.58, 0.58, z)))
-            carNode.addChildNode(box(0.014, 0.50, 0.015, lineMat, name: "door",
-                                     pos: SCNVector3(-0.78, 0.58, z)))
-            carNode.addChildNode(box(0.19, 0.024, 0.03, chromeMat, name: "door",
-                                     pos: SCNVector3(0.40, 0.84, z)))
-            carNode.addChildNode(box(0.19, 0.024, 0.03, chromeMat, name: "door",
-                                     pos: SCNVector3(-0.60, 0.84, z)))
-            // 车门热区（透明，点车门锁/解锁）
-            let doorHit = box(1.9, 0.62, 0.08, blackMat, name: "door",
-                              pos: SCNVector3(-0.05, 0.58, side * 0.92))
-            doorHit.geometry?.materials = [transparentMat()]
-            carNode.addChildNode(doorHit)
-            // 轮拱内衬黑盘（填轮拱与轮胎间隙，轮子不悬空）
-            for x: Float in [1.47, -1.43] {
-                let liner = SCNCylinder(radius: 0.46, height: 0.03)
-                liner.materials = [blackMat]
-                let ln = SCNNode(geometry: liner)
-                ln.eulerAngles.x = .pi / 2
-                ln.position = SCNVector3(x, 0.345, side * 0.86)
-                ln.name = "body"
-                carNode.addChildNode(ln)
-            }
-        }
-
-        // 风刃大灯：侧面灯带贴翼子板 + 前脸灯段贴车头，不再外飘成桨
-        let drlMat = SCNMaterial()
-        drlMat.lightingModel = .constant
-        drlMat.diffuse.contents = UIColor(red: 0.85, green: 0.95, blue: 1.0, alpha: 1)
-        for side: Float in [1, -1] {
-            carNode.addChildNode(box(0.62, 0.055, 0.03, blackMat, name: "headlight",
-                                     pos: SCNVector3(2.02, 0.66, side * 0.905),
-                                     euler: SCNVector3(0, 0, -0.06), chamfer: 0.02))
-            carNode.addChildNode(box(0.58, 0.028, 0.035, drlMat, name: "headlight",
-                                     pos: SCNVector3(2.03, 0.67, side * 0.915),
-                                     euler: SCNVector3(0, 0, -0.06), chamfer: 0.012))
-            carNode.addChildNode(box(0.04, 0.05, 0.44, drlMat, name: "headlight",
-                                     pos: SCNVector3(2.40, 0.63, side * 0.52),
-                                     chamfer: 0.015))
-            // 竖状导流槽灯带（贴前包围两侧）
-            carNode.addChildNode(box(0.04, 0.26, 0.035, drlMat, name: "headlight",
-                                     pos: SCNVector3(2.38, 0.42, side * 0.68),
-                                     euler: SCNVector3(0, 0, 0.08)))
-        }
-
-        // 分段贯穿尾灯（贴车尾面）
-        let tailMat = SCNMaterial()
-        tailMat.lightingModel = .constant
-        tailMat.diffuse.contents = UIColor(red: 0.85, green: 0.10, blue: 0.12, alpha: 1)
-        carNode.addChildNode(box(0.04, 0.07, 1.40, blackMat, name: "trunk",
-                                 pos: SCNVector3(-2.42, 0.79, 0), chamfer: 0.02))
-        for i in 0..<9 {
-            let z = Float(i - 4) * 0.155
-            carNode.addChildNode(box(0.03, 0.035, 0.11, tailMat, name: "trunk",
-                                     pos: SCNVector3(-2.44, 0.79, z), chamfer: 0.01))
-        }
-        // 鸭尾（贴尾盖上沿）+ 后备箱热区
-        carNode.addChildNode(box(0.30, 0.03, 1.22, bodyMaterial, name: "trunk",
-                                 pos: SCNVector3(-2.26, 0.91, 0),
-                                 euler: SCNVector3(0, 0, 0.10), chamfer: 0.015))
-        let trunkHit = box(0.24, 0.66, 1.44, blackMat, name: "trunk",
-                           pos: SCNVector3(-2.36, 0.62, 0))
-        trunkHit.geometry?.materials = [transparentMat()]
-        carNode.addChildNode(trunkHit)
-
-        // 后视镜（锁车折叠，贴 A 柱下沿）
-        for side: Float in [1, -1] {
-            let pivot = SCNNode()
-            pivot.position = SCNVector3(0.92, 0.98, side * 0.72)
-            let stalk = box(0.04, 0.03, 0.12, blackMat, name: "door",
-                            pos: SCNVector3(0, -0.02, side * 0.05))
-            let shell = box(0.17, 0.10, 0.08, bodyMaterial, name: "door",
-                            pos: SCNVector3(-0.02, 0.02, side * 0.13), chamfer: 0.03)
-            pivot.addChildNode(stalk)
-            pivot.addChildNode(shell)
-            carNode.addChildNode(pivot)
-            if side > 0 { mirrorL = pivot } else { mirrorR = pivot }
-        }
-
-        // 充电口呼吸灯
+        // 充电口呼吸灯（左后翼子板）
         let clMat = SCNMaterial()
         clMat.lightingModel = .constant
         clMat.diffuse.contents = UIColor(red: 0.12, green: 0.85, blue: 0.55, alpha: 1)
         let cl = SCNSphere(radius: 0.035)
         cl.materials = [clMat]
         let clNode = SCNNode(geometry: cl)
-        clNode.position = SCNVector3(-1.72, 0.84, 0.935)
+        clNode.position = SCNVector3(-1.72, 0.86, 0.94)
         clNode.isHidden = true
         carNode.addChildNode(clNode)
         chargeLight = clNode
-
-        // 车轮（轴距 2.90：前轴 +1.47 / 后轴 -1.43）
-        for (x, side) in [(Float(1.47), Float(1)), (1.47, -1), (-1.43, 1), (-1.43, -1)] {
-            carNode.addChildNode(makeWheel(x: x, side: side))
-        }
     }
 
     private func transparentMat() -> SCNMaterial {
