@@ -5,7 +5,82 @@ import Security
 /// suite 为 nil 时自动降级为各自的 standard defaults：
 /// App 本体照常工作，小组件读不到数据会提示打开 App。
 enum SharedStore {
-    static let suiteName = "group.com.wcard.arcfox"
+    /// 代码里声明的 App Group 原名（entitlements 里写的就是它）
+    static let declaredGroup = "group.com.wcard.arcfox"
+
+    /// 运行时真正被授权的 App Group 名。
+    /// 根因（2026-12-15 实测小组件没数据）：AltStore/SideStore 用免费
+    /// Apple ID 重签时，会把 App Group 改名成
+    /// "group.com.wcard.arcfox.<TeamID>" 再向苹果申请，并把实际组名
+    /// 写进主 App 和每个 appex 的 Info.plist 键 ALTAppGroups。
+    /// 代码写死原名的话，UserDefaults(suiteName: 原名) 在两个进程里
+    /// 各自落到自己沙盒的孤岛：写得进、读得回（探针误报"已同步"），
+    /// 但对方永远读不到。所以必须运行时解析真实组名：
+    /// 1) Info.plist 的 ALTAppGroups（AltStore/SideStore 写入，最可靠）
+    /// 2) embedded.mobileprovision 里的 application-groups
+    /// 3) 从被改写的 bundle id 后缀推 TeamID 拼组名
+    /// 4) 原名（付费开发者签名/未改名时）
+    /// 每个候选都用 containerURL 验证本进程确实有该组 entitlement。
+    static let suiteName: String = resolveGroup()
+
+    private static func entitled(_ group: String) -> Bool {
+        FileManager.default.containerURL(
+            forSecurityApplicationGroupIdentifier: group) != nil
+    }
+
+    private static func resolveGroup() -> String {
+        var candidates: [String] = []
+        // 1) ALTAppGroups：可能是 [String] 或单个 String
+        if let arr = Bundle.main.object(forInfoDictionaryKey: "ALTAppGroups") as? [String] {
+            candidates += arr
+        } else if let one = Bundle.main.object(forInfoDictionaryKey: "ALTAppGroups") as? String {
+            candidates.append(one)
+        }
+        // 2) embedded.mobileprovision
+        candidates += groupsFromProvisioningProfile()
+        // 3) bundle id 后缀推 TeamID：主 App 是 com.wcard.arcfox.<TEAM>，
+        //    小组件是 com.wcard.arcfox.widget.<TEAM>
+        if let bid = Bundle.main.bundleIdentifier {
+            let base = "com.wcard.arcfox"
+            if bid.hasPrefix(base + ".") {
+                let rest = bid.dropFirst(base.count + 1).split(separator: ".")
+                if let team = rest.last, rest.count >= 1,
+                   !(rest.count == 1 && team == "widget") {
+                    candidates.append(declaredGroup + "." + team)
+                }
+            }
+        }
+        // 4) 原名兜底
+        candidates.append(declaredGroup)
+        // 优先选以原名为前缀且确实有 entitlement 的候选
+        let ordered = candidates.filter { $0.hasPrefix(declaredGroup) }
+            + candidates.filter { !$0.hasPrefix(declaredGroup) }
+        for c in ordered where entitled(c) { return c }
+        return candidates.first ?? declaredGroup
+    }
+
+    private static func groupsFromProvisioningProfile() -> [String] {
+        guard let url = Bundle.main.url(forResource: "embedded",
+                                        withExtension: "mobileprovision"),
+              let data = try? Data(contentsOf: url),
+              let text = String(data: data, encoding: .isoLatin1),
+              let start = text.range(of: "<?xml"),
+              let end = text.range(of: "</plist>") else { return [] }
+        let xml = String(text[start.lowerBound..<end.upperBound])
+        guard let plistData = xml.data(using: .utf8),
+              let obj = try? PropertyListSerialization.propertyList(
+                  from: plistData, format: nil),
+              let dict = obj as? [String: Any],
+              let ent = dict["Entitlements"] as? [String: Any],
+              let groups = ent["com.apple.security.application-groups"] as? [String]
+        else { return [] }
+        return groups
+    }
+
+    /// 本进程是否真的拿到 App Group entitlement（containerURL 为准，
+    /// 不能只看 UserDefaults 写读探针——没 entitlement 也写得进孤岛）
+    static var groupEntitled: Bool { entitled(suiteName) }
+
     static var suite: UserDefaults? { UserDefaults(suiteName: suiteName) }
 
     static func string(_ key: String) -> String {

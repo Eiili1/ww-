@@ -15,7 +15,8 @@ struct CarSnapshot: Codable {
     var lastActionAt: Date?
     var updatedAt: Date?
 
-    static let suiteName = "group.com.wcard.arcfox"
+    /// 真实组名运行时解析（AltStore/SideStore 重签会改名，见 SharedStore）
+    static var suiteName: String { SharedStore.suiteName }
     private static let key = "carSnapshot"
 
     /// App Group 共享区是否真的可用。
@@ -24,7 +25,10 @@ struct CarSnapshot: Codable {
     /// 「写得进且读得回」——不过探针只能证明本进程能用共享区，
     /// 对方进程是否同一共享区，取决于签名时 entitlement 是否被保留。
     static var groupWritable: Bool {
-        guard let suite = UserDefaults(suiteName: suiteName) else { return false }
+        // 必须先有 entitlement：没 entitlement 时 UserDefaults(suiteName:)
+        // 写读探针照样通过（写进自己沙盒孤岛），会误报"已同步"
+        guard SharedStore.groupEntitled,
+              let suite = UserDefaults(suiteName: suiteName) else { return false }
         let probeKey = "groupProbe"
         let token = UUID().uuidString
         suite.set(token, forKey: probeKey)

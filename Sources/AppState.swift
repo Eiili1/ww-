@@ -74,14 +74,14 @@ final class AppState: ObservableObject {
         let groupOK = CarSnapshot.groupWritable
         let readBack = CarSnapshot.load()
         if !groupOK {
-            widgetSyncText = "App Group 共享区不可写：侧载签名可能剥离了共享权限，小组件读不到数据。删掉小组件、覆盖安装新版后重新添加再试。"
+            widgetSyncText = "App Group 共享区不可用（当前组名 \(SharedStore.suiteName)）：签名没给共享权限，小组件读不到数据。覆盖安装新版、删掉小组件重新添加再试。"
         } else if snap.ready != true {
             widgetSyncText = "共享区可写，但还没登录/没拿到 VIN，小组件暂不能控车。登录并刷新一次车况后自动同步。"
         } else if readBack.ready == true, readBack.soc != nil {
             let t = readBack.updatedAt.map {
                 DateFormatter.localizedString(from: $0, dateStyle: .none, timeStyle: .short)
             } ?? "-"
-            widgetSyncText = "已同步：共享区可写，电量 \(Int((readBack.soc ?? 0).rounded()))%、续航 \(Int((readBack.rangeKm ?? 0).rounded())) km（\(t) 更新）。小组件若还显示 --%，长按删掉小组件重新添加。"
+            widgetSyncText = "已同步：共享区 \(SharedStore.suiteName) 可写，电量 \(Int((readBack.soc ?? 0).rounded()))%、续航 \(Int((readBack.rangeKm ?? 0).rounded())) km（\(t) 更新）。小组件若还显示 --%，长按删掉小组件重新添加。"
         } else {
             widgetSyncText = "共享区可写、已登录，但车况快照还没写进去。点右上角刷新一次车况。"
         }

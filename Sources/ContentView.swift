@@ -1076,7 +1076,7 @@ struct WidgetStatusPage: View {
                 Text("1. 先在本页点「立即同步并刷新车况」\n2. 回桌面长按空白处 → 左上角「+」→ 搜「W控车」→ 添加\n3. 若小组件还显示 --%，长按删掉旧小组件，重新添加一次")
                     .font(.subheadline).foregroundColor(Theme.ink2)
                     .fixedSize(horizontal: false, vertical: true)
-                Text("小组件数据走 App 与小组件的共享区。免费侧载重签若剥离共享权限，小组件会读不到数据——本页状态会直接写明，App 本体不受影响。")
+                Text("小组件数据走 App 与小组件的共享区。AltStore/SideStore 重签会给共享区改名，App 已自动识别真实组名（见上方状态里的组名）；若状态显示不可用，覆盖安装新版后删掉小组件重新添加。")
                     .font(.footnote).foregroundColor(Theme.ink3)
                     .fixedSize(horizontal: false, vertical: true)
             }.card()
