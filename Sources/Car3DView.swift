@@ -24,26 +24,31 @@ let carPaints: [CarPaint] = [
 ]
 
 /// 3D 页背景档位（悬浮按钮循环切换，AppStorage 记住）
+/// 程序化渐变 + 光效绘制：极光带 / 星野 / 落日光晕
 enum Car3DBackground: Int, CaseIterable, Identifiable {
-    case auto, darkStage, lightHall, mintGradient, sunsetGradient
+    case auto, aurora, deepSpace, sunset, lightHall
     var id: Int { rawValue }
     var title: String {
         switch self {
         case .auto: return "自动"
-        case .darkStage: return "深色展台"
+        case .aurora: return "极光夜景"
+        case .deepSpace: return "深空星野"
+        case .sunset: return "落日余晖"
         case .lightHall: return "浅色展厅"
-        case .mintGradient: return "薄荷渐变"
-        case .sunsetGradient: return "落日渐变"
         }
     }
     var icon: String {
         switch self {
         case .auto: return "circle.lefthalf.filled"
-        case .darkStage: return "moon.fill"
+        case .aurora: return "waveform.path.ecg"
+        case .deepSpace: return "sparkles"
+        case .sunset: return "sunset.fill"
         case .lightHall: return "sun.max.fill"
-        case .mintGradient: return "leaf.fill"
-        case .sunsetGradient: return "sunset.fill"
         }
+    }
+    /// 自动档解析成实际样式（深色→深空星野，浅色→浅色展厅）
+    func resolved(systemDark: Bool) -> Car3DBackground {
+        self == .auto ? (systemDark ? .deepSpace : .lightHall) : self
     }
     /// 渐变三色 + 反射地面色 + 是否深色（环境高光强度用）
     func palette(systemDark: Bool)
@@ -51,23 +56,22 @@ enum Car3DBackground: Int, CaseIterable, Identifiable {
         func c(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat) -> UIColor {
             UIColor(red: r, green: g, blue: b, alpha: 1)
         }
-        switch self {
-        case .auto:
-            return systemDark
-                ? Car3DBackground.darkStage.palette(systemDark: true)
-                : Car3DBackground.lightHall.palette(systemDark: false)
-        case .darkStage:
-            return (c(0.05, 0.08, 0.14), c(0.10, 0.14, 0.22),
-                    c(0.03, 0.04, 0.07), c(0.05, 0.07, 0.11), true)
+        switch resolved(systemDark: systemDark) {
+        case .aurora:
+            return (c(0.02, 0.05, 0.13), c(0.04, 0.18, 0.20),
+                    c(0.02, 0.04, 0.08), c(0.03, 0.08, 0.11), true)
+        case .deepSpace:
+            return (c(0.03, 0.04, 0.11), c(0.08, 0.10, 0.20),
+                    c(0.02, 0.03, 0.06), c(0.04, 0.05, 0.10), true)
+        case .sunset:
+            return (c(0.20, 0.12, 0.30), c(0.72, 0.36, 0.28),
+                    c(0.12, 0.07, 0.13), c(0.16, 0.10, 0.14), true)
         case .lightHall:
             return (c(0.82, 0.87, 0.92), c(0.93, 0.95, 0.96),
                     c(0.78, 0.81, 0.84), c(0.80, 0.83, 0.86), false)
-        case .mintGradient:
-            return (c(0.03, 0.16, 0.15), c(0.06, 0.30, 0.26),
-                    c(0.02, 0.08, 0.09), c(0.04, 0.13, 0.12), true)
-        case .sunsetGradient:
-            return (c(0.16, 0.10, 0.22), c(0.55, 0.28, 0.30),
-                    c(0.10, 0.06, 0.12), c(0.14, 0.09, 0.14), true)
+        case .auto:
+            return (c(0.03, 0.04, 0.11), c(0.08, 0.10, 0.20),
+                    c(0.02, 0.03, 0.06), c(0.04, 0.05, 0.10), true)
         }
     }
 }
@@ -467,8 +471,8 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         self.view = view
         view.scene = scene
         view.backgroundColor = .clear
-        scene.background.contents = gradientImage(Car3DBackground.darkStage.palette(systemDark: true))
-        scene.lightingEnvironment.contents = gradientImage(Car3DBackground.darkStage.palette(systemDark: true))
+        scene.background.contents = gradientImage(Car3DBackground.deepSpace.palette(systemDark: true), style: .deepSpace)
+        scene.lightingEnvironment.contents = gradientImage(Car3DBackground.deepSpace.palette(systemDark: true), style: .deepSpace)
         scene.lightingEnvironment.intensity = 0.8
 
         let cam = SCNCamera()
@@ -533,8 +537,9 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             red: 0.45 + 0.55 * r, green: 0.45 + 0.55 * g,
             blue: 0.45 + 0.55 * b, alpha: 1)
         let palette = p.background.palette(systemDark: p.systemDark)
-        scene.background.contents = gradientImage(palette)
-        scene.lightingEnvironment.contents = gradientImage(palette)
+        let style = p.background.resolved(systemDark: p.systemDark)
+        scene.background.contents = gradientImage(palette, style: style)
+        scene.lightingEnvironment.contents = gradientImage(palette, style: style)
         // 反射地面颜色跟随背景档位，与渐变下部融合
         floorMaterial.diffuse.contents = palette.floor
         // 锁车折叠后视镜 / 解锁展开
@@ -554,7 +559,8 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
 
     private func gradientImage(
         _ palette: (top: UIColor, mid: UIColor, bot: UIColor,
-                    floor: UIColor, dark: Bool)) -> UIImage {
+                    floor: UIColor, dark: Bool),
+        style: Car3DBackground) -> UIImage {
         let size = CGSize(width: 512, height: 256)
         let renderer = UIGraphicsImageRenderer(size: size)
         return renderer.image { ctx in
@@ -566,6 +572,86 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
                 ctx.cgContext.drawLinearGradient(
                     grad, start: .zero,
                     end: CGPoint(x: 0, y: size.height), options: [])
+            }
+            // 程序化光效（按背景档位）
+            let g = ctx.cgContext
+            // 确定性伪随机星点（深空/极光共用，极光更疏）
+            func stars(count: Int, maxY: CGFloat, alpha: CGFloat) {
+                var seed: UInt64 = 0x9E3779B97F4A7C15
+                func rand() -> CGFloat {
+                    seed = seed &* 6364136223846793005 &+ 1442695040888963407
+                    return CGFloat(seed >> 33) / CGFloat(1 << 31)
+                }
+                for _ in 0..<count {
+                    let x = rand() * size.width
+                    let y = rand() * maxY
+                    let r = 0.6 + rand() * 1.4
+                    g.setFillColor(UIColor.white
+                        .withAlphaComponent(alpha * (0.35 + rand() * 0.65)).cgColor)
+                    g.fillEllipse(in: CGRect(x: x, y: y, width: r, height: r))
+                }
+            }
+            switch style {
+            case .deepSpace:
+                stars(count: 220, maxY: size.height * 0.85, alpha: 0.95)
+                // 银河微光带
+                g.setFillColor(UIColor(red: 0.55, green: 0.65, blue: 0.95,
+                                       alpha: 0.10).cgColor)
+                let band = CGMutablePath()
+                band.move(to: CGPoint(x: -40, y: 150))
+                band.addQuadCurve(to: CGPoint(x: 552, y: 30),
+                                  control: CGPoint(x: 256, y: 40))
+                band.addLine(to: CGPoint(x: 552, y: 90))
+                band.addQuadCurve(to: CGPoint(x: -40, y: 215),
+                                  control: CGPoint(x: 256, y: 105))
+                band.closeSubpath()
+                g.addPath(band); g.fillPath()
+            case .aurora:
+                stars(count: 90, maxY: size.height * 0.6, alpha: 0.7)
+                // 三层极光波浪带（薄荷→青→紫，半透明叠加）
+                let layers: [(UIColor, CGFloat, CGFloat)] = [
+                    (UIColor(red: 0.25, green: 0.95, blue: 0.65, alpha: 0.30), 46, 34),
+                    (UIColor(red: 0.20, green: 0.75, blue: 0.90, alpha: 0.22), 72, 44),
+                    (UIColor(red: 0.55, green: 0.40, blue: 0.95, alpha: 0.16), 100, 54),
+                ]
+                for (color, baseY, amp) in layers {
+                    g.setFillColor(color.cgColor)
+                    let path = CGMutablePath()
+                    path.move(to: CGPoint(x: -20, y: baseY + amp))
+                    path.addCurve(to: CGPoint(x: 180, y: baseY - amp * 0.4),
+                                  control1: CGPoint(x: 60, y: baseY - amp),
+                                  control2: CGPoint(x: 120, y: baseY + amp * 0.6))
+                    path.addCurve(to: CGPoint(x: 380, y: baseY + amp * 0.5),
+                                  control1: CGPoint(x: 250, y: baseY - amp * 1.1),
+                                  control2: CGPoint(x: 320, y: baseY + amp))
+                    path.addCurve(to: CGPoint(x: 532, y: baseY - amp * 0.3),
+                                  control1: CGPoint(x: 440, y: baseY),
+                                  control2: CGPoint(x: 490, y: baseY - amp * 0.8))
+                    path.addLine(to: CGPoint(x: 532, y: baseY + amp * 1.6))
+                    path.addLine(to: CGPoint(x: -20, y: baseY + amp * 1.6))
+                    path.closeSubpath()
+                    g.addPath(path); g.fillPath()
+                }
+            case .sunset:
+                // 落日光晕 + 日轮
+                let center = CGPoint(x: size.width * 0.72, y: size.height * 0.62)
+                let glowColors = [
+                    UIColor(red: 1.0, green: 0.62, blue: 0.30, alpha: 0.85).cgColor,
+                    UIColor(red: 0.95, green: 0.40, blue: 0.35, alpha: 0.35).cgColor,
+                    UIColor(red: 0.90, green: 0.35, blue: 0.40, alpha: 0.0).cgColor,
+                ] as CFArray
+                if let glow = CGGradient(colorsSpace: space, colors: glowColors,
+                                         locations: [0, 0.45, 1]) {
+                    g.drawRadialGradient(glow, startCenter: center, startRadius: 0,
+                                         endCenter: center, endRadius: 190,
+                                         options: [])
+                }
+                g.setFillColor(UIColor(red: 1.0, green: 0.78, blue: 0.45,
+                                       alpha: 0.95).cgColor)
+                g.fillEllipse(in: CGRect(x: center.x - 34, y: center.y - 34,
+                                         width: 68, height: 68))
+            case .auto, .lightHall:
+                break
             }
             // 环境高光带（车漆反射用）
             ctx.cgContext.setFillColor(UIColor.white.withAlphaComponent(palette.dark ? 0.55 : 0.8).cgColor)
