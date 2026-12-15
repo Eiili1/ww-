@@ -42,9 +42,26 @@ if [ ! -f build/Payload/WCar.app/Assets.car ] && ! ls build/Payload/WCar.app/App
   exit 1
 fi
 echo "图标校验通过"
-# ad-hoc 签名（侧载工具会重签；App Group entitlement 在免费签名下可能被剥离，
-# 小组件数据共享届时失效，App 本体不受影响）
-codesign --force --deep --sign - build/Payload/WCar.app || true
+# ad-hoc 签名必须带 entitlements！之前 codesign --deep --sign - 不带
+# --entitlements，把 App Group 权限整个剥掉了，IPA 里没有
+# application-groups，AltStore/SideStore 重签时无从恢复，
+# 小组件就读不到共享数据（显示 --%）。先签小组件扩展、再签主 App，
+# 且主 App 不能用 --deep（会把扩展重签一遍又剥掉 entitlement）。
+codesign --force --sign - --entitlements Widget/WCarWidget.entitlements \
+  build/Payload/WCar.app/PlugIns/WCarWidget.appex
+codesign --force --sign - --entitlements Sources/WCar.entitlements \
+  build/Payload/WCar.app
+echo "主 App entitlements:"; codesign -d --entitlements - build/Payload/WCar.app 2>/dev/null || true
+echo "小组件 entitlements:"; codesign -d --entitlements - build/Payload/WCar.app/PlugIns/WCarWidget.appex 2>/dev/null || true
+if ! codesign -d --entitlements - build/Payload/WCar.app 2>/dev/null | grep -q "application-groups"; then
+  echo "错误: 主 App 签名里没有 application-groups，小组件共享会失效，构建中止" >&2
+  exit 1
+fi
+if ! codesign -d --entitlements - build/Payload/WCar.app/PlugIns/WCarWidget.appex 2>/dev/null | grep -q "application-groups"; then
+  echo "错误: 小组件签名里没有 application-groups，构建中止" >&2
+  exit 1
+fi
+echo "App Group entitlement 校验通过"
 cd build && zip -qry WCar.ipa Payload && cd ..
 echo "IPA: build/WCar.ipa"
 

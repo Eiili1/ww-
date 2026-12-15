@@ -34,8 +34,8 @@ struct WCarWidgetView: View {
     @Environment(\.widgetFamily) private var family
 
     private let mint = Color(red: 0.122, green: 0.659, blue: 0.482)   // #1FA87B
-    private let navy = Color(red: 0.114, green: 0.137, blue: 0.220)   // #1D2338
-    private let muted = Color(red: 0.482, green: 0.478, blue: 0.490)
+    private let navy = Color.primary
+    private let muted = Color.secondary
     private let red = Color(red: 0.91, green: 0.42, blue: 0.38)
 
     private var snap: CarSnapshot { entry.snap }
@@ -48,7 +48,9 @@ struct WCarWidgetView: View {
                 buttons
                 footer
             } else {
-                Text("打开 W控车登录并刷新一次车况，小组件就能直接控车")
+                Text(snap.soc == nil
+                     ? "还没同步到数据：打开 W控车 → 更多 → 桌面小组件，看同步状态；同步后删掉本小组件重新添加"
+                     : "数据已同步但登录态未同步：打开 W控车刷新一次车况")
                     .font(.caption)
                     .foregroundColor(muted)
                     .fixedSize(horizontal: false, vertical: true)
@@ -56,7 +58,7 @@ struct WCarWidgetView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .containerBackground(Color.white, for: .widget)
+        .containerBackground(Color(.systemBackground), for: .widget)
     }
 
     private var header: some View {
@@ -116,7 +118,7 @@ struct WCarWidgetView: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, family == .systemSmall ? 7 : 9)
-            .background(active ? mint : Color(red: 0.953, green: 0.965, blue: 0.961))
+            .background(active ? mint : Color(.secondarySystemBackground))
             .foregroundColor(active ? Color.white : navy)
             .clipShape(RoundedRectangle(cornerRadius: 12))
         }

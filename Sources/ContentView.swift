@@ -2,26 +2,37 @@ import SwiftUI
 import CoreLocation
 import Charts
 
-// W控车自己的结构（参考特斯拉单页车辆主页 + 蔚来/小鹏底部标签的取向）：
-// 底部四标签「车辆 / 充电 / 空调 / 更多」，不再左右滑动卡片，
-// 与安卓第三方版的五页滑动+左侧指标列完全不同。
-// 视觉：深藏青主卡 + 薄荷绿 #1FA87B + W 字标，克制无渐变发光。
+// W控车结构：底部四标签「车辆 / 充电 / 空调 / 更多」+ 二级菜单页
+// （胎压详情 / 行程 / 小组件状态 / 设置），参考主流控车 App 的
+// 信息层级，但配色与排版是 W 自己的：薄荷绿 #1FA87B + W 字标。
+// 全 App 跟随系统深浅色：浅色整体浅、深色整体深，顶部卡片也随之切换。
 enum Theme {
-    static let bg = Color(red: 0.949, green: 0.953, blue: 0.957)
-    static let surface = Color.white
-    static let tile = Color(red: 0.945, green: 0.961, blue: 0.953)
-    static let ink = Color(red: 0.043, green: 0.043, blue: 0.047)
-    static let ink2 = Color(red: 0.329, green: 0.318, blue: 0.329)
-    static let ink3 = Color(red: 0.482, green: 0.478, blue: 0.490)
-    static let mint = Color(red: 0.122, green: 0.659, blue: 0.482)   // #1FA87B
-    static let mintSoft = Color(red: 0.561, green: 0.816, blue: 0.698)
-    static let navy = Color(red: 0.078, green: 0.106, blue: 0.165)   // 深藏青
-    static let navy2 = Color(red: 0.122, green: 0.157, blue: 0.243)
-    static let soc = Color(red: 0.353, green: 0.729, blue: 0.180)
+    private static func dyn(_ light: (Double, Double, Double),
+                            _ dark: (Double, Double, Double)) -> Color {
+        Color(uiColor: UIColor { trait in
+            let c = trait.userInterfaceStyle == .dark ? dark : light
+            return UIColor(red: c.0, green: c.1, blue: c.2, alpha: 1)
+        })
+    }
+    static let bg = dyn((0.949, 0.953, 0.957), (0.043, 0.051, 0.055))
+    static let surface = dyn((1, 1, 1), (0.082, 0.094, 0.102))
+    static let tile = dyn((0.945, 0.961, 0.953), (0.110, 0.129, 0.141))
+    static let ink = dyn((0.043, 0.043, 0.047), (0.949, 0.957, 0.953))
+    static let ink2 = dyn((0.329, 0.318, 0.329), (0.655, 0.690, 0.671))
+    static let ink3 = dyn((0.482, 0.478, 0.490), (0.494, 0.541, 0.522))
+    static let mint = dyn((0.122, 0.659, 0.482), (0.169, 0.749, 0.561))
+    static let mintSoft = dyn((0.561, 0.816, 0.698), (0.561, 0.816, 0.698))
+    static let navy = Color(red: 0.078, green: 0.106, blue: 0.165)   // W 字标底
     static let socLow = Color(red: 0.910, green: 0.271, blue: 0.235)
-    static let ok = Color(red: 0.059, green: 0.541, blue: 0.302)
-    static let stroke = Color(red: 0.910, green: 0.922, blue: 0.933)
-    static let track = Color(red: 0.902, green: 0.902, blue: 0.925)
+    static let ok = dyn((0.059, 0.541, 0.302), (0.353, 0.820, 0.573))
+    static let stroke = dyn((0.910, 0.922, 0.933), (0.149, 0.173, 0.188))
+    static let track = dyn((0.902, 0.902, 0.925), (0.165, 0.192, 0.212))
+    // 顶部主卡：浅色模式浅卡深字，深色模式深卡浅字
+    static let heroBg = dyn((1, 1, 1), (0.071, 0.102, 0.141))
+    static let heroInk = dyn((0.043, 0.043, 0.047), (1, 1, 1))
+    static let heroSub = dyn((0.329, 0.318, 0.329), (1, 1, 1))
+    static let heroChip = dyn((0.945, 0.961, 0.953), (0.149, 0.188, 0.251))
+    static let heroTrack = dyn((0.902, 0.902, 0.925), (1, 1, 1))
 }
 
 struct ContentView: View {
@@ -45,7 +56,6 @@ struct ContentView: View {
             }
         }
         .foregroundColor(Theme.ink)
-        .preferredColorScheme(.light)
     }
     private var brandHeader: some View {
         HStack(spacing: 10) {
@@ -147,6 +157,7 @@ struct AuthView: View {
 
 struct MainTabView: View {
     @EnvironmentObject var state: AppState
+    @Environment(\.scenePhase) private var scenePhase
     @State private var tab = 0
     @State private var confirm: ArcApi.Control?
     @State private var address = ""
@@ -156,20 +167,35 @@ struct MainTabView: View {
                 statusLine.padding(.horizontal, 16).padding(.top, 8)
             }
             TabView(selection: $tab) {
-                VehiclePage(confirm: $confirm, address: address)
-                    .tabItem { Label("车辆", systemImage: "car.fill") }.tag(0)
-                ChargePage()
-                    .tabItem { Label("充电", systemImage: "bolt.fill") }.tag(1)
-                AcPage()
-                    .tabItem { Label("空调", systemImage: "fan.fill") }.tag(2)
-                MorePage()
-                    .tabItem { Label("更多", systemImage: "ellipsis.circle.fill") }.tag(3)
+                NavigationStack {
+                    VehiclePage(confirm: $confirm, address: address)
+                        .toolbar(.hidden, for: .navigationBar)
+                }
+                .tabItem { Label("车辆", systemImage: "car.fill") }.tag(0)
+                NavigationStack {
+                    ChargePage().toolbar(.hidden, for: .navigationBar)
+                }
+                .tabItem { Label("充电", systemImage: "bolt.fill") }.tag(1)
+                NavigationStack {
+                    AcPage().toolbar(.hidden, for: .navigationBar)
+                }
+                .tabItem { Label("空调", systemImage: "fan.fill") }.tag(2)
+                NavigationStack {
+                    MorePage().toolbar(.hidden, for: .navigationBar)
+                }
+                .tabItem { Label("更多", systemImage: "ellipsis.circle.fill") }.tag(3)
             }
             .tint(Theme.mint)
         }
         .task {
-            if state.car == nil { await state.refresh() }
+            await state.refresh()
             await loadAddress()
+        }
+        .onChange(of: scenePhase) { phase in
+            // 回到前台立即拉最新车况，不等 60 秒自动刷新
+            if phase == .active {
+                Task { await state.refresh(silent: true) }
+            }
         }
         .onChange(of: state.car?.latitude) { _ in Task { await loadAddress() } }
         .confirmationDialog(confirm.map { "确认\($0.name)？" } ?? "",
@@ -245,7 +271,7 @@ struct PageHeader: View {
                     .frame(width: 40, height: 40)
                     .background(Theme.surface).clipShape(Circle())
                     .overlay(Circle().stroke(Theme.stroke, lineWidth: 1))
-                    .foregroundColor(Theme.navy)
+                    .foregroundColor(Theme.ink)
             }.disabled(state.busy)
         }
     }
@@ -283,12 +309,65 @@ struct InfoTile: View {
     }
 }
 
-// MARK: - 车辆页（仪表盘式单页）
+/// 二级菜单行（点进详情页）
+struct MenuLink<Destination: View>: View {
+    var icon: String
+    var title: String
+    var note: String = ""
+    @ViewBuilder var destination: () -> Destination
+    var body: some View {
+        NavigationLink(destination: destination) {
+            menuRow(icon: icon, title: title, note: note)
+        }
+    }
+}
+
+func menuRow(icon: String, title: String, note: String, chevron: Bool = true) -> some View {
+    HStack(spacing: 12) {
+        Image(systemName: icon).font(.system(size: 16))
+            .foregroundColor(Theme.mint)
+            .frame(width: 36, height: 36)
+            .background(Theme.tile).cornerRadius(10)
+        Text(title).font(.body).foregroundColor(Theme.ink)
+        Spacer()
+        if !note.isEmpty {
+            Text(note).font(.caption).foregroundColor(Theme.ink3)
+                .lineLimit(1)
+        }
+        if chevron {
+            Image(systemName: "chevron.right").font(.caption).foregroundColor(Theme.ink3)
+        }
+    }.padding(.vertical, 10)
+        .contentShape(Rectangle())
+}
+
+func menuDivider() -> some View {
+    Divider().padding(.leading, 48)
+}
+
+/// 二级页容器：统一背景与标题
+struct DetailPage<Content: View>: View {
+    var title: String
+    @ViewBuilder var content: () -> Content
+    var body: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 16) {
+                content()
+            }.padding(.horizontal, 16).padding(.vertical, 12)
+        }
+        .background(Theme.bg.ignoresSafeArea())
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+// MARK: - 车辆页
 
 struct VehiclePage: View {
     @EnvironmentObject var state: AppState
     @Binding var confirm: ArcApi.Control?
     var address: String
+    @Environment(\.colorScheme) private var scheme
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 16) {
@@ -297,14 +376,32 @@ struct VehiclePage: View {
                     heroCard(car)
                     sectionTitle("快捷控车")
                     controlCard(car)
-                    sectionTitle("车况")
+                    sectionTitle("车况概览")
                     infoGrid(car)
+                    sectionTitle("详情")
+                    VStack(spacing: 0) {
+                        MenuLink(icon: "gauge.medium", title: "胎压详情",
+                                 note: car.tireText.map { "\($0) bar" } ?? "") {
+                            TireDetailPage()
+                        }
+                        menuDivider()
+                        MenuLink(icon: "chart.line.uptrend.xyaxis", title: "充电曲线",
+                                 note: car.charging == true ? "充电中" : "") {
+                            ChargeDetailPage()
+                        }
+                        menuDivider()
+                        MenuLink(icon: "square.grid.2x2.fill", title: "桌面小组件",
+                                 note: "") {
+                            WidgetStatusPage()
+                        }
+                    }.card()
                     locationCard(car)
                 } else {
                     emptyCard
                 }
             }.padding(.horizontal, 16).padding(.vertical, 12)
         }
+        .background(Theme.bg.ignoresSafeArea())
         .refreshable { await state.refresh() }
     }
     private var emptyCard: some View {
@@ -316,14 +413,17 @@ struct VehiclePage: View {
     private func heroCard(_ car: CarState) -> some View {
         HStack(alignment: .center, spacing: 14) {
             VStack(alignment: .leading, spacing: 6) {
-                Text("电量").font(.caption).foregroundColor(.white.opacity(0.65))
+                Text("电量").font(.caption)
+                    .foregroundColor(Theme.heroSub.opacity(scheme == .dark ? 0.65 : 1))
                 HStack(alignment: .firstTextBaseline, spacing: 2) {
                     Text(intText(car.soc))
                         .font(.system(size: 52, weight: .bold, design: .rounded))
-                    Text("%").font(.title3).foregroundColor(.white.opacity(0.65))
+                    Text("%").font(.title3)
+                        .foregroundColor(Theme.heroSub.opacity(scheme == .dark ? 0.65 : 1))
                 }
                 Text("续航 \(intText(car.rangeKm)) km")
-                    .font(.subheadline).foregroundColor(.white.opacity(0.85))
+                    .font(.subheadline)
+                    .foregroundColor(Theme.heroSub.opacity(scheme == .dark ? 0.85 : 1))
                 socBar(car).padding(.vertical, 4)
                 HStack(spacing: 6) {
                     heroChip(car.locked == true ? "已锁车" : "未锁车",
@@ -332,22 +432,25 @@ struct VehiclePage: View {
                              icon: car.charging == true ? "bolt.fill" : "p.square.fill")
                 }
                 if let t = car.updatedText, t.count >= 16 {
-                    Text("\(String(t.dropFirst(11).prefix(5))) 更新")
-                        .font(.caption2).foregroundColor(.white.opacity(0.55))
+                    Text("车辆数据 \(String(t.dropFirst(11).prefix(5)))")
+                        .font(.caption2)
+                        .foregroundColor(Theme.heroSub.opacity(scheme == .dark ? 0.55 : 0.8))
                 }
             }
             Spacer(minLength: 0)
             carImage(CarImage.hero, height: 200)
         }
-        .padding(18).background(Theme.navy).cornerRadius(22)
-        .foregroundColor(.white)
+        .padding(18).background(Theme.heroBg).cornerRadius(22)
+        .overlay(RoundedRectangle(cornerRadius: 22).stroke(Theme.stroke, lineWidth: 1))
+        .foregroundColor(Theme.heroInk)
     }
     private func socBar(_ car: CarState) -> some View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
-                RoundedRectangle(cornerRadius: 3).fill(Color.white.opacity(0.18))
                 RoundedRectangle(cornerRadius: 3)
-                    .fill((car.soc ?? 100) <= 20 ? Theme.socLow : Theme.mintSoft)
+                    .fill(Theme.heroTrack.opacity(scheme == .dark ? 0.18 : 1))
+                RoundedRectangle(cornerRadius: 3)
+                    .fill((car.soc ?? 100) <= 20 ? Theme.socLow : Theme.mint)
                     .frame(width: geo.size.width * CGFloat(min(max((car.soc ?? 0) / 100, 0), 1)))
             }
         }.frame(height: 6)
@@ -358,7 +461,7 @@ struct VehiclePage: View {
             Text(text).font(.caption)
         }
         .padding(.horizontal, 9).padding(.vertical, 5)
-        .background(Color.white.opacity(0.14)).cornerRadius(20)
+        .background(Theme.heroChip).cornerRadius(20)
     }
     private func parkText(_ car: CarState) -> String {
         (car.speedKmh ?? 0) > 0 ? "行驶中 \(intText(car.speedKmh)) km/h" : "已驻车"
@@ -388,7 +491,7 @@ struct VehiclePage: View {
                 Image(systemName: icon).font(.system(size: 20))
                     .frame(width: 56, height: 56)
                     .background(on ? Theme.mint : Theme.tile)
-                    .foregroundColor(on ? .white : Theme.navy)
+                    .foregroundColor(on ? .white : Theme.ink)
                     .cornerRadius(18)
                 Text(title).font(.caption).foregroundColor(Theme.ink2)
             }.frame(maxWidth: .infinity)
@@ -398,11 +501,6 @@ struct VehiclePage: View {
         VStack(spacing: 12) {
             HStack(spacing: 12) {
                 InfoTile(icon: "thermometer.medium", label: "车内温度", value: tempText(car.insideTemp))
-                InfoTile(icon: "thermometer.snowflake", label: "车外温度", value: tempText(car.outsideTemp))
-            }
-            HStack(spacing: 12) {
-                InfoTile(icon: "gauge.medium", label: "胎压 bar",
-                         value: car.tiresKpa.map { tireBar($0) }.joined(separator: " · "))
                 InfoTile(icon: "shield.lefthalf.filled", label: "哨兵模式",
                          value: car.sentryOn == true ? "开启" : "关闭")
             }
@@ -442,39 +540,50 @@ struct ChargePage: View {
             VStack(alignment: .leading, spacing: 16) {
                 PageHeader(title: "充电")
                 if let car = state.car {
-                    ringCard(car)
-                    sectionTitle(car.charging == true ? "实时充电功率" : "充电功率曲线")
-                    curveCard(car)
-                    sectionTitle("充电详情")
-                    VStack(spacing: 12) {
-                        HStack(spacing: 12) {
-                            InfoTile(icon: "bolt.fill",
-                                     label: car.powerEstimated ? "充电功率（估算）" : "充电功率",
-                                     value: car.effectivePowerKw.map { String(format: "%.1f kW", $0) } ?? "- kW")
-                            InfoTile(icon: "clock.fill", label: "剩余时间",
-                                     value: car.chargeLeftMin.map { $0 > 0 ? "\(Int($0.rounded())) 分钟" : "-" } ?? "-")
-                        }
-                        HStack(spacing: 12) {
-                            InfoTile(icon: "thermometer.medium", label: "电池温度",
-                                     value: car.batteryTemp.map { "\(Int($0.rounded()))℃" } ?? "-")
-                            InfoTile(icon: "waveform.path", label: "充电电流",
-                                     value: car.chargeCurrent.map { String(format: "%.1f A", abs($0)) } ?? "- A")
-                        }
-                        HStack(spacing: 12) {
-                            InfoTile(icon: "battery.100", label: "充电上限",
-                                     value: car.chargeLimit.map { "\(Int($0.rounded()))%" } ?? "--")
-                            InfoTile(icon: "gauge.with.needle", label: "预计续航",
-                                     value: "\(intText(car.rangeKm)) km")
-                        }
-                    }
-                    Text("数据来自车辆上报，仅作参考。")
-                        .font(.footnote).foregroundColor(Theme.ink3)
+                    ChargeContentView(car: car)
                 } else {
                     Text("暂无数据，下拉刷新。").foregroundColor(Theme.ink3).padding(.top, 40)
                 }
             }.padding(.horizontal, 16).padding(.vertical, 12)
         }
+        .background(Theme.bg.ignoresSafeArea())
         .refreshable { await state.refresh() }
+    }
+}
+
+struct ChargeContentView: View {
+    @EnvironmentObject var state: AppState
+    var car: CarState
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+        ringCard(car)
+        sectionTitle(car.charging == true ? "实时充电功率" : "充电功率曲线")
+        curveCard(car)
+        sectionTitle("充电详情")
+        VStack(spacing: 12) {
+            HStack(spacing: 12) {
+                InfoTile(icon: "bolt.fill",
+                         label: car.powerEstimated ? "充电功率（估算）" : "充电功率",
+                         value: car.effectivePowerKw.map { String(format: "%.1f kW", $0) } ?? "- kW")
+                InfoTile(icon: "clock.fill", label: "剩余时间",
+                         value: car.chargeLeftMin.map { $0 > 0 ? "\(Int($0.rounded())) 分钟" : "-" } ?? "-")
+            }
+            HStack(spacing: 12) {
+                InfoTile(icon: "thermometer.medium", label: "电池温度",
+                         value: car.batteryTemp.map { "\(Int($0.rounded()))℃" } ?? "-")
+                InfoTile(icon: "waveform.path", label: "充电电流",
+                         value: car.chargeCurrent.map { String(format: "%.1f A", abs($0)) } ?? "- A")
+            }
+            HStack(spacing: 12) {
+                InfoTile(icon: "battery.100", label: "充电上限",
+                         value: car.chargeLimit.map { "\(Int($0.rounded()))%" } ?? "--")
+                InfoTile(icon: "gauge.with.needle", label: "预计续航",
+                         value: "\(intText(car.rangeKm)) km")
+            }
+        }
+            Text("数据来自车辆上报，仅作参考。")
+                .font(.footnote).foregroundColor(Theme.ink3)
+        }
     }
     private func ringCard(_ car: CarState) -> some View {
         VStack(spacing: 14) {
@@ -568,6 +677,20 @@ struct ChargePage: View {
     }
 }
 
+/// 车辆页「充电曲线」二级页（复用充电页内容）
+struct ChargeDetailPage: View {
+    @EnvironmentObject var state: AppState
+    var body: some View {
+        DetailPage(title: "充电曲线") {
+            if let car = state.car {
+                ChargeContentView(car: car)
+            } else {
+                Text("暂无数据，返回车辆页下拉刷新。").foregroundColor(Theme.ink3)
+            }
+        }
+    }
+}
+
 // MARK: - 空调页
 
 struct AcPage: View {
@@ -575,25 +698,41 @@ struct AcPage: View {
     @State private var wheelHeat = 0
     @State private var seatHeat = 0
     @State private var seatVent = 0
+    @State private var seatHeatP = 0
+    @State private var seatVentP = 0
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 16) {
                 PageHeader(title: "空调")
                 if let car = state.car {
                     tempCard(car)
-                    sectionTitle("座椅与方向盘")
+                    sectionTitle("方向盘")
                     VStack(spacing: 18) {
                         segmentRow(icon: "steeringwheel", title: "方向盘加热",
-                                   options: ["关", "1", "2", "3"], selection: $wheelHeat) { level in
+                                   selection: $wheelHeat) { level in
                             Task { await state.operate(.wheelHeat(level: level)) }
                         }
-                        segmentRow(icon: "sun.max.fill", title: "主驾座椅加热",
-                                   options: ["关", "1", "2", "3"], selection: $seatHeat) { level in
-                            Task { await state.operate(.seatHeat(level: level)) }
+                    }.card()
+                    sectionTitle("主驾座椅")
+                    VStack(spacing: 18) {
+                        segmentRow(icon: "sun.max.fill", title: "座椅加热",
+                                   selection: $seatHeat) { level in
+                            Task { await state.operate(.seatHeat(level: level, seat: 1)) }
                         }
-                        segmentRow(icon: "fan.fill", title: "主驾座椅通风",
-                                   options: ["关", "1", "2", "3"], selection: $seatVent) { level in
-                            Task { await state.operate(.seatVent(level: level)) }
+                        segmentRow(icon: "fan.fill", title: "座椅通风",
+                                   selection: $seatVent) { level in
+                            Task { await state.operate(.seatVent(level: level, seat: 1)) }
+                        }
+                    }.card()
+                    sectionTitle("副驾座椅")
+                    VStack(spacing: 18) {
+                        segmentRow(icon: "sun.max.fill", title: "座椅加热",
+                                   selection: $seatHeatP) { level in
+                            Task { await state.operate(.seatHeat(level: level, seat: 2)) }
+                        }
+                        segmentRow(icon: "fan.fill", title: "座椅通风",
+                                   selection: $seatVentP) { level in
+                            Task { await state.operate(.seatVent(level: level, seat: 2)) }
                         }
                         Text("已接官方指令编码，点档位直接下发；状态看顶部提示。")
                             .font(.footnote).foregroundColor(Theme.ink3)
@@ -604,6 +743,7 @@ struct AcPage: View {
                 }
             }.padding(.horizontal, 16).padding(.vertical, 12)
         }
+        .background(Theme.bg.ignoresSafeArea())
         .refreshable { await state.refresh() }
     }
     private func tempCard(_ car: CarState) -> some View {
@@ -620,7 +760,7 @@ struct AcPage: View {
                     HStack(alignment: .firstTextBaseline, spacing: 2) {
                         Text("\(state.acTemp)")
                             .font(.system(size: 64, weight: .bold, design: .rounded))
-                            .foregroundColor(Theme.navy)
+                            .foregroundColor(Theme.ink)
                         Text("℃").font(.title3).foregroundColor(Theme.ink3)
                     }
                     Text("设定温度").font(.caption).foregroundColor(Theme.ink3)
@@ -644,13 +784,14 @@ struct AcPage: View {
                 .frame(width: 54, height: 54)
                 .background(Theme.tile).clipShape(Circle())
                 .overlay(Circle().stroke(Theme.stroke, lineWidth: 1))
-                .foregroundColor(Theme.navy)
+                .foregroundColor(Theme.ink)
         }
     }
-    private func segmentRow(icon: String, title: String, options: [String],
+    private func segmentRow(icon: String, title: String,
                             selection: Binding<Int>,
                             action: @escaping (Int) -> Void) -> some View {
-        HStack(spacing: 10) {
+        let options = ["关", "1", "2", "3"]
+        return HStack(spacing: 10) {
             Image(systemName: icon).foregroundColor(Theme.mint).frame(width: 22)
             Text(title).font(.subheadline).lineLimit(1).fixedSize()
             Spacer(minLength: 8)
@@ -682,13 +823,13 @@ struct GrayPill: ButtonStyle {
         configuration.label.font(.body.weight(.medium))
             .frame(maxWidth: .infinity).padding(.vertical, 14)
             .background(on ? Theme.mint : Theme.tile)
-            .foregroundColor(on ? .white : Theme.navy)
+            .foregroundColor(on ? .white : Theme.ink)
             .cornerRadius(16)
             .opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.5)
     }
 }
 
-// MARK: - 更多页
+// MARK: - 更多页（分组二级菜单）
 
 struct MorePage: View {
     @EnvironmentObject var state: AppState
@@ -697,33 +838,46 @@ struct MorePage: View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 16) {
                 PageHeader(title: "更多")
-                if let car = state.car {
-                    sectionTitle("胎压")
-                    tireCard(car)
-                    sectionTitle("其他功能")
-                    VStack(spacing: 0) {
-                        moreRow(icon: "car.side.fill", title: "后备箱",
-                                note: "点按开启") { confirmTrunk = true }
-                        Divider().padding(.leading, 52)
-                        moreRow(icon: "wind", title: "尾翼",
-                                note: "暂无远程接口") { state.statusText = "尾翼暂无远程接口（只有蓝牙控制）" }
-                        Divider().padding(.leading, 52)
-                        moreRow(icon: "antenna.radiowaves.left.and.right", title: "蓝牙钥匙",
-                                note: "iOS 暂不支持") { state.statusText = "蓝牙钥匙暂不支持" }
-                    }.card()
-                    sectionTitle("行程")
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("行程记录").font(.headline)
-                        Text("官方接口暂未开放行程数据，这里先占位。当前总里程 \(intText(car.odoKm)) km。")
-                            .font(.subheadline).foregroundColor(Theme.ink3)
-                    }.card()
-                    if !car.rawStatus.isEmpty {
-                        Text("原始状态码：\(car.rawStatus)")
-                            .font(.caption2).foregroundColor(Theme.ink3)
+                sectionTitle("车辆详情")
+                VStack(spacing: 0) {
+                    MenuLink(icon: "gauge.medium", title: "胎压详情",
+                             note: state.car?.tireText.map { "\($0) bar" } ?? "") {
+                        TireDetailPage()
                     }
-                } else {
-                    Text("暂无数据，下拉刷新。").foregroundColor(Theme.ink3).padding(.top, 40)
-                }
+                    menuDivider()
+                    MenuLink(icon: "road.lanes", title: "行程记录", note: "") {
+                        TripPage()
+                    }
+                    menuDivider()
+                    MenuLink(icon: "square.grid.2x2.fill", title: "桌面小组件", note: "") {
+                        WidgetStatusPage()
+                    }
+                }.card()
+                sectionTitle("其他功能")
+                VStack(spacing: 0) {
+                    Button { confirmTrunk = true } label: {
+                        menuRow(icon: "car.side.fill", title: "后备箱", note: "点按开启/关闭")
+                    }
+                    menuDivider()
+                    Button { state.statusText = "尾翼暂无远程接口（只有蓝牙控制）" } label: {
+                        menuRow(icon: "wind", title: "尾翼", note: "暂无远程接口")
+                    }
+                    menuDivider()
+                    Button { state.statusText = "蓝牙钥匙暂不支持" } label: {
+                        menuRow(icon: "antenna.radiowaves.left.and.right",
+                                title: "蓝牙钥匙", note: "iOS 暂不支持")
+                    }
+                }.card()
+                sectionTitle("设置")
+                VStack(spacing: 0) {
+                    MenuLink(icon: "gearshape.fill", title: "外观与关于", note: "") {
+                        SettingsPage()
+                    }
+                    menuDivider()
+                    MenuLink(icon: "list.bullet.rectangle", title: "原始状态码", note: "") {
+                        RawStatusPage()
+                    }
+                }.card()
                 Button(role: .destructive) { state.logout() } label: {
                     Text("退出登录").frame(maxWidth: .infinity).padding(.vertical, 14)
                 }
@@ -734,8 +888,9 @@ struct MorePage: View {
                     .frame(maxWidth: .infinity)
             }.padding(.horizontal, 16).padding(.vertical, 12)
         }
+        .background(Theme.bg.ignoresSafeArea())
         .refreshable { await state.refresh() }
-        .confirmationDialog("确认开后备箱？请确认车后无障碍物",
+        .confirmationDialog("确认操作后备箱？请确认车后无障碍物",
                             isPresented: $confirmTrunk, titleVisibility: .visible) {
             Button("开后备箱") {
                 Task { await state.operate(.trunk(open: true)) }
@@ -746,20 +901,32 @@ struct MorePage: View {
             Button("取消", role: .cancel) {}
         }
     }
-    private func tireCard(_ car: CarState) -> some View {
-        HStack(spacing: 16) {
-            carImage(CarImage.interior, height: 170)
-            VStack(spacing: 12) {
-                HStack(spacing: 12) {
-                    tireCell("左前", car.tiresKpa[0])
-                    tireCell("右前", car.tiresKpa[1])
-                }
-                HStack(spacing: 12) {
-                    tireCell("左后", car.tiresKpa[2])
-                    tireCell("右后", car.tiresKpa[3])
-                }
+}
+
+// MARK: - 二级页
+
+struct TireDetailPage: View {
+    @EnvironmentObject var state: AppState
+    var body: some View {
+        DetailPage(title: "胎压详情") {
+            if let car = state.car {
+                HStack(spacing: 16) {
+                    carImage(CarImage.interior, height: 220)
+                    VStack(spacing: 12) {
+                        tireCell("左前", car.tiresKpa[0])
+                        tireCell("左后", car.tiresKpa[2])
+                    }
+                    VStack(spacing: 12) {
+                        tireCell("右前", car.tiresKpa[1])
+                        tireCell("右后", car.tiresKpa[3])
+                    }
+                }.card()
+                Text("胎压为车辆上报值，冷胎参考 2.3–2.5 bar，以车门框标签为准。")
+                    .font(.footnote).foregroundColor(Theme.ink3)
+            } else {
+                Text("暂无数据，返回上一页下拉刷新。").foregroundColor(Theme.ink3)
             }
-        }.card()
+        }
     }
     private func tireCell(_ label: String, _ kpa: Double?) -> some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -770,19 +937,92 @@ struct MorePage: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12).background(Theme.tile).cornerRadius(14)
     }
-    private func moreRow(icon: String, title: String, note: String,
-                         action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 12) {
-                Image(systemName: icon).font(.system(size: 16))
-                    .foregroundColor(Theme.mint)
-                    .frame(width: 36, height: 36)
-                    .background(Theme.tile).cornerRadius(10)
-                Text(title).font(.body).foregroundColor(Theme.ink)
-                Spacer()
-                Text(note).font(.caption).foregroundColor(Theme.ink3)
-                Image(systemName: "chevron.right").font(.caption).foregroundColor(Theme.ink3)
-            }.padding(.vertical, 10)
+}
+
+struct TripPage: View {
+    @EnvironmentObject var state: AppState
+    var body: some View {
+        DetailPage(title: "行程记录") {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 12) {
+                    InfoTile(icon: "speedometer", label: "总里程",
+                             value: "\(intText(state.car?.odoKm)) km")
+                    InfoTile(icon: "gauge.with.needle", label: "预计续航",
+                             value: "\(intText(state.car?.rangeKm)) km")
+                }
+                Text("官方接口暂未开放单次行程数据（轨迹/能耗），这里先放总里程与续航；接口开放后再补行程列表。")
+                    .font(.subheadline).foregroundColor(Theme.ink3)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+}
+
+struct WidgetStatusPage: View {
+    @EnvironmentObject var state: AppState
+    var body: some View {
+        DetailPage(title: "桌面小组件") {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("同步状态").font(.headline)
+                Text(state.widgetSyncText)
+                    .font(.subheadline).foregroundColor(Theme.ink2)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("立即同步并刷新车况") {
+                    Task { await state.refresh() }
+                }.buttonStyle(PrimaryButton()).disabled(state.busy)
+            }.card()
+            VStack(alignment: .leading, spacing: 8) {
+                Text("怎么添加").font(.headline)
+                Text("1. 先在本页点「立即同步并刷新车况」\n2. 回桌面长按空白处 → 左上角「+」→ 搜「W控车」→ 添加\n3. 若小组件还显示 --%，长按删掉旧小组件，重新添加一次")
+                    .font(.subheadline).foregroundColor(Theme.ink2)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("小组件数据走 App 与小组件的共享区。免费侧载重签若剥离共享权限，小组件会读不到数据——本页状态会直接写明，App 本体不受影响。")
+                    .font(.footnote).foregroundColor(Theme.ink3)
+                    .fixedSize(horizontal: false, vertical: true)
+            }.card()
+        }
+        .onAppear { state.syncWidgetSnapshot(car: state.car) }
+    }
+}
+
+struct SettingsPage: View {
+    @EnvironmentObject var state: AppState
+    @Environment(\.colorScheme) private var scheme
+    var body: some View {
+        DetailPage(title: "外观与关于") {
+            VStack(spacing: 0) {
+                menuRow(icon: "circle.lefthalf.filled", title: "外观",
+                        note: scheme == .dark ? "深色（跟随系统）" : "浅色（跟随系统）", chevron: false)
+                menuDivider()
+                menuRow(icon: "car.fill", title: "车型",
+                        note: Prefs.modelName.isEmpty ? "-" : Prefs.modelName, chevron: false)
+                menuDivider()
+                menuRow(icon: "number", title: "车牌",
+                        note: Prefs.plate.isEmpty ? "-" : Prefs.plate, chevron: false)
+            }.card()
+            VStack(alignment: .leading, spacing: 8) {
+                Text("关于 W控车").font(.headline)
+                Text("非官方应用，个人自用。界面跟随系统深浅色；控车状态可能延迟，请以车辆实际状态为准。免费侧载签名 7 天过期需重签。")
+                    .font(.subheadline).foregroundColor(Theme.ink2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }.card()
+        }
+    }
+}
+
+struct RawStatusPage: View {
+    @EnvironmentObject var state: AppState
+    var body: some View {
+        DetailPage(title: "原始状态码") {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(state.car?.rawStatus.isEmpty == false
+                     ? (state.car?.rawStatus ?? "") : "暂无数据，先刷新车况。")
+                    .font(.system(.footnote, design: .monospaced))
+                    .foregroundColor(Theme.ink2)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("车辆上报的原始状态码，供校准门锁/空调/胎压等解析。")
+                    .font(.footnote).foregroundColor(Theme.ink3)
+            }.card()
         }
     }
 }

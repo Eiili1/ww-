@@ -244,8 +244,8 @@ enum ArcApi {
         case ac(on: Bool, temp: Int)
         case window(open: Bool)
         case find
-        case seatHeat(level: Int)   // 主驾，0=关 1/2/3 档
-        case seatVent(level: Int)   // 主驾，0=关 1/2/3 档
+        case seatHeat(level: Int, seat: Int)   // seat 1=主驾 2=副驾，level 0=关 1/2/3 档
+        case seatVent(level: Int, seat: Int)
         case wheelHeat(level: Int)  // 0=关 1/2/3 档
         case trunk(open: Bool)
 
@@ -271,10 +271,12 @@ enum ArcApi {
                 return ["C": "1", "P1": "3"]
             case .window(let open):
                 return ["C": open ? "1" : "2", "P1": "1"]
-            case .seatHeat(let level), .seatVent(let level):
+            case .seatHeat(let level, let seat), .seatVent(let level, let seat):
+                // 档位字段：主驾 P3，副驾 P8（官方 SDK 映射表）
+                let levelKey = seat == 2 ? "P8" : "P3"
                 return level > 0
-                    ? ["C": "1", "P2": "1", "P3": String(level)]
-                    : ["C": "2", "P2": "1", "P3": "4"]
+                    ? ["C": "1", "P2": String(seat), levelKey: String(level)]
+                    : ["C": "2", "P2": String(seat), levelKey: "4"]
             case .wheelHeat(let level):
                 return level > 0
                     ? ["C": "1", "P1": "20", "P2": String(level)]
@@ -289,8 +291,10 @@ enum ArcApi {
             case .ac(let on, _): return on ? "开空调" : "关空调"
             case .window(let o): return o ? "开窗" : "关窗"
             case .find: return "寻车"
-            case .seatHeat(let l): return l > 0 ? "座椅加热\(l)档" : "关座椅加热"
-            case .seatVent(let l): return l > 0 ? "座椅通风\(l)档" : "关座椅通风"
+            case .seatHeat(let l, let seat):
+                return "\(seat == 2 ? "副驾" : "主驾")座椅加热" + (l > 0 ? "\(l)档" : "关")
+            case .seatVent(let l, let seat):
+                return "\(seat == 2 ? "副驾" : "主驾")座椅通风" + (l > 0 ? "\(l)档" : "关")
             case .wheelHeat(let l): return l > 0 ? "方向盘加热\(l)档" : "关方向盘加热"
             case .trunk(let o): return o ? "开后备箱" : "关后备箱"
             }

@@ -23,6 +23,12 @@ final class AppState: ObservableObject {
     private var chargeSamplingTask: Task<Void, Never>?
     /// 充电功率曲线采样点（充电页画图）
     @Published var chargeSamples: [ChargeSample] = ChargeCurveStore.load()
+    /// 小组件同步诊断（更多→小组件状态页常显，不吞）
+    @Published var widgetSyncText = "尚未同步"
+    /// 最近一次成功刷新车况的本地时间（与车辆数据时间区分显示）
+    @Published var lastRefreshAt: Date?
+    private var autoRefreshTask: Task<Void, Never>?
+    private var refreshing = false
 
     init() {
         // 把 token/VIN 同步进 App Group 共享区，小组件才能直接控车
@@ -30,6 +36,54 @@ final class AppState: ObservableObject {
         _ = Keychain.get("refreshToken"); _ = Prefs.vin; _ = Prefs.deviceId
         if !Keychain.get("mainToken").isEmpty && !Prefs.vin.isEmpty {
             phase = Keychain.get("tspToken").isEmpty ? .needAuthSms : .ready
+        }
+        syncWidgetSnapshot(car: nil)
+        startAutoRefresh()
+    }
+
+    /// 常规自动刷新：App 前台时每 60 秒拉一次最新车况（充电采样之外也刷）。
+    /// 回前台立即刷新在 ContentView 的 scenePhase 里触发。
+    /// 后台 iOS 会挂起定时器，回前台靠 scenePhase 立即补刷。
+    func startAutoRefresh() {
+        guard autoRefreshTask == nil else { return }
+        autoRefreshTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 60_000_000_000)
+                guard let self else { break }
+                if self.phase == .ready && !self.busy {
+                    await self.refresh(silent: true)
+                }
+            }
+        }
+    }
+
+    /// 把登录态/车况写进 App Group 共享区供小组件读取，并生成诊断文案。
+    /// car 为 nil 时只更新 ready 标记、保留已有车况快照。
+    func syncWidgetSnapshot(car state: CarState?) {
+        var snap = CarSnapshot.load()
+        if let state {
+            snap.soc = state.soc; snap.rangeKm = state.rangeKm
+            snap.odoKm = state.odoKm; snap.locked = state.locked
+            snap.acOn = state.acOn
+            snap.updatedAt = Date()
+        }
+        snap.modelName = Prefs.modelName.isEmpty ? snap.modelName : Prefs.modelName
+        snap.ready = !Keychain.get("mainToken").isEmpty && !Prefs.vin.isEmpty
+        snap.save()
+        WidgetCenter.shared.reloadAllTimelines()
+        let groupOK = CarSnapshot.groupWritable
+        let readBack = CarSnapshot.load()
+        if !groupOK {
+            widgetSyncText = "App Group 共享区不可写：侧载签名可能剥离了共享权限，小组件读不到数据。删掉小组件、覆盖安装新版后重新添加再试。"
+        } else if snap.ready != true {
+            widgetSyncText = "共享区可写，但还没登录/没拿到 VIN，小组件暂不能控车。登录并刷新一次车况后自动同步。"
+        } else if readBack.ready == true, readBack.soc != nil {
+            let t = readBack.updatedAt.map {
+                DateFormatter.localizedString(from: $0, dateStyle: .none, timeStyle: .short)
+            } ?? "-"
+            widgetSyncText = "已同步：共享区可写，电量 \(Int((readBack.soc ?? 0).rounded()))%、续航 \(Int((readBack.rangeKm ?? 0).rounded())) km（\(t) 更新）。小组件若还显示 --%，长按删掉小组件重新添加。"
+        } else {
+            widgetSyncText = "共享区可写、已登录，但车况快照还没写进去。点右上角刷新一次车况。"
         }
     }
 
@@ -120,6 +174,7 @@ final class AppState: ObservableObject {
                 Keychain.set(anyText(deepFind(r.json, keys: ["refreshToken"])), for: "refreshToken")
                 Prefs.userId = uid
                 phase = .ready
+                startAutoRefresh()
                 statusText = "授权完成，正在刷新车况…"
                 busy = false
                 await refresh()
@@ -138,6 +193,12 @@ final class AppState: ObservableObject {
     // MARK: 车况刷新（含 tspToken 续期）
     func refresh(silent: Bool = false) async {
         guard phase == .ready else { return }
+        if refreshing {
+            if !silent { statusText = "正在刷新车况…" }
+            return
+        }
+        refreshing = true
+        defer { refreshing = false }
         busy = true; errorText = ""
         if !silent { statusText = "正在刷新车况…" }
         do {
@@ -169,16 +230,18 @@ final class AppState: ObservableObject {
                 chargeSamples = ChargeCurveStore.load()
                 startChargeSampling()
             }
-            var snap = CarSnapshot.load()  // 保留小组件的最近操作结果
-            snap.soc = state.soc; snap.rangeKm = state.rangeKm
-            snap.odoKm = state.odoKm; snap.locked = state.locked
-            snap.acOn = state.acOn
-            snap.modelName = Prefs.modelName.isEmpty ? nil : Prefs.modelName
-            snap.ready = !Keychain.get("mainToken").isEmpty && !Prefs.vin.isEmpty
-            snap.updatedAt = Date()
-            snap.save()
-            WidgetCenter.shared.reloadAllTimelines()
-            if !silent { statusText = "车况已更新" }
+            syncWidgetSnapshot(car: state)
+            lastRefreshAt = Date()
+            if !silent {
+                let fmt = DateFormatter()
+                fmt.dateFormat = "HH:mm"
+                var msg = "车况已更新（\(fmt.string(from: Date())) 刷新）"
+                // 车辆数据时间明显旧于刷新时间时说清：是车没上报新数据，不是没刷新
+                if let t = state.updatedText, t.count >= 16 {
+                    msg += "，车辆数据 \(String(t.dropFirst(11).prefix(5)))"
+                }
+                statusText = msg
+            }
             busy = false
         } catch { fail(error) }
     }

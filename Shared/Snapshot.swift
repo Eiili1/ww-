@@ -18,17 +18,35 @@ struct CarSnapshot: Codable {
     static let suiteName = "group.com.wcard.arcfox"
     private static let key = "carSnapshot"
 
+    /// App Group 共享区是否真的可用。
+    /// 注意：UserDefaults(suiteName:) 没有 entitlement 时也可能返回非 nil，
+    /// 但写进去的是自己沙盒里的孤岛、对方读不到，所以必须写读探针验证
+    /// 「写得进且读得回」——不过探针只能证明本进程能用共享区，
+    /// 对方进程是否同一共享区，取决于签名时 entitlement 是否被保留。
+    static var groupWritable: Bool {
+        guard let suite = UserDefaults(suiteName: suiteName) else { return false }
+        let probeKey = "groupProbe"
+        let token = UUID().uuidString
+        suite.set(token, forKey: probeKey)
+        return suite.string(forKey: probeKey) == token
+    }
+
     static func load() -> CarSnapshot {
-        guard let d = UserDefaults(suiteName: suiteName)?.data(forKey: key),
-              let s = try? JSONDecoder().decode(CarSnapshot.self, from: d) else {
-            return CarSnapshot()
+        if let d = UserDefaults(suiteName: suiteName)?.data(forKey: key),
+           let s = try? JSONDecoder().decode(CarSnapshot.self, from: d) {
+            return s
         }
-        return s
+        // 兜底读 standard（App 本体诊断用；小组件读不到 App 的 standard）
+        if let d = UserDefaults.standard.data(forKey: key),
+           let s = try? JSONDecoder().decode(CarSnapshot.self, from: d) {
+            return s
+        }
+        return CarSnapshot()
     }
 
     func save() {
-        if let d = try? JSONEncoder().encode(self) {
-            UserDefaults(suiteName: Self.suiteName)?.set(d, forKey: Self.key)
-        }
+        guard let d = try? JSONEncoder().encode(self) else { return }
+        UserDefaults(suiteName: Self.suiteName)?.set(d, forKey: Self.key)
+        UserDefaults.standard.set(d, forKey: Self.key)
     }
 }
