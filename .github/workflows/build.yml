@@ -5,7 +5,7 @@ jobs:
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
-      - run: unzip -o bundle.zip -d . && chmod +x build.sh && ./build.sh
+      - run: bash build.sh
       - if: always()
         uses: actions/upload-artifact@v4
         with:
