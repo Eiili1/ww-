@@ -273,7 +273,7 @@ struct WCarWidgetView: View {
                        active: snap.acOn == true,
                        intent: AcCarIntent(on: snap.acOn != true))
         case "trunk":
-            // 后备箱自绘图标：轿车侧面线条（溜背+后轮），关=尾盖齐平，开=尾盖上掀
+            // 后备箱自绘图标：关=灰色尾盖齐平，开=薄荷绿尾盖上掀+箭头
             // （Shared/TrunkIcon.swift，SF 图标太像普通车，模棱两可）
             trunkButton(open: snap.trunkOpen == true)
         case "find":
@@ -281,9 +281,8 @@ struct WCarWidgetView: View {
                        active: false,
                        intent: FindCarIntent())
         case "window":
-            iconButton(icon: "macwindow",
-                       active: snap.windowOpen == true,
-                       intent: WindowCarIntent(open: snap.windowOpen != true))
+            // 车窗自绘图标：上升（关闭）薄荷绿上箭头，下降（打开）灰下箭头
+            windowButton(open: snap.windowOpen == true)
         default:
             iconButton(icon: snap.locked == true ? "lock.fill" : "lock.open.fill",
                        active: snap.locked == true,
@@ -314,6 +313,18 @@ struct WCarWidgetView: View {
                 .frame(height: isMedium ? 36 : 40)
                 .background(open ? mint.opacity(0.16) : buttonBg)
                 .foregroundColor(open ? mint : ink)
+                .clipShape(RoundedRectangle(cornerRadius: 13,
+                                            style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func windowButton(open: Bool) -> some View {
+        Button(intent: WindowCarIntent(open: !open)) {
+            WindowIcon(up: !open, color: open ? ink : mint)
+                .frame(maxWidth: .infinity)
+                .frame(height: isMedium ? 36 : 40)
+                .background(open ? buttonBg : mint.opacity(0.16))
                 .clipShape(RoundedRectangle(cornerRadius: 13,
                                             style: .continuous))
         }

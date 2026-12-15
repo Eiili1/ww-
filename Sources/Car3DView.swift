@@ -241,7 +241,7 @@ struct Car3DPage: View {
     private var statusChips: some View {
         HStack(spacing: 6) {
             if car?.locked == false { chip("未锁车", icon: "lock.open.fill") }
-            if car?.windowOpen == true { chip("车窗开", icon: "macwindow") }
+            if car?.windowOpen == true { windowChip }
             if car?.charging == true { chip("充电中", icon: "bolt.fill") }
             Spacer()
         }
@@ -324,6 +324,17 @@ struct Car3DPage: View {
                 }
             }
         }
+    }
+
+    private var windowChip: some View {
+        HStack(spacing: 4) {
+            WindowIcon(up: false, color: .white.opacity(0.85))
+                .scaleEffect(0.55)
+                .frame(width: 20, height: 16)
+            Text("车窗开").font(.caption)
+        }
+        .padding(.horizontal, 9).padding(.vertical, 5)
+        .liquidGlass(cornerRadius: 20)
     }
 
     private func chip(_ text: String, icon: String) -> some View {

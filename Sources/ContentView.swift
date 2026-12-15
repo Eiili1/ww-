@@ -596,7 +596,10 @@ struct VehiclePage: View {
             controlBtn("空调", icon: "fan.fill", on: car.acOn == true) {
                 Task { await state.operate(.ac(on: !(car.acOn ?? false), temp: state.acTemp)) }
             }
-            controlBtn("车窗", icon: "macwindow", on: car.windowOpen == true) {
+            controlBtn("车窗", on: car.windowOpen != true) {
+                WindowIcon(up: car.windowOpen != true,
+                           color: car.windowOpen != true ? .white : Theme.ink)
+            } action: {
                 confirm = .window(open: !(car.windowOpen ?? false))
             }
             controlBtn("寻车", icon: "speaker.wave.2.fill", on: false) {
@@ -612,6 +615,21 @@ struct VehiclePage: View {
                 Image(systemName: icon).font(.system(size: 20))
                     .frame(width: 56, height: 56)
                     .foregroundColor(on ? .white : Theme.ink)
+                    .liquidGlass(cornerRadius: 18,
+                                 tint: on ? Theme.mint : nil,
+                                 interactive: true)
+                Text(title).font(.caption).foregroundColor(Theme.ink2)
+            }.frame(maxWidth: .infinity)
+        }.disabled(state.busy)
+    }
+    /// 自绘图标版（车窗升/降）
+    private func controlBtn<Icon: View>(_ title: String, on: Bool,
+                                        @ViewBuilder icon: () -> Icon,
+                                        action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 8) {
+                icon()
+                    .frame(width: 56, height: 56)
                     .liquidGlass(cornerRadius: 18,
                                  tint: on ? Theme.mint : nil,
                                  interactive: true)
@@ -1104,7 +1122,7 @@ struct MorePage: View {
                 VStack(spacing: 0) {
                     Button { confirmTrunk = true } label: {
                         HStack(spacing: 12) {
-                            TrunkIcon(open: false, color: Theme.mint)
+                            TrunkIcon(open: false, color: Theme.ink2)
                                 .scaleEffect(0.82)
                                 .frame(width: 36, height: 36)
                                 .background(Theme.tile).cornerRadius(10)
@@ -1276,9 +1294,9 @@ struct WidgetStatusPage: View {
     private let options: [(key: String, title: String, icon: String)] = [
         ("lock", "锁车 / 解锁", "lock.fill"),
         ("ac", "空调开关", "snowflake"),
-        ("trunk", "后备箱开关", "car.side.rear.open.fill"),
+        ("trunk", "后备箱开关", ""),
         ("find", "寻车鸣笛", "speaker.wave.2.fill"),
-        ("window", "车窗升降", "macwindow"),
+        ("window", "车窗升降", ""),
     ]
 
     var body: some View {
@@ -1300,9 +1318,13 @@ struct WidgetStatusPage: View {
                 ForEach(options, id: \.key) { opt in
                     HStack(spacing: 10) {
                         if opt.key == "trunk" {
-                            TrunkIcon(open: false, color: Theme.mint)
-                                .scaleEffect(0.72)
-                                .frame(width: 28, height: 20)
+                            TrunkIcon(open: false, color: Theme.ink2)
+                                .scaleEffect(0.7)
+                                .frame(width: 28, height: 24)
+                        } else if opt.key == "window" {
+                            WindowIcon(up: true, color: Theme.mint)
+                                .scaleEffect(0.82)
+                                .frame(width: 28, height: 24)
                         } else {
                             Image(systemName: opt.icon)
                                 .frame(width: 24).foregroundColor(Theme.mint)
