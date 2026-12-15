@@ -263,8 +263,13 @@ enum CarModelData {
     ]
 
     static func makeGeometry() -> SCNGeometry? {
+        // 数据是 Python zlib.compress 的封装格式（2 字节头 + adler32 尾），
+        // 而苹果 Compression 的 .zlib 只认裸 DEFLATE 流，必须先剥头尾，
+        // 否则解压必失败、3D 页只显示兜底白盒子（2026-12-15 实测）。
         guard let packed = Data(base64Encoded: parts.joined()),
-              let raw = try? (packed as NSData).decompressed(using: .zlib) as Data
+              packed.count > 6,
+              let raw = try? (packed.subdata(in: 2..<(packed.count - 4)) as NSData)
+                  .decompressed(using: .zlib) as Data
         else { return nil }
         let nv = vertexCount
         let posBytes = nv * 6, nrmBytes = nv * 3, colBytes = nv * 3

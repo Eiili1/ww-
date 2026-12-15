@@ -251,10 +251,11 @@ struct WCarWidgetView: View {
                        active: snap.acOn == true,
                        intent: AcCarIntent(on: snap.acOn != true))
         case "trunk":
-            // 注意：car.side.rear.open/closed 没有 .fill 变体，
-            // 带 .fill 名字不存在会渲染成空白（实测第三钮空白）
+            // 注意：SF Symbols 只有 car.side.rear.open(.fill)，
+            // 没有 car.side.rear.closed，关状态用 car.side.fill，
+            // 否则默认关状态第三钮空白（2026-12-15 两次实测）
             iconButton(icon: snap.trunkOpen == true
-                           ? "car.side.rear.open" : "car.side.rear.closed",
+                           ? "car.side.rear.open.fill" : "car.side.fill",
                        active: snap.trunkOpen == true,
                        intent: TrunkCarIntent(open: snap.trunkOpen != true))
         case "find":
