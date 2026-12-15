@@ -500,7 +500,7 @@ struct VehiclePage: View {
             NavigationLink {
                 Car3DPage()
             } label: {
-                carImage(CarImage.hero, height: 200)
+                carImage(CarImages.top, height: 200)
                     .overlay(alignment: .bottomTrailing) {
                         HStack(spacing: 3) {
                             Image(systemName: "rotate.3d").font(.caption2)

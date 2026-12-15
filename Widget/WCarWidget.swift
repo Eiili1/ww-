@@ -107,133 +107,19 @@ private struct Palette {
     }
 }
 
-// MARK: - 自绘侧面车图（代码几何，不用任何外部素材）
+// MARK: - 侧面车图（AI 生成，透明底）
 
 private struct CarSideView: View {
     var bodyColor: Color
     var glassColor: Color
 
-    // 2024 款阿尔法 S5 侧面：长 4820 / 高 1480 / 轴距 2900，
-    // 设计坐标 260x80，车头朝左，前轴 x=51、后轴 x=207（轴距占比 0.60），
-    // 低趴车头、大溜背一线到尾、银色窗框、隐藏把手、绿色卡钳。
     var body: some View {
-        GeometryReader { geo in
-            let w = geo.size.width, h = geo.size.height
-            let s = min(w / 260, h / 80)
-            let ox = (w - 260 * s) / 2, oy = (h - 80 * s) / 2
-            func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
-                CGPoint(x: ox + x * s, y: oy + y * s)
-            }
-            ZStack {
-                Ellipse()
-                    .fill(Color.black.opacity(0.16))
-                    .frame(width: 238 * s, height: 8 * s)
-                    .position(p(130, 73))
-                // 车身轮廓
-                Path { path in
-                    path.move(to: p(7, 58))
-                    path.addCurve(to: p(16, 47), control1: p(6, 52), control2: p(10, 48))
-                    path.addCurve(to: p(52, 40), control1: p(28, 42), control2: p(40, 40.5))
-                    path.addCurve(to: p(96, 35), control1: p(68, 37), control2: p(82, 35.5))
-                    // 前风挡大斜度上扬至车顶
-                    path.addCurve(to: p(140, 13), control1: p(112, 27), control2: p(124, 16))
-                    path.addCurve(to: p(172, 15), control1: p(150, 11.5), control2: p(162, 12.5))
-                    // 大溜背一线滑到鸭尾
-                    path.addCurve(to: p(246, 40), control1: p(202, 20), control2: p(228, 32))
-                    path.addCurve(to: p(253, 50), control1: p(251, 43), control2: p(253, 46))
-                    path.addCurve(to: p(250, 61), control1: p(253, 56), control2: p(252, 60))
-                    path.addLine(to: p(230, 63))
-                    path.addCurve(to: p(184, 63), control1: p(226, 42), control2: p(188, 42))
-                    path.addLine(to: p(74, 63))
-                    path.addCurve(to: p(28, 63), control1: p(70, 42), control2: p(32, 42))
-                    path.addLine(to: p(10, 62))
-                    path.closeSubpath()
-                }
-                .fill(LinearGradient(
-                    stops: [.init(color: bodyColor.opacity(0.72), location: 0),
-                            .init(color: bodyColor, location: 0.45),
-                            .init(color: bodyColor.opacity(0.82), location: 1)],
-                    startPoint: .top, endPoint: .bottom))
-                // 玻璃座舱（全玻璃溜背 + 黑色悬浮车顶）
-                Path { path in
-                    path.move(to: p(104, 34))
-                    path.addCurve(to: p(141, 16), control1: p(118, 25), control2: p(129, 18))
-                    path.addCurve(to: p(170, 17.5), control1: p(151, 14.5), control2: p(161, 15.5))
-                    path.addCurve(to: p(222, 36), control1: p(192, 22), control2: p(208, 29))
-                    path.addCurve(to: p(196, 36.5), control1: p(210, 37), control2: p(200, 37))
-                    path.addLine(to: p(112, 35.5))
-                    path.closeSubpath()
-                }
-                .fill(LinearGradient(colors: [glassColor.opacity(0.85), glassColor],
-                                     startPoint: .top, endPoint: .bottom))
-                // B 柱 + 银色窗框下沿
-                Path { path in
-                    path.move(to: p(158, 16)); path.addLine(to: p(156, 36))
-                }
-                .stroke(bodyColor.opacity(0.9), lineWidth: 3.2 * s)
-                Path { path in
-                    path.move(to: p(102, 35.5))
-                    path.addCurve(to: p(224, 37), control1: p(150, 37.5), control2: p(190, 37.5))
-                }
-                .stroke(Color.white.opacity(0.55), lineWidth: 1.4 * s)
-                // 腰线 + 门缝 + 隐藏把手
-                Path { path in
-                    path.move(to: p(30, 47))
-                    path.addCurve(to: p(238, 44), control1: p(110, 43), control2: p(180, 42))
-                }
-                .stroke(Color.white.opacity(0.28), lineWidth: 1.3 * s)
-                Path { path in
-                    path.move(to: p(118, 38)); path.addLine(to: p(116, 61))
-                    path.move(to: p(168, 38)); path.addLine(to: p(168, 61))
-                }
-                .stroke(Color.black.opacity(0.16), lineWidth: 1.1 * s)
-                Capsule().fill(Color.black.opacity(0.30))
-                    .frame(width: 11 * s, height: 2.2 * s).position(p(140, 42))
-                Capsule().fill(Color.black.opacity(0.30))
-                    .frame(width: 11 * s, height: 2.2 * s).position(p(190, 42))
-                // 回旋镖日行灯 + 分段尾灯 + 鸭尾
-                Capsule().fill(Color(red: 0.82, green: 0.95, blue: 1.0))
-                    .frame(width: 20 * s, height: 3 * s)
-                    .rotationEffect(.degrees(-10)).position(p(20, 48))
-                Capsule().fill(Color(red: 0.90, green: 0.22, blue: 0.20))
-                    .frame(width: 15 * s, height: 3.2 * s)
-                    .rotationEffect(.degrees(6)).position(p(245, 47))
-                Path { path in
-                    path.move(to: p(232, 39)); path.addLine(to: p(252, 42))
-                }
-                .stroke(bodyColor.opacity(0.9), lineWidth: 2.6 * s)
-                wheel(center: p(51, 63), r: 17.5 * s)
-                wheel(center: p(207, 63), r: 17.5 * s)
-            }
+        if let img = CarSideImage.side {
+            Image(uiImage: img).resizable().scaledToFit()
+        } else {
+            Image(systemName: "car.fill")
+                .foregroundColor(bodyColor)
         }
-    }
-
-    private func wheel(center: CGPoint, r: CGFloat) -> some View {
-        ZStack {
-            Circle().fill(Color(red: 0.09, green: 0.09, blue: 0.10))
-                .frame(width: r * 2, height: r * 2)
-            Circle().stroke(Color(red: 0.30, green: 0.31, blue: 0.33),
-                            lineWidth: r * 0.10)
-                .frame(width: r * 1.86, height: r * 1.86)
-            // 刹车盘 + 荧光绿卡钳
-            Circle().fill(Color(red: 0.62, green: 0.63, blue: 0.65))
-                .frame(width: r * 0.92, height: r * 0.92)
-            Capsule().fill(Color(red: 0.45, green: 0.85, blue: 0.25))
-                .frame(width: r * 0.30, height: r * 0.62)
-                .offset(x: -r * 0.34)
-            // 双五辐
-            ForEach(0..<5, id: \.self) { i in
-                ForEach([-5.0, 5.0], id: \.self) { off in
-                    Capsule().fill(Color(red: 0.78, green: 0.80, blue: 0.83))
-                        .frame(width: r * 0.16, height: r * 1.18)
-                        .offset(y: -r * 0.28)
-                        .rotationEffect(.degrees(Double(i) * 72 + off))
-                }
-            }
-            Circle().fill(Color(red: 0.22, green: 0.23, blue: 0.25))
-                .frame(width: r * 0.34, height: r * 0.34)
-        }
-        .position(center)
     }
 }
 
