@@ -159,10 +159,10 @@ struct WCarWidgetView: View {
                 Image(uiImage: img)
                     .resizable()
                     .scaledToFit()
-                    // 原图车头朝右，翻转成左前 45°
-                    .scaleEffect(x: -1, y: 1)
                     .frame(width: isSmall ? 62 : 140,
                            height: isSmall ? 40 : 56)
+                    // 车图下移，离小组件顶部留距
+                    .offset(y: isSmall ? 5 : 9)
             }
         }
     }
