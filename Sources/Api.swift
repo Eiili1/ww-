@@ -229,12 +229,25 @@ enum ArcApi {
     //   锁车 CMD=4：锁 C=2 / 解锁 C=1，P1=1
     //   寻车 CMD=5：C=1，P1=3（鸣笛+闪灯）
     //   车窗 CMD=6：开 C=1 / 关 C=2，P1=1
+    // 以下 2026-12-15 拆官方极狐 3.4.37 未加固 SDK 映射表 +
+    // 同系北京汽车 App 调用处交叉核实（非猜测）：
+    //   座椅加热 CMD=7 / 通风 CMD=8：开 C=1 / 关 C=2，
+    //     P2=座位选择（1主驾 2副驾 4左后 8右后），
+    //     档位字段主驾P3/副驾P8/左后P9(加热)P10(通风)/右后P10，
+    //     档位 1/2/3，关=4
+    //   方向盘加热 CMD=17：开 C=1 P1=20 P2=档位1/2/3 / 关 C=2
+    //   后备箱 CMD=20：开 C=1 / 关 C=2
+    //   尾翼：只找到蓝牙码 0B01/0B02，远程 CMD 未找到，不接
     // 仍需真机实车验证服务端对 iOS 侧请求一视同仁。
     enum Control {
         case lock(Bool)          // true=锁车 false=解锁
         case ac(on: Bool, temp: Int)
         case window(open: Bool)
         case find
+        case seatHeat(level: Int)   // 主驾，0=关 1/2/3 档
+        case seatVent(level: Int)   // 主驾，0=关 1/2/3 档
+        case wheelHeat(level: Int)  // 0=关 1/2/3 档
+        case trunk(open: Bool)
 
         var cmd: String {
             switch self {
@@ -242,6 +255,10 @@ enum ArcApi {
             case .lock: return "4"
             case .find: return "5"
             case .window: return "6"
+            case .seatHeat: return "7"
+            case .seatVent: return "8"
+            case .wheelHeat: return "17"
+            case .trunk: return "20"
             }
         }
         var body: [String: String] {
@@ -254,6 +271,16 @@ enum ArcApi {
                 return ["C": "1", "P1": "3"]
             case .window(let open):
                 return ["C": open ? "1" : "2", "P1": "1"]
+            case .seatHeat(let level), .seatVent(let level):
+                return level > 0
+                    ? ["C": "1", "P2": "1", "P3": String(level)]
+                    : ["C": "2", "P2": "1", "P3": "4"]
+            case .wheelHeat(let level):
+                return level > 0
+                    ? ["C": "1", "P1": "20", "P2": String(level)]
+                    : ["C": "2"]
+            case .trunk(let open):
+                return ["C": open ? "1" : "2"]
             }
         }
         var name: String {
@@ -262,6 +289,10 @@ enum ArcApi {
             case .ac(let on, _): return on ? "开空调" : "关空调"
             case .window(let o): return o ? "开窗" : "关窗"
             case .find: return "寻车"
+            case .seatHeat(let l): return l > 0 ? "座椅加热\(l)档" : "关座椅加热"
+            case .seatVent(let l): return l > 0 ? "座椅通风\(l)档" : "关座椅通风"
+            case .wheelHeat(let l): return l > 0 ? "方向盘加热\(l)档" : "关方向盘加热"
+            case .trunk(let o): return o ? "开后备箱" : "关后备箱"
             }
         }
     }

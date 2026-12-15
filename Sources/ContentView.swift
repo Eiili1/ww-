@@ -516,12 +516,18 @@ struct AcPage: View {
                     sectionTitle("座椅与方向盘")
                     VStack(spacing: 18) {
                         segmentRow(icon: "steeringwheel", title: "方向盘加热",
-                                   options: ["关", "开"], selection: $wheelHeat)
-                        segmentRow(icon: "sun.max.fill", title: "座椅加热",
-                                   options: ["关", "1", "2", "3"], selection: $seatHeat)
-                        segmentRow(icon: "fan.fill", title: "座椅通风",
-                                   options: ["关", "1", "2", "3"], selection: $seatVent)
-                        Text("加热/通风暂无接口，先占位；拿到官方指令编码后接真控。")
+                                   options: ["关", "1", "2", "3"], selection: $wheelHeat) { level in
+                            Task { await state.operate(.wheelHeat(level: level)) }
+                        }
+                        segmentRow(icon: "sun.max.fill", title: "主驾座椅加热",
+                                   options: ["关", "1", "2", "3"], selection: $seatHeat) { level in
+                            Task { await state.operate(.seatHeat(level: level)) }
+                        }
+                        segmentRow(icon: "fan.fill", title: "主驾座椅通风",
+                                   options: ["关", "1", "2", "3"], selection: $seatVent) { level in
+                            Task { await state.operate(.seatVent(level: level)) }
+                        }
+                        Text("已接官方指令编码，点档位直接下发；状态看顶部提示。")
                             .font(.footnote).foregroundColor(Theme.ink3)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }.card()
@@ -574,14 +580,19 @@ struct AcPage: View {
         }
     }
     private func segmentRow(icon: String, title: String, options: [String],
-                            selection: Binding<Int>) -> some View {
+                            selection: Binding<Int>,
+                            action: @escaping (Int) -> Void) -> some View {
         HStack(spacing: 10) {
             Image(systemName: icon).foregroundColor(Theme.mint).frame(width: 22)
             Text(title).font(.subheadline)
             Spacer()
             HStack(spacing: 0) {
                 ForEach(options.indices, id: \.self) { i in
-                    Button(options[i]) { selection.wrappedValue = i }
+                    Button(options[i]) {
+                        selection.wrappedValue = i
+                        action(i)
+                    }
+                    .disabled(state.busy)
                         .font(.subheadline)
                         .padding(.horizontal, 14).padding(.vertical, 8)
                         .background(selection.wrappedValue == i ? Theme.surface : Color.clear)
@@ -610,6 +621,7 @@ struct GrayPill: ButtonStyle {
 
 struct MorePage: View {
     @EnvironmentObject var state: AppState
+    @State private var confirmTrunk = false
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 16) {
@@ -620,10 +632,10 @@ struct MorePage: View {
                     sectionTitle("其他功能")
                     VStack(spacing: 0) {
                         moreRow(icon: "car.side.fill", title: "后备箱",
-                                note: "暂无接口") { state.statusText = "后备箱暂无接口" }
+                                note: "点按开启") { confirmTrunk = true }
                         Divider().padding(.leading, 52)
                         moreRow(icon: "wind", title: "尾翼",
-                                note: "暂无接口") { state.statusText = "尾翼暂无接口" }
+                                note: "暂无远程接口") { state.statusText = "尾翼暂无远程接口（只有蓝牙控制）" }
                         Divider().padding(.leading, 52)
                         moreRow(icon: "antenna.radiowaves.left.and.right", title: "蓝牙钥匙",
                                 note: "iOS 暂不支持") { state.statusText = "蓝牙钥匙暂不支持" }
@@ -652,6 +664,16 @@ struct MorePage: View {
             }.padding(.horizontal, 16).padding(.vertical, 12)
         }
         .refreshable { await state.refresh() }
+        .confirmationDialog("确认开后备箱？请确认车后无障碍物",
+                            isPresented: $confirmTrunk, titleVisibility: .visible) {
+            Button("开后备箱") {
+                Task { await state.operate(.trunk(open: true)) }
+            }
+            Button("关后备箱") {
+                Task { await state.operate(.trunk(open: false)) }
+            }
+            Button("取消", role: .cancel) {}
+        }
     }
     private func tireCard(_ car: CarState) -> some View {
         HStack(spacing: 16) {
