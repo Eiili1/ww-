@@ -22,6 +22,9 @@ final class AppState: ObservableObject {
     private var pendingUserIds: [String] = []
 
     init() {
+        // 把 token/VIN 同步进 App Group 共享区，小组件才能直接控车
+        _ = Keychain.get("mainToken"); _ = Keychain.get("tspToken")
+        _ = Keychain.get("refreshToken"); _ = Prefs.vin; _ = Prefs.deviceId
         if !Keychain.get("mainToken").isEmpty && !Prefs.vin.isEmpty {
             phase = Keychain.get("tspToken").isEmpty ? .needAuthSms : .ready
         }
@@ -156,9 +159,12 @@ final class AppState: ObservableObject {
             }
             let state = CarState.parse(r.json)
             car = state
-            var snap = CarSnapshot()
+            var snap = CarSnapshot.load()  // 保留小组件的最近操作结果
             snap.soc = state.soc; snap.rangeKm = state.rangeKm
             snap.odoKm = state.odoKm; snap.locked = state.locked
+            snap.acOn = state.acOn
+            snap.modelName = Prefs.modelName.isEmpty ? nil : Prefs.modelName
+            snap.ready = !Keychain.get("mainToken").isEmpty && !Prefs.vin.isEmpty
             snap.updatedAt = Date()
             snap.save()
             WidgetCenter.shared.reloadAllTimelines()
@@ -194,6 +200,10 @@ final class AppState: ObservableObject {
 
     func logout() {
         Keychain.clearAll()
+        var snap = CarSnapshot.load()
+        snap.ready = false; snap.lastAction = nil; snap.lastActionAt = nil
+        snap.save()
+        WidgetCenter.shared.reloadAllTimelines()
         Prefs.clearVehicle()
         car = nil
         phase = .loggedOut

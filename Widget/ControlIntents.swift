@@ -1,0 +1,88 @@
+import AppIntents
+import Foundation
+import WidgetKit
+
+/// 小组件控车执行器：复用 App 的 ArcApi.operate，
+/// token/VIN/seq/deviceId 走 App Group 共享区（SharedStore/Prefs）。
+/// 读不到（未登录、没打开过新版 App 同步、或免费签名剥离 App Group）
+/// 时明确报错并把原因写进快照显示，不静默失败。
+enum WidgetControl {
+    static func run(_ control: ArcApi.Control) async throws {
+        let vin = Prefs.vin
+        guard !Keychain.get("mainToken").isEmpty, !vin.isEmpty else {
+            record("未同步：打开 W控车登录并刷新车况后再试", control: control, ok: false)
+            throw ApiError("还没同步登录信息：请打开 W控车，登录并刷新一次车况，再用小组件控车")
+        }
+        do {
+            // 小组件扩展执行时间有限，回执最多等 18 秒；
+            // 超时文案会说明已下发、打开 App 确认
+            let msg = try await ArcApi.operate(control, vin: vin, maxPollSeconds: 18) { _ in }
+            record(msg, control: control, ok: true)
+        } catch {
+            let m = (error as? ApiError)?.message ?? error.localizedDescription
+            record(m, control: control, ok: false)
+            throw ApiError(m)
+        }
+    }
+
+    private static func record(_ text: String, control: ArcApi.Control, ok: Bool) {
+        var snap = CarSnapshot.load()
+        snap.lastAction = text
+        snap.lastActionAt = Date()
+        if ok {
+            // 乐观更新锁车/空调状态，下次 App 刷新会纠正
+            switch control {
+            case .lock(let l): snap.locked = l
+            case .ac(let on, _): snap.acOn = on
+            default: break
+            }
+            snap.ready = true
+        }
+        snap.save()
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+}
+
+struct LockCarIntent: AppIntent {
+    static var title: LocalizedStringResource = "锁车/解锁"
+    static var description = IntentDescription("在桌面小组件上锁车或解锁")
+
+    @Parameter(title: "锁车")
+    var lock: Bool
+
+    init() { lock = true }
+    init(lock: Bool) { self.lock = lock }
+
+    func perform() async throws -> some IntentResult {
+        try await WidgetControl.run(.lock(lock))
+        return .result()
+    }
+}
+
+struct AcCarIntent: AppIntent {
+    static var title: LocalizedStringResource = "开/关空调"
+    static var description = IntentDescription("在桌面小组件上开或关空调（用 App 里设定的温度）")
+
+    @Parameter(title: "开空调")
+    var on: Bool
+
+    init() { on = true }
+    init(on: Bool) { self.on = on }
+
+    func perform() async throws -> some IntentResult {
+        try await WidgetControl.run(.ac(on: on, temp: Prefs.acTemp))
+        return .result()
+    }
+}
+
+struct FindCarIntent: AppIntent {
+    static var title: LocalizedStringResource = "寻车"
+    static var description = IntentDescription("在桌面小组件上寻车（鸣笛闪灯）")
+
+    init() {}
+
+    func perform() async throws -> some IntentResult {
+        try await WidgetControl.run(.find)
+        return .result()
+    }
+}

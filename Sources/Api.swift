@@ -308,7 +308,7 @@ enum ArcApi {
 
     /// 下发指令并轮询回执。onStatus 把每一步报给 UI，不吞错误。
     /// 返回最终状态文案；抛错时 message 可直接显示。
-    static func operate(_ control: Control, vin: String,
+    static func operate(_ control: Control, vin: String, maxPollSeconds: Int = 30,
                         onStatus: @escaping (String) -> Void) async throws -> String {
         let token = Keychain.get("mainToken")
         guard !token.isEmpty else { throw ApiError("\(control.name)：还没登录（主 token 为空）") }
@@ -333,7 +333,7 @@ enum ArcApi {
         onStatus("\(control.name)：已发送，执行中…")
         // 每 1 秒轮询回执，最多约 30 秒。CR=256/285 成功，257 SEQ 重复被丢弃，1 处理中
         var lastCR = ""
-        for i in 0...29 {
+        for i in 0...max(0, maxPollSeconds - 1) {
             if i > 0 { try await Task.sleep(nanoseconds: 1_000_000_000) }
             let r = try await mainGet("tdata-sync/public/tsp/getRemoteOperateResult",
                                       token: token, extra: ["remoteToken": rt])
@@ -347,6 +347,6 @@ enum ArcApi {
                 throw ApiError("\(control.name)回执异常（CR=\(cr)）")
             }
         }
-        return "\(control.name)已下发，30 秒内无终态回执（最后 CR=\(lastCR.isEmpty ? "空" : lastCR)），请刷新车况确认"
+        return "\(control.name)已下发，\(maxPollSeconds) 秒内无终态回执（最后 CR=\(lastCR.isEmpty ? "空" : lastCR)），请刷新车况确认"
     }
 }

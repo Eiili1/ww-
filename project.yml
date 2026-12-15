@@ -2,7 +2,7 @@ name: WCar
 options:
   minimumXcodeGenVersion: 2.38.0
   deploymentTarget:
-    iOS: "16.0"
+    iOS: "17.0"
   createIntermediateGroups: true
 settings:
   base:
@@ -55,6 +55,10 @@ targets:
     sources:
       - path: Widget
       - path: Shared
+      - path: Sources/Api.swift
+      - path: Sources/Config.swift
+      - path: Sources/Keychain.swift
+      - path: Sources/CarState.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.wcard.arcfox.widget
