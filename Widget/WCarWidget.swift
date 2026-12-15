@@ -160,9 +160,13 @@ struct WCarWidgetView: View {
                         .layoutPriority(1)
                     // 闪电只表示充电中；未充电显示按电量分档的电池图标，
                     // 避免误以为正在充电
+                    // 电池图标竖起来（尖端朝上）；闪电保持原样
                     Image(systemName: socIcon)
                         .font(.system(size: isSmall ? 12 : 15, weight: .bold))
                         .foregroundColor(socIconColor)
+                        .rotationEffect(.degrees(snap.charging == true ? 0 : -90))
+                        .frame(width: isSmall ? 12 : 15,
+                               height: isSmall ? 18 : 22)
                 }
                 Text(snap.rangeKm.map { "\(Int($0.rounded())) km" } ?? "-- km")
                     .font(.system(size: isSmall ? 13 : 15, weight: .medium, design: .rounded))
