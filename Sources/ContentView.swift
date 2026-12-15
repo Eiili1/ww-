@@ -336,8 +336,7 @@ struct VehiclePage: View {
                 }
             }
             Spacer(minLength: 0)
-            carImage(CarImage.hero, height: 190)
-                .padding(6).background(Color.white).cornerRadius(16)
+            carImage(CarImage.hero, height: 200)
         }
         .padding(18).background(Theme.navy).cornerRadius(22)
         .foregroundColor(.white)
@@ -584,17 +583,20 @@ struct AcPage: View {
                             action: @escaping (Int) -> Void) -> some View {
         HStack(spacing: 10) {
             Image(systemName: icon).foregroundColor(Theme.mint).frame(width: 22)
-            Text(title).font(.subheadline)
-            Spacer()
+            Text(title).font(.subheadline).lineLimit(1).fixedSize()
+            Spacer(minLength: 8)
             HStack(spacing: 0) {
                 ForEach(options.indices, id: \.self) { i in
-                    Button(options[i]) {
+                    Button {
                         selection.wrappedValue = i
                         action(i)
+                    } label: {
+                        Text(options[i])
+                            .font(.system(size: 15, weight: .semibold))
+                            .lineLimit(1).fixedSize()
+                            .frame(width: 42, height: 34)
                     }
                     .disabled(state.busy)
-                        .font(.subheadline)
-                        .padding(.horizontal, 14).padding(.vertical, 8)
                         .background(selection.wrappedValue == i ? Theme.surface : Color.clear)
                         .foregroundColor(selection.wrappedValue == i ? Theme.mint : Theme.ink2)
                         .cornerRadius(16)
