@@ -435,6 +435,11 @@ struct VehiclePage: View {
                     infoGrid(car)
                     sectionTitle("详情")
                     VStack(spacing: 0) {
+                        MenuLink(icon: "rotate.3d", title: "3D看车",
+                                 note: "可旋转") {
+                            Car3DPage()
+                        }
+                        menuDivider()
                         MenuLink(icon: "gauge.medium", title: "胎压详情",
                                  note: car.tireText.map { "\($0) bar" } ?? "") {
                             TireDetailPage()
@@ -897,6 +902,10 @@ struct MorePage: View {
                 PageHeader(title: "更多")
                 sectionTitle("车辆详情")
                 VStack(spacing: 0) {
+                    MenuLink(icon: "rotate.3d", title: "3D看车", note: "可旋转") {
+                        Car3DPage()
+                    }
+                    menuDivider()
                     MenuLink(icon: "gauge.medium", title: "胎压详情",
                              note: state.car?.tireText.map { "\($0) bar" } ?? "") {
                         TireDetailPage()
