@@ -1,0 +1,320 @@
+import Foundation
+import CryptoKit
+
+struct ApiError: LocalizedError {
+    let message: String
+    init(_ m: String) { message = m }
+    var errorDescription: String? { message }
+}
+
+struct ApiResult {
+    let httpCode: Int
+    let text: String
+    let json: [String: Any]?
+
+    var ok: Bool {
+        guard (200..<300).contains(httpCode), let j = json else { return false }
+        if let raw = j["code"] {
+            let s = "\(raw)"
+            if s != "0" && s != "200" && s != "success" { return false }
+        }
+        if let success = j["success"] as? Bool, !success { return false }
+        return true
+    }
+
+    var errorMessage: String {
+        if let j = json {
+            for k in ["msg", "message", "errorMsg", "error"] {
+                if let s = j[k] as? String, !s.isEmpty { return "HTTP \(httpCode) · \(s)" }
+            }
+        }
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return "HTTP \(httpCode)" + (t.isEmpty ? "" : " · \(String(t.prefix(200)))")
+    }
+
+    /// data 字段（字典形态）
+    var dataDict: [String: Any]? { json?["data"] as? [String: Any] }
+}
+
+/// 在嵌套 JSON 里按 key 名递归找第一个非空值
+func deepFind(_ obj: Any?, keys: [String]) -> Any? {
+    if let dict = obj as? [String: Any] {
+        for k in keys {
+            if let v = dict[k], !(v is NSNull) {
+                if let s = v as? String, s.isEmpty { continue }
+                return v
+            }
+        }
+        for v in dict.values {
+            if let found = deepFind(v, keys: keys) { return found }
+        }
+    } else if let arr = obj as? [Any] {
+        for v in arr {
+            if let found = deepFind(v, keys: keys) { return found }
+        }
+    }
+    return nil
+}
+
+func anyText(_ v: Any?) -> String {
+    guard let v = v, !(v is NSNull) else { return "" }
+    if let s = v as? String { return s }
+    if let n = v as? NSNumber { return n.stringValue }
+    return "\(v)"
+}
+
+func anyDouble(_ v: Any?) -> Double? {
+    if let n = v as? NSNumber { return n.doubleValue }
+    if let s = v as? String { return Double(s) }
+    return nil
+}
+
+enum ArcApi {
+    // MARK: 签名（与旧代码/安卓版一致）
+    static func md5(_ s: String) -> String {
+        Insecure.MD5.hash(data: Data(s.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    static func encodeStrict(_ s: String) -> String {
+        var out = ""
+        for b in Array(s.utf8) {
+            let safe = (b >= 0x61 && b <= 0x7A) || (b >= 0x41 && b <= 0x5A)
+                || (b >= 0x30 && b <= 0x39) || b == 0x2D || b == 0x2E || b == 0x5F
+            if safe, let sc = UnicodeScalar(UInt32(b)) {
+                out.append(Character(sc))
+            } else {
+                out.append(String(format: "%%%02X", b))
+            }
+        }
+        return out
+    }
+
+    static func queryString(_ path: String, token: String?, extra: [String: String]? = nil) -> String {
+        var m: [String: String] = [
+            "appkey": ApiConfig.appKey,
+            "nonce": UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased(),
+            "signt": String(Int(Date().timeIntervalSince1970 * 1000)),
+        ]
+        if let t = token, !t.isEmpty { m["token"] = t }
+        if let e = extra { for (k, v) in e where !v.isEmpty { m[k] = v } }
+        var raw = path + "_"
+        for k in m.keys.sorted() { raw += k + "=" + (m[k] ?? "") + "_" }
+        raw += ApiConfig.appSecret
+        m["sign"] = md5(encodeStrict(raw))
+        return m.keys.sorted().map { k in
+            k + "=" + ((m[k] ?? "").addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")
+        }.joined(separator: "&")
+    }
+
+    /// 全套伪装官方安卓 App（旧代码 platform 写 iOS，与 UA 不一致，已改齐）
+    static func baseHeaders() -> [String: String] {
+        [
+            "appcode": "750",
+            "appversion": "3.4.32",
+            "platform": "Android",
+            "deviceid": Prefs.deviceId,
+            "devicemodel": "Android",
+            "User-Agent": ApiConfig.ua,
+            "Accept": "application/json",
+            "Content-Type": "application/json;charset=utf-8",
+        ]
+    }
+
+    static func request(_ urlStr: String, method: String, body: String?,
+                        headers: [String: String]) async throws -> ApiResult {
+        guard let url = URL(string: urlStr) else { throw ApiError("接口地址非法") }
+        var req = URLRequest(url: url)
+        req.httpMethod = method
+        req.timeoutInterval = 20
+        for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
+        if let b = body { req.httpBody = Data(b.utf8) }
+        let (data, resp) = try await URLSession.shared.data(for: req)
+        let code = (resp as? HTTPURLResponse)?.statusCode ?? -1
+        let text = String(data: data, encoding: .utf8) ?? ""
+        let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        return ApiResult(httpCode: code, text: text, json: json)
+    }
+
+    static func mainGet(_ path: String, token: String?,
+                        extra: [String: String]? = nil) async throws -> ApiResult {
+        try await request("https://mg.arcfox.cn/" + path + "?" + queryString(path, token: token, extra: extra),
+                          method: "GET", body: nil, headers: baseHeaders())
+    }
+
+    static func mainPost(_ path: String, body: [String: Any], token: String?) async throws -> ApiResult {
+        let data = try JSONSerialization.data(withJSONObject: body)
+        return try await request("https://mg.arcfox.cn/" + path + "?" + queryString(path, token: token),
+                                 method: "POST", body: String(data: data, encoding: .utf8),
+                                 headers: baseHeaders())
+    }
+
+    static func sdkPost(_ path: String, body: [String: Any]) async throws -> ApiResult {
+        let data = try JSONSerialization.data(withJSONObject: body)
+        return try await request("https://sdkserver-n5.bjev.com.cn/api/" + path,
+                                 method: "POST", body: String(data: data, encoding: .utf8),
+                                 headers: ["Content-Type": "application/json;charset=utf-8",
+                                           "User-Agent": ApiConfig.ua,
+                                           "Accept": "application/json"])
+    }
+
+    // MARK: 登录
+    /// 发登录验证码。ticket 为阿里云滑块票据（captchaVerifyParam JSON 字符串）。
+    /// 字段形态按安卓版首选组合；若服务端拒绝，错误会原样显示，需实车/真机验证。
+    static func sendCode(phone: String, captchaTicket: String) async throws -> ApiResult {
+        var body: [String: Any] = ["verifyCodeUseFlag": "LOGIN", "ruleFlag": "darkRule", "mobile": phone]
+        if !captchaTicket.isEmpty {
+            body["captchaVerifyParam"] = captchaTicket
+            body["captchaId"] = ApiConfig.captchaId
+            if let d = captchaTicket.data(using: .utf8),
+               let obj = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] {
+                for k in ["lot_number", "captcha_output", "pass_token", "gen_time"] {
+                    if let v = obj[k] { body[k] = v }
+                }
+            }
+        }
+        return try await mainPost("user/public/verifyCode/getVerifyCodeNew", body: body, token: nil)
+    }
+
+    static func login(phone: String, code: String) async throws -> ApiResult {
+        try await mainPost("user/public/login/loginByMobile", body: [
+            "cityCode": "110000", "cityName": "北京市",
+            "deviceId": Prefs.deviceId, "deviceModel": "Android", "deviceBrand": "Android",
+            "mobile": phone, "verifyCode": code, "ruleFlag": "darkRule",
+            "provinceCode": "110000", "provinceName": "北京市",
+        ], token: nil)
+    }
+
+    static func defaultVehicle() async throws -> ApiResult {
+        try await mainGet("vehicle-customer/public/vehicle/getDefaultVehicle",
+                          token: Keychain.get("mainToken"))
+    }
+
+    static func tspAccountInfo() async throws -> ApiResult {
+        try await mainGet("tdata-sync/public/account/getTspAccountInfo",
+                          token: Keychain.get("mainToken"))
+    }
+
+    // MARK: 车况授权（第二段短信）
+    static func signinSms(vin: String, userId: String) async throws -> ApiResult {
+        try await sdkPost("auth/signinsms", body: ["vin": vin, "userId": userId])
+    }
+
+    static func signin(vin: String, userId: String, code: String) async throws -> ApiResult {
+        try await sdkPost("auth/signin", body: ["vin": vin, "userId": userId, "smsCode": code])
+    }
+
+    /// tspToken 续期（旧代码缺这步）
+    static func refreshTsp(vin: String, refreshToken: String) async throws -> ApiResult {
+        try await sdkPost("auth/refreshtoken", body: ["vin": vin, "refreshToken": refreshToken])
+    }
+
+    // MARK: 车况
+    static let stateKeys = "gps,kmTotal,limitedDriving,current,chargingleft,soc,insideTemperature,outsideTemperature,chrgDchaPwrDisp,chrgDmPwr,vehSpd,status.S3,status.S4,status.S47,status.S49,status.S50,status.S51,status.S52,status.S67,status.S75,status.S76,status.S77,status.S80,status.S89,status.S105,status.S109,status.S112,status.S116,status.S128,status.statusDataSendTime"
+
+    static func carState(vin: String, token: String) async throws -> ApiResult {
+        var tk = token
+        if tk.lowercased().hasPrefix("bearer ") { tk = String(tk.dropFirst(7)) }
+        let t = Int(Date().timeIntervalSince1970 * 1000)
+        let path = "rc/bctp/carState/query/\(vin.uppercased())?queryKeys=\(stateKeys)&_t=\(t)"
+        return try await request("https://sdkserver-n5.bjev.com.cn/api/" + path,
+                                 method: "GET", body: nil,
+                                 headers: ["User-Agent": ApiConfig.ua,
+                                           "Accept": "application/json",
+                                           "Authorization": "Bearer " + tk])
+    }
+
+    // MARK: 车控 remoteOperate
+    // 指令编码已逐项核对安卓版 4.4.0 smali（非猜测）：
+    //   空调 CMD=2：开 C=1 P1=温度 / 关 C=2
+    //   锁车 CMD=4：锁 C=2 / 解锁 C=1，P1=1
+    //   寻车 CMD=5：C=1，P1=3（鸣笛+闪灯）
+    //   车窗 CMD=6：开 C=1 / 关 C=2，P1=1
+    // 仍需真机实车验证服务端对 iOS 侧请求一视同仁。
+    enum Control {
+        case lock(Bool)          // true=锁车 false=解锁
+        case ac(on: Bool, temp: Int)
+        case window(open: Bool)
+        case find
+
+        var cmd: String {
+            switch self {
+            case .ac: return "2"
+            case .lock: return "4"
+            case .find: return "5"
+            case .window: return "6"
+            }
+        }
+        var body: [String: String] {
+            switch self {
+            case .ac(let on, let temp):
+                return on ? ["C": "1", "P1": String(temp)] : ["C": "2"]
+            case .lock(let lock):
+                return ["C": lock ? "2" : "1", "P1": "1"]
+            case .find:
+                return ["C": "1", "P1": "3"]
+            case .window(let open):
+                return ["C": open ? "1" : "2", "P1": "1"]
+            }
+        }
+        var name: String {
+            switch self {
+            case .lock(let l): return l ? "锁车" : "解锁"
+            case .ac(let on, _): return on ? "开空调" : "关空调"
+            case .window(let o): return o ? "开窗" : "关窗"
+            case .find: return "寻车"
+            }
+        }
+    }
+
+    static func nextSeq() -> String {
+        Prefs.seq += 1
+        return String(Prefs.seq)
+    }
+
+    static func remoteToken() -> String {
+        "\(Int(Date().timeIntervalSince1970 * 1000))\(Int.random(in: 1000...9999))"
+    }
+
+    /// 下发指令并轮询回执。onStatus 把每一步报给 UI，不吞错误。
+    /// 返回最终状态文案；抛错时 message 可直接显示。
+    static func operate(_ control: Control, vin: String,
+                        onStatus: @escaping (String) -> Void) async throws -> String {
+        let token = Keychain.get("mainToken")
+        guard !token.isEmpty else { throw ApiError("\(control.name)：还没登录（主 token 为空）") }
+        guard !vin.isEmpty else { throw ApiError("\(control.name)：还没拿到 VIN，先刷新车况") }
+
+        let rt = remoteToken()
+        let header: [String: String] = [
+            "CMD": control.cmd, "DOWN": "1", "GROUP": "10",
+            "SEQ": nextSeq(),
+            "ST": String(Int(Date().timeIntervalSince1970)),
+            "TOKEN": rt, "VER": "1",
+        ]
+        let cmdObj: [String: Any] = ["header": header, "body": control.body]
+        let cmdData = try JSONSerialization.data(withJSONObject: cmdObj)
+        let cmdStr = String(data: cmdData, encoding: .utf8) ?? "{}"
+        let outer: [String: Any] = ["cmd": cmdStr, "type": "2101", "vin": vin]
+
+        onStatus("\(control.name)：指令下发中…")
+        let res = try await mainPost("tdata-sync/public/tsp/remoteOperate", body: outer, token: token)
+        guard res.ok else { throw ApiError("\(control.name)下发失败：\(res.errorMessage)") }
+
+        // 每 2 秒轮询回执，最多约 30 秒。CR=256/285 成功，257 SEQ 重复被丢弃，1 处理中
+        var lastCR = ""
+        for i in 1...15 {
+            try await Task.sleep(nanoseconds: 2_000_000_000)
+            let r = try await mainGet("tdata-sync/public/tsp/getRemoteOperateResult",
+                                      token: token, extra: ["remoteToken": rt])
+            let body = deepFind(r.json, keys: ["body"]) as? [String: Any]
+            let cr = anyText(body?["CR"]).trimmingCharacters(in: .whitespaces)
+            lastCR = cr
+            onStatus("\(control.name)：等待车端回执（第 \(i) 次，CR=\(cr.isEmpty ? "空" : cr)）…")
+            if cr == "256" || cr == "285" { return "\(control.name)成功（回执 CR=\(cr)）" }
+            if cr == "257" { throw ApiError("\(control.name)被服务端按重复丢弃（CR=257），再点一次") }
+            if !cr.isEmpty && cr != "1" {
+                throw ApiError("\(control.name)回执异常（CR=\(cr)）")
+            }
+        }
+        return "\(control.name)已下发，30 秒内无终态回执（最后 CR=\(lastCR.isEmpty ? "空" : lastCR)），请刷新车况确认"
+    }
+}

@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+<title>安全验证</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0; padding: 12px 12px 24px;
+    background: #f4f5f7; color: #14161a;
+    font: 15px/1.55 -apple-system, "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+  .tip {
+    font-size: 13px; color: #5c626e;
+    padding: 8px 12px; margin-bottom: 10px;
+    background: #eef1f6; border-radius: 9px;
+    word-break: break-all;
+  }
+  .tip.ok { background: #e7f6ec; color: #1a7f37; }
+  .tip.err { background: #fdecec; color: #b42318; }
+  #box { min-height: 40px; }
+  .retry {
+    display: none; width: 100%; margin-top: 14px; padding: 13px;
+    border: 0; border-radius: 10px; background: #1f6feb; color: #fff;
+    font-size: 15px; font-family: inherit;
+  }
+  .retry.show { display: block; }
+</style>
+</head>
+<body>
+  <div class="tip" id="tip">正在加载验证…</div>
+  <div id="box"></div>
+  <button class="retry" id="retry">重新验证</button>
+
+<script>
+// 阿里云 SDK 构造时会读 window.AliyunCaptchaConfig（缺了会抛 reading 'hashfunc'）。
+// 这里只给 region/prefix，不要塞自定义 hashfunc——SDK 算 w 指纹时依赖真实摘要。
+(function () {
+  var cfg = window.AliyunCaptchaConfig || (window.AliyunCaptchaConfig = {});
+  if (!cfg.region) cfg.region = 'cn';
+  if (!cfg.prefix) cfg.prefix = 'arcfox';
+})();
+</script>
+<script src="https://static.alicaptcha.com/v4/static/v1.0.0-aly/js/gcaptcha4.js" crossorigin="anonymous"></script>
+<script>
+(function () {
+  // 极狐 App（com.bjev.arcfox）实际使用的阿里云验证码 v4 captcha_id
+  var CID = '648f556d858f24ee0b13c6e66a12a62e';
+  try {
+    var q = new URLSearchParams(location.search);
+    if (q.get('cid')) CID = q.get('cid');
+  } catch (e) {}
+
+  var tipEl = document.getElementById('tip');
+  var boxEl = document.getElementById('box');
+  var retryEl = document.getElementById('retry');
+  var instance = null;
+  var busy = false;
+
+  function setTip(text, cls) {
+    tipEl.className = 'tip' + (cls ? ' ' + cls : '');
+    tipEl.textContent = text;
+  }
+
+  function showRetry(on) {
+    retryEl.className = 'retry' + (on ? ' show' : '');
+  }
+
+  // 回传通道走自定义 scheme，由原生 shouldOverrideUrlLoading 拦截。
+  // 不用 addJavascriptInterface：产物被 R8 裁剪后桥方法会消失，页面对此完全静默。
+  function toNative(url) {
+    try {
+      var f = document.createElement('iframe');
+      f.style.display = 'none';
+      f.src = url;
+      (document.body || document.documentElement).appendChild(f);
+      setTimeout(function () {
+        try { f.parentNode && f.parentNode.removeChild(f); } catch (e) {}
+      }, 400);
+      return true;
+    } catch (e) {
+      try { location.href = url; } catch (e2) {}
+      return false;
+    }
+  }
+
+  function jlog(t) {
+    toNative('arccap://log?m=' + encodeURIComponent(String(t).slice(0, 400)));
+  }
+
+  window.onerror = function (m, src, line, col) {
+    jlog('ERR ' + m + ' @' + line + ':' + col);
+    return false;
+  };
+  window.addEventListener('unhandledrejection', function (e) {
+    var r = e && e.reason;
+    jlog('REJ ' + ((r && r.message) ? r.message : String(r)));
+  });
+
+  function uuid() {
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) {
+      var r = Math.random() * 16 | 0;
+      var v = c === 'x' ? r : (r & 0x3 | 0x8);
+      return v.toString(16);
+    });
+  }
+
+  // 第一步：向 load 接口取整包配置（lot_number / pow_detail / custom_theme / payload），
+  // SDK 缺这些无法初始化——接口不返回默认配置。
+  function fetchConfig(cid, done) {
+    var cbName = 'captcha4_' + Date.now();
+    var challenge = uuid();
+    var finished = false;
+    var timer = setTimeout(function () { finish(null, '网络超时'); }, 12000);
+
+    function finish(data, err) {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      try { delete window[cbName]; } catch (e) { window[cbName] = undefined; }
+      done(data, err);
+    }
+
+    window[cbName] = function (res) {
+      if (!res || res.status !== 'success' || !res.data) {
+        finish(null, (res && (res.msg || res.status)) || '服务端无响应');
+        return;
+      }
+      var d = res.data;
+      d.captchaId = cid;
+      d.challenge = challenge;
+      finish(d, null);
+    };
+
+    var s = document.createElement('script');
+    s.src = 'https://captcha.alicaptcha.com/load?callback=' + cbName
+      + '&captcha_id=' + encodeURIComponent(cid)
+      + '&challenge=' + challenge
+      + '&client_type=web_mobile&lang=zh';
+    s.onerror = function () { finish(null, '验证服务连接失败'); };
+    (document.head || document.body).appendChild(s);
+  }
+
+  // load 下发 snake_case（pow_detail/custom_theme），SDK 只认驼峰
+  function camelize(src) {
+    var out = {}, k;
+    for (k in src) {
+      if (Object.prototype.hasOwnProperty.call(src, k)) out[k] = src[k];
+    }
+    for (k in src) {
+      if (!Object.prototype.hasOwnProperty.call(src, k)) continue;
+      if (k.charAt(0) === '_' || k.indexOf('_') < 0) continue;
+      var ck = k.replace(/_([a-z])/g, function (m, c) { return c ? c.toUpperCase() : m; });
+      if (out[ck] === undefined) out[ck] = src[k];
+    }
+    return out;
+  }
+
+  var ALIAS = {
+    lotNumber: 'lot_number',
+    captchaOutput: 'captcha_output',
+    passToken: 'pass_token',
+    genTime: 'gen_time'
+  };
+
+  function normalize(v) {
+    var out = {}, k;
+    for (k in v) {
+      if (Object.prototype.hasOwnProperty.call(v, k)) out[k] = v[k];
+    }
+    for (k in ALIAS) {
+      if (Object.prototype.hasOwnProperty.call(v, k) && out[ALIAS[k]] == null) {
+        out[ALIAS[k]] = v[k];
+      }
+    }
+    return out;
+  }
+
+  function submitTicket(cvp) {
+    setTip('验证通过', 'ok');
+    showRetry(false);
+    toNative('arccap://r?d=' + encodeURIComponent(JSON.stringify({
+      ok: true,
+      kind: 'aliyun',
+      captcha_id: CID,
+      ticket: cvp
+    })));
+  }
+
+  function bind(c) {
+    if (typeof c.onReady === 'function') {
+      c.onReady(function () { setTip('请完成下方验证'); });
+    }
+    if (typeof c.onError === 'function') {
+      c.onError(function (err) {
+        var msg = (err && err.msg) ? err.msg : '验证组件异常';
+        setTip('验证失败：' + msg, 'err');
+        showRetry(true);
+        jlog('onError ' + msg);
+      });
+    }
+    if (typeof c.onSuccess === 'function') {
+      c.onSuccess(function (arg) {
+        var cvp = '';
+        // 标准回调参数就是 captchaVerifyParam（4 字段 JSON 字符串）
+        if (typeof arg === 'string' && arg) {
+          try { JSON.parse(arg); cvp = arg; } catch (e) {}
+        }
+        if (!cvp) {
+          var raw = {};
+          try { raw = c.getValidate() || {}; } catch (e) {}
+          var t = normalize(raw);
+          if (t && t.lot_number) {
+            cvp = JSON.stringify({
+              lot_number: t.lot_number,
+              captcha_output: t.captcha_output,
+              pass_token: t.pass_token,
+              gen_time: t.gen_time
+            });
+          }
+        }
+        if (!cvp) {
+          setTip('验证通过但未取到凭证，请重新验证', 'err');
+          showRetry(true);
+          return;
+        }
+        submitTicket(cvp);
+      });
+    }
+    if (typeof c.appendTo === 'function') {
+      try { c.appendTo(boxEl); } catch (e) {}
+    }
+    if (typeof c.showCaptcha === 'function') {
+      try { c.showCaptcha(); } catch (e) {}
+    } else {
+      // bind 模式不会自动弹，模拟点一次 SDK 的触发按钮
+      setTimeout(function () {
+        try {
+          var b = document.querySelector('.captcha4_btn, .captcha4_verify_btn');
+          if (b) b.click();
+        } catch (e) {}
+      }, 800);
+    }
+  }
+
+  function boot() {
+    if (typeof Captcha4 !== 'function') {
+      setTip('验证组件加载失败，请检查网络后重试', 'err');
+      showRetry(true);
+      return;
+    }
+    if (busy) return;
+    busy = true;
+    setTip('正在加载验证…');
+    showRetry(false);
+    boxEl.innerHTML = '';
+    if (instance && typeof instance.destroy === 'function') {
+      try { instance.destroy(); } catch (e) {}
+      instance = null;
+    }
+
+    fetchConfig(CID, function (data, err) {
+      busy = false;
+      if (!data) {
+        setTip('加载失败：' + err, 'err');
+        showRetry(true);
+        return;
+      }
+      data = camelize(data);
+      data.captchaId = CID;
+      data.product = 'bind';
+      data.protocol = 'https://';
+      // 接口不下发这两个域名数组，SDK 拼 CSS/verify 地址时会因 undefined 直接抛错（静默）
+      if (!data.staticServers || !data.staticServers.length) data.staticServers = ['static.alicaptcha.com'];
+      if (!data.apiServers || !data.apiServers.length) data.apiServers = ['captcha.alicaptcha.com'];
+      try {
+        instance = new Captcha4(data);
+      } catch (e) {
+        setTip('初始化失败：' + (e && e.message ? e.message : e), 'err');
+        showRetry(true);
+        return;
+      }
+      bind(instance);
+    });
+  }
+
+  retryEl.addEventListener('click', boot);
+  window.addEventListener('load', function () { setTimeout(boot, 200); });
+})();
+</script>
+</body>
+</html>

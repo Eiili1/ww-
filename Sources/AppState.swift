@@ -1,0 +1,191 @@
+import Foundation
+import WidgetKit
+
+@MainActor
+final class AppState: ObservableObject {
+    enum Phase {
+        case loggedOut          // 未登录
+        case needAuthSms        // 主登录完成，待车况授权短信
+        case ready              // 可查车况/控车
+    }
+
+    @Published var phase: Phase = .loggedOut
+    @Published var busy = false
+    @Published var statusText = ""       // 当前步骤，界面常显
+    @Published var errorText = ""        // 错误原文，界面常显，不吞
+    @Published var car: CarState?
+    @Published var phone = Prefs.phone
+    @Published var acTemp = Prefs.acTemp {
+        didSet { Prefs.acTemp = acTemp }
+    }
+
+    private var pendingUserIds: [String] = []
+
+    init() {
+        if !Keychain.get("mainToken").isEmpty && !Prefs.vin.isEmpty {
+            phase = Keychain.get("tspToken").isEmpty ? .needAuthSms : .ready
+        }
+    }
+
+    private func fail(_ e: Error) {
+        errorText = (e as? ApiError)?.message ?? e.localizedDescription
+        statusText = ""
+        busy = false
+    }
+
+    // MARK: 第一段：滑块票据 -> 短信 -> 主登录
+    func sendLoginCode(captchaTicket: String) async {
+        busy = true; errorText = ""
+        statusText = "正在发送登录验证码…"
+        do {
+            let r = try await ArcApi.sendCode(phone: phone, captchaTicket: captchaTicket)
+            guard r.ok else { throw ApiError("验证码发送失败：\(r.errorMessage)") }
+            Prefs.phone = phone
+            statusText = "验证码已发送，查收短信后填入"
+            busy = false
+        } catch { fail(error) }
+    }
+
+    func login(code: String) async {
+        busy = true; errorText = ""
+        statusText = "正在登录…"
+        do {
+            let r = try await ArcApi.login(phone: phone, code: code)
+            guard r.ok else { throw ApiError("登录失败：\(r.errorMessage)") }
+            let token = anyText(deepFind(r.json, keys: ["token", "mainToken", "accessToken"]))
+            guard !token.isEmpty else { throw ApiError("登录返回里没有 token：\(String(r.text.prefix(200)))") }
+            Keychain.set(token, for: "mainToken")
+            pendingUserIds = ["tspUid", "sdsTspId", "userId", "uid"]
+                .map { anyText(deepFind(r.json, keys: [$0])) }
+                .filter { !$0.isEmpty }
+
+            statusText = "登录成功，正在取车辆信息…"
+            let v = try await ArcApi.defaultVehicle()
+            guard v.ok else { throw ApiError("取车辆失败：\(v.errorMessage)") }
+            let vin = anyText(deepFind(v.json, keys: ["vin", "VIN"]))
+            guard !vin.isEmpty else { throw ApiError("车辆信息里没有 VIN：\(String(v.text.prefix(200)))") }
+            Prefs.vin = vin
+            Prefs.modelName = anyText(deepFind(v.json, keys: ["modelName", "vehicleModelName", "carModel"]))
+            Prefs.plate = anyText(deepFind(v.json, keys: ["plateNumber", "licensePlate", "plate"]))
+
+            if let info = try? await ArcApi.tspAccountInfo(), info.ok {
+                for k in ["tspUid", "sdsTspId", "userId"] {
+                    let id = anyText(deepFind(info.json, keys: [k]))
+                    if !id.isEmpty && !pendingUserIds.contains(id) { pendingUserIds.append(id) }
+                }
+            }
+            phase = .needAuthSms
+            statusText = "主登录完成。下一步发车况授权短信（第二条）"
+            busy = false
+        } catch { fail(error) }
+    }
+
+    // MARK: 第二段：车况授权短信 -> tspToken
+    func sendAuthCode() async {
+        busy = true; errorText = ""
+        statusText = "正在发送车况授权短信…"
+        var lastError = ""
+        for uid in candidateUserIds() {
+            do {
+                let r = try await ArcApi.signinSms(vin: Prefs.vin, userId: uid)
+                if r.ok {
+                    Prefs.userId = uid
+                    statusText = "授权短信已发送，填入验证码完成授权"
+                    busy = false
+                    return
+                }
+                lastError = r.errorMessage
+            } catch { lastError = (error as? ApiError)?.message ?? error.localizedDescription }
+        }
+        fail(ApiError("授权短信发送失败（试了 \(candidateUserIds().count) 个 userId）：\(lastError)"))
+    }
+
+    func authLogin(code: String) async {
+        busy = true; errorText = ""
+        statusText = "正在完成车况授权…"
+        var lastError = ""
+        for uid in candidateUserIds() {
+            do {
+                let r = try await ArcApi.signin(vin: Prefs.vin, userId: uid, code: code)
+                guard r.ok else { lastError = r.errorMessage; continue }
+                let tsp = anyText(deepFind(r.json, keys: ["tspToken", "token", "accessToken"]))
+                guard !tsp.isEmpty else { lastError = "授权返回里没有 tspToken"; continue }
+                Keychain.set(tsp, for: "tspToken")
+                Keychain.set(anyText(deepFind(r.json, keys: ["refreshToken"])), for: "refreshToken")
+                Prefs.userId = uid
+                phase = .ready
+                statusText = "授权完成，正在刷新车况…"
+                busy = false
+                await refresh()
+                return
+            } catch { lastError = (error as? ApiError)?.message ?? error.localizedDescription }
+        }
+        fail(ApiError("车况授权失败：\(lastError)"))
+    }
+
+    private func candidateUserIds() -> [String] {
+        var ids = pendingUserIds
+        if !Prefs.userId.isEmpty && !ids.contains(Prefs.userId) { ids.insert(Prefs.userId, at: 0) }
+        return ids
+    }
+
+    // MARK: 车况刷新（含 tspToken 续期）
+    func refresh() async {
+        guard phase == .ready else { return }
+        busy = true; errorText = ""
+        statusText = "正在刷新车况…"
+        do {
+            var r = try await ArcApi.carState(vin: Prefs.vin, token: Keychain.get("tspToken"))
+            if !r.ok {
+                // 先试续期再重试一次
+                let rt = Keychain.get("refreshToken")
+                if !rt.isEmpty {
+                    statusText = "车况 token 可能过期，正在续期…"
+                    let rr = try await ArcApi.refreshTsp(vin: Prefs.vin, refreshToken: rt)
+                    if rr.ok {
+                        let tsp = anyText(deepFind(rr.json, keys: ["tspToken", "token", "accessToken"]))
+                        if !tsp.isEmpty { Keychain.set(tsp, for: "tspToken") }
+                        let nrt = anyText(deepFind(rr.json, keys: ["refreshToken"]))
+                        if !nrt.isEmpty { Keychain.set(nrt, for: "refreshToken") }
+                        r = try await ArcApi.carState(vin: Prefs.vin, token: Keychain.get("tspToken"))
+                    }
+                }
+            }
+            guard r.ok else {
+                throw ApiError("车况查询失败：\(r.errorMessage)。若持续失败，退出后重新登录授权")
+            }
+            let state = CarState.parse(r.json)
+            car = state
+            var snap = CarSnapshot()
+            snap.soc = state.soc; snap.rangeKm = state.rangeKm
+            snap.odoKm = state.odoKm; snap.locked = state.locked
+            snap.updatedAt = Date()
+            snap.save()
+            WidgetCenter.shared.reloadAllTimelines()
+            statusText = "车况已更新"
+            busy = false
+        } catch { fail(error) }
+    }
+
+    // MARK: 控车
+    func operate(_ control: ArcApi.Control) async {
+        busy = true; errorText = ""
+        do {
+            let msg = try await ArcApi.operate(control, vin: Prefs.vin) { [weak self] s in
+                Task { @MainActor in self?.statusText = s }
+            }
+            statusText = msg
+            busy = false
+            await refresh()
+        } catch { fail(error) }
+    }
+
+    func logout() {
+        Keychain.clearAll()
+        Prefs.clearVehicle()
+        car = nil
+        phase = .loggedOut
+        statusText = "已退出登录"
+        errorText = ""
+    }
+}
