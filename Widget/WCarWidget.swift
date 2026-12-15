@@ -124,9 +124,11 @@ struct WCarWidgetView: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.75)
                         .layoutPriority(1)
-                    Image(systemName: snap.charging == true ? "bolt.fill" : "bolt")
+                    // 闪电只表示充电中；未充电显示按电量分档的电池图标，
+                    // 避免误以为正在充电
+                    Image(systemName: socIcon)
                         .font(.system(size: isSmall ? 12 : 15, weight: .bold))
-                        .foregroundColor(mint)
+                        .foregroundColor(socIconColor)
                 }
                 Text(snap.rangeKm.map { "\(Int($0.rounded())) km" } ?? "-- km")
                     .font(.system(size: isSmall ? 13 : 15, weight: .medium, design: .rounded))
@@ -145,6 +147,22 @@ struct WCarWidgetView: View {
                            height: isSmall ? 40 : 56)
             }
         }
+    }
+
+    /// 电量图标：充电中才闪电，未充电按电量分档显示电池
+    private var socIcon: String {
+        if snap.charging == true { return "bolt.fill" }
+        switch snap.soc ?? 0 {
+        case 88...: return "battery.100"
+        case 63...: return "battery.75"
+        case 38...: return "battery.50"
+        case 13...: return "battery.25"
+        default: return "battery.0"
+        }
+    }
+    private var socIconColor: Color {
+        if snap.charging == true { return mint }
+        return (snap.soc ?? 0) <= 20 ? red : ink2
     }
 
     /// 固定宽度进度条（不用 GeometryReader，避免归档渲染问题）
@@ -212,8 +230,10 @@ struct WCarWidgetView: View {
                        active: snap.acOn == true,
                        intent: AcCarIntent(on: snap.acOn != true))
         case "trunk":
+            // 注意：car.side.rear.open/closed 没有 .fill 变体，
+            // 带 .fill 名字不存在会渲染成空白（实测第三钮空白）
             iconButton(icon: snap.trunkOpen == true
-                           ? "car.side.rear.open.fill" : "car.side.rear.closed.fill",
+                           ? "car.side.rear.open" : "car.side.rear.closed",
                        active: snap.trunkOpen == true,
                        intent: TrunkCarIntent(open: snap.trunkOpen != true))
         case "find":
