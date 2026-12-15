@@ -41,21 +41,31 @@ struct CarSnapshot: Codable {
     }
 
     static func load() -> CarSnapshot {
-        if let d = UserDefaults(suiteName: suiteName)?.data(forKey: key),
-           let s = try? JSONDecoder().decode(CarSnapshot.self, from: d) {
-            return s
+        // 遍历全部候选共享区（主 App/小组件解析出的组名可能不同），
+        // 取有电量且更新时间最新的一份
+        var best: CarSnapshot?
+        for suite in SharedStore.allSuites {
+            if let d = suite.data(forKey: key),
+               let s = try? JSONDecoder().decode(CarSnapshot.self, from: d) {
+                if best == nil
+                    || (s.updatedAt ?? .distantPast) > (best?.updatedAt ?? .distantPast) {
+                    best = s
+                }
+            }
         }
-        // 兜底读 standard（App 本体诊断用；小组件读不到 App 的 standard）
+        if let best, best.soc != nil { return best }
         if let d = UserDefaults.standard.data(forKey: key),
-           let s = try? JSONDecoder().decode(CarSnapshot.self, from: d) {
+           let s = try? JSONDecoder().decode(CarSnapshot.self, from: d),
+           s.soc != nil {
             return s
         }
-        return CarSnapshot()
+        return best ?? CarSnapshot()
     }
 
     func save() {
         guard let d = try? JSONEncoder().encode(self) else { return }
-        UserDefaults(suiteName: Self.suiteName)?.set(d, forKey: Self.key)
+        // 写进全部有 entitlement 的候选组，小组件无论解析出哪个组名都能读到
+        SharedStore.allSuites.forEach { $0.set(d, forKey: Self.key) }
         UserDefaults.standard.set(d, forKey: Self.key)
     }
 }

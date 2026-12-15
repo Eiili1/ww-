@@ -23,12 +23,25 @@ enum SharedStore {
     /// 每个候选都用 containerURL 验证本进程确实有该组 entitlement。
     static let suiteName: String = resolveGroup()
 
+    /// 全部候选组名（主 App 与小组件 appex 解析结果可能不同：
+    /// 侧载工具改名规则不一，截图里组名是 group.<hash>.2 这种怪名）。
+    /// 读写都遍历全部「确实有 entitlement」的候选，两边只要有一个
+    /// 共同组就能通，不再赌两边解析出同一个名字。
+    static let candidateGroups: [String] = allCandidates()
+    static var entitledGroups: [String] {
+        let entitled = candidateGroups.filter { entitled($0) }
+        return entitled.isEmpty ? [suiteName] : entitled
+    }
+    static var allSuites: [UserDefaults] {
+        entitledGroups.compactMap { UserDefaults(suiteName: $0) }
+    }
+
     private static func entitled(_ group: String) -> Bool {
         FileManager.default.containerURL(
             forSecurityApplicationGroupIdentifier: group) != nil
     }
 
-    private static func resolveGroup() -> String {
+    private static func allCandidates() -> [String] {
         var candidates: [String] = []
         // 1) ALTAppGroups：可能是 [String] 或单个 String
         if let arr = Bundle.main.object(forInfoDictionaryKey: "ALTAppGroups") as? [String] {
@@ -52,6 +65,13 @@ enum SharedStore {
         }
         // 4) 原名兜底
         candidates.append(declaredGroup)
+        // 去重保序
+        var seen = Set<String>()
+        return candidates.filter { seen.insert($0).inserted }
+    }
+
+    private static func resolveGroup() -> String {
+        let candidates = allCandidates()
         // 优先选以原名为前缀且确实有 entitlement 的候选
         let ordered = candidates.filter { $0.hasPrefix(declaredGroup) }
             + candidates.filter { !$0.hasPrefix(declaredGroup) }
@@ -84,29 +104,34 @@ enum SharedStore {
     static var suite: UserDefaults? { UserDefaults(suiteName: suiteName) }
 
     static func string(_ key: String) -> String {
-        if let s = suite?.string(forKey: key), !s.isEmpty { return s }
+        for suite in allSuites {
+            if let s = suite.string(forKey: key), !s.isEmpty { return s }
+        }
         let local = UserDefaults.standard.string(forKey: key) ?? ""
-        if !local.isEmpty { suite?.set(local, forKey: key) }  // 旧数据迁移进共享区
+        if !local.isEmpty { allSuites.forEach { $0.set(local, forKey: key) } }
         return local
     }
 
     static func setString(_ value: String, for key: String) {
         if value.isEmpty {
-            suite?.removeObject(forKey: key)
+            allSuites.forEach { $0.removeObject(forKey: key) }
             UserDefaults.standard.removeObject(forKey: key)
         } else {
-            suite?.set(value, forKey: key)
+            allSuites.forEach { $0.set(value, forKey: key) }
             UserDefaults.standard.set(value, forKey: key)
         }
     }
 
     static func int(_ key: String) -> Int {
-        let v = suite?.integer(forKey: key) ?? 0
-        return v != 0 ? v : UserDefaults.standard.integer(forKey: key)
+        for suite in allSuites {
+            let v = suite.integer(forKey: key)
+            if v != 0 { return v }
+        }
+        return UserDefaults.standard.integer(forKey: key)
     }
 
     static func setInt(_ value: Int, for key: String) {
-        suite?.set(value, forKey: key)
+        allSuites.forEach { $0.set(value, forKey: key) }
         UserDefaults.standard.set(value, forKey: key)
     }
 }

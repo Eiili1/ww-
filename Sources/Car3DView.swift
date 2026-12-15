@@ -1,9 +1,11 @@
 import SwiftUI
+import SceneKit
 
-// MARK: - 看车页（AI 生成四角度车图，替代 SceneKit 车模）
-// 按 24 款阿尔法 S5 造型参考 AI 生成：侧面/前45/后45/俯视，透明底、去车标。
-// 左右滑动切换角度模拟旋转；交互控车点车门/玻璃/车尾热区；
-// 涂鸦图层叠加保存；换色用 multiply 混合（白车身变色、黑顶/轮毂保持）。
+// MARK: - 真 3D 看车（SceneKit 程序化建模，按 24 款阿尔法 S5 尺寸 4820×1930×1480、轴距 2900）
+// 手指上下左右拖动跟随旋转（带惯性），双指缩放；
+// 交互控车融合在车模上：点车门锁/解锁、点/滑玻璃升降车窗、点车尾开后备箱、点车灯提示；
+// 涂鸦直接画在车身表面（3D 笔触点贴在车身上，旋转跟随，持久化）；
+// 换色改车漆材质颜色（清漆层），不糊、不 multiply。
 
 struct CarPaint: Identifiable {
     let id: Int
@@ -12,61 +14,14 @@ struct CarPaint: Identifiable {
     var color: Color { Color(uiColor: ui) }
 }
 
-// 2024 款阿尔法 S5 原厂车色（冰灰/极狐白/星钻黑/星云粉/幻视白）
+// 2024 款阿尔法 S5 原厂车色
 let carPaints: [CarPaint] = [
     CarPaint(id: 0, name: "冰灰", ui: UIColor(red: 0.58, green: 0.62, blue: 0.67, alpha: 1)),
-    CarPaint(id: 1, name: "极狐白", ui: UIColor(red: 0.93, green: 0.94, blue: 0.95, alpha: 1)),
-    CarPaint(id: 2, name: "星钻黑", ui: UIColor(red: 0.16, green: 0.17, blue: 0.19, alpha: 1)),
+    CarPaint(id: 1, name: "极狐白", ui: UIColor(red: 0.94, green: 0.95, blue: 0.96, alpha: 1)),
+    CarPaint(id: 2, name: "星钻黑", ui: UIColor(red: 0.10, green: 0.11, blue: 0.13, alpha: 1)),
     CarPaint(id: 3, name: "星云粉", ui: UIColor(red: 0.92, green: 0.72, blue: 0.74, alpha: 1)),
-    CarPaint(id: 4, name: "幻视白", ui: UIColor(red: 0.86, green: 0.88, blue: 0.90, alpha: 1)),
+    CarPaint(id: 4, name: "幻视白", ui: UIColor(red: 0.85, green: 0.88, blue: 0.91, alpha: 1)),
 ]
-
-enum CarAngle: Int, CaseIterable, Identifiable {
-    case rear45, side, front45, top
-    var id: Int { rawValue }
-    var title: String {
-        switch self {
-        case .rear45: return "后45°"
-        case .side: return "侧面"
-        case .front45: return "前45°"
-        case .top: return "俯视"
-        }
-    }
-    var image: UIImage? {
-        switch self {
-        case .rear45: return CarImages.rear45
-        case .side: return CarImages.side
-        case .front45: return CarImages.front45
-        case .top: return CarImages.top
-        }
-    }
-    // 热区（相对图片显示区域的归一化矩形）：车门/玻璃/车尾/车灯
-    var zones: [(part: String, rect: CGRect)] {
-        switch self {
-        case .side:
-            return [("window", CGRect(x: 0.28, y: 0.08, width: 0.42, height: 0.34)),
-                    ("door", CGRect(x: 0.30, y: 0.42, width: 0.38, height: 0.48)),
-                    ("trunk", CGRect(x: 0.86, y: 0.30, width: 0.14, height: 0.45)),
-                    ("headlight", CGRect(x: 0.0, y: 0.38, width: 0.10, height: 0.30))]
-        case .front45:
-            return [("window", CGRect(x: 0.42, y: 0.10, width: 0.34, height: 0.32)),
-                    ("door", CGRect(x: 0.22, y: 0.40, width: 0.30, height: 0.48)),
-                    ("headlight", CGRect(x: 0.76, y: 0.42, width: 0.22, height: 0.30)),
-                    ("trunk", CGRect(x: 0.0, y: 0.35, width: 0.10, height: 0.40))]
-        case .rear45:
-            return [("trunk", CGRect(x: 0.0, y: 0.32, width: 0.24, height: 0.48)),
-                    ("window", CGRect(x: 0.44, y: 0.08, width: 0.32, height: 0.34)),
-                    ("door", CGRect(x: 0.52, y: 0.42, width: 0.30, height: 0.48)),
-                    ("headlight", CGRect(x: 0.92, y: 0.40, width: 0.08, height: 0.30))]
-        case .top:
-            return [("window", CGRect(x: 0.28, y: 0.30, width: 0.44, height: 0.42)),
-                    ("door", CGRect(x: 0.02, y: 0.36, width: 0.24, height: 0.34)),
-                    ("door", CGRect(x: 0.74, y: 0.36, width: 0.24, height: 0.34)),
-                    ("trunk", CGRect(x: 0.24, y: 0.84, width: 0.52, height: 0.16)),
-                    ("headlight", CGRect(x: 0.20, y: 0.0, width: 0.60, height: 0.12))]
-        }
-    }
-}
 
 enum Car3DMode: String, CaseIterable, Identifiable {
     case rotate, control, draw
@@ -97,11 +52,12 @@ let brushColors: [BrushColor] = [
 
 let stickerOptions = ["★", "♥", "W", "✦"]
 
-// 涂鸦笔画（归一化坐标，按角度分别保存）
-struct GraffitiStroke: Codable {
-    var points: [CGPoint]
+// 涂鸦 3D 笔触点（车身表面坐标，持久化）
+struct GraffitiPoint3D: Codable {
+    var x: Double; var y: Double; var z: Double
+    var nx: Double; var ny: Double; var nz: Double
     var colorIndex: Int
-    var width: Double
+    var radius: Double
     var sticker: String?
 }
 
@@ -109,16 +65,13 @@ struct Car3DPage: View {
     @EnvironmentObject var state: AppState
     @Environment(\.colorScheme) private var scheme
     @AppStorage("car3d.paint") private var paintIndex = 1
-    @State private var angle: CarAngle = .front45
     @State private var mode: Car3DMode = .rotate
     @State private var confirm: ConfirmKind?
     @State private var brushIndex = 0
     @State private var brushSize: Double = 8
     @State private var sticker: String?
-    @State private var strokes: [String: [GraffitiStroke]] = [:]
-    @State private var currentStroke: GraffitiStroke?
-    @State private var dragOffset: CGFloat = 0
     @State private var graffitiNote = ""
+    @State private var clearToken = 0
 
     enum ConfirmKind: Identifiable {
         case lockToggle, window(Bool), trunk
@@ -144,7 +97,6 @@ struct Car3DPage: View {
                 }
                 .pickerStyle(.segmented)
                 carCard
-                angleRow
                 paintRow
                 if mode == .draw {
                     brushCard
@@ -153,7 +105,7 @@ struct Car3DPage: View {
                 } else {
                     statusCard
                 }
-                Text("车图为 AI 按实车造型生成，非官方素材。左右滑动切换角度。")
+                Text("真 3D 车模（按实车尺寸建模）。手指上下左右拖动旋转，双指缩放。")
                     .font(.footnote).foregroundColor(Theme.ink3)
             }
             .padding(.horizontal, 16).padding(.vertical, 12)
@@ -163,7 +115,6 @@ struct Car3DPage: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
         .navigationBarBackButtonHidden(false)
-        .onAppear { loadStrokes() }
         .confirmationDialog(confirmTitle, isPresented: Binding(
             get: { confirm != nil }, set: { if !$0 { confirm = nil } }),
             titleVisibility: .visible) {
@@ -172,179 +123,38 @@ struct Car3DPage: View {
         }
     }
 
-    // MARK: 车图卡片
-
     private var carCard: some View {
         ZStack(alignment: .bottom) {
-            GeometryReader { geo in
-                ZStack {
-                    carImageView(size: geo.size)
-                    graffitiCanvas(size: geo.size)
-                    if mode == .control { zoneOverlay(size: geo.size) }
-                }
-                .frame(width: geo.size.width, height: geo.size.height)
-                .offset(x: mode == .rotate ? dragOffset * 0.25 : 0)
-                .gesture(cardGesture(size: geo.size))
-            }
+            CarSceneView(paint: paint.ui,
+                         dark: scheme == .dark,
+                         mode: mode,
+                         brushIndex: brushIndex,
+                         brushSize: brushSize,
+                         sticker: sticker,
+                         locked: car?.locked ?? true,
+                         windowOpen: car?.windowOpen ?? false,
+                         charging: car?.charging ?? false,
+                         clearToken: clearToken,
+                         onPartTap: { handlePartTap($0) },
+                         onWindowSwipe: { open in confirm = .window(open) },
+                         onGraffitiSaved: { graffitiNote = "涂鸦已保存" })
             HStack(spacing: 6) {
                 chip(car?.locked == true ? "已锁车" : "未锁车",
                      icon: car?.locked == true ? "lock.fill" : "lock.open.fill")
                 chip(car?.windowOpen == true ? "车窗开" : "车窗关", icon: "macwindow")
                 if car?.charging == true { chip("充电中", icon: "bolt.fill") }
                 Spacer()
-                Text(mode == .rotate ? "左右滑动换角度"
+                Text(mode == .rotate ? "拖动旋转 · 双指缩放"
                      : mode == .control ? "点车门/玻璃/车尾控车"
                      : "在车身上涂鸦")
                     .font(.caption2).foregroundColor(Theme.ink3)
             }
             .padding(12)
         }
-        .frame(height: 340)
-        .background(scheme == .dark
-                    ? Color(red: 0.07, green: 0.10, blue: 0.16)
-                    : Color(red: 0.93, green: 0.95, blue: 0.96))
+        .frame(height: 420)
         .clipShape(RoundedRectangle(cornerRadius: 22))
         .overlay(RoundedRectangle(cornerRadius: 22)
             .stroke(Theme.stroke, lineWidth: 1))
-    }
-
-    @ViewBuilder
-    private func carImageView(size: CGSize) -> some View {
-        if let img = angle.image {
-            let rect = fittedRect(image: img, in: size)
-            ZStack {
-                Image(uiImage: img).resizable().scaledToFit()
-                if paint.id != 1 {
-                    // 换色：multiply 混合，白车身变目标色，黑顶/玻璃/轮毂基本不变
-                    paint.color.blendMode(.multiply)
-                        .mask(Image(uiImage: img).resizable().scaledToFit())
-                }
-            }
-            .frame(width: rect.width, height: rect.height)
-            .position(x: rect.midX, y: rect.midY)
-            .shadow(color: .black.opacity(0.18), radius: 10, y: 6)
-        } else {
-            Image(systemName: "car.fill").font(.system(size: 60))
-                .foregroundColor(Theme.ink3)
-                .frame(width: size.width, height: size.height)
-        }
-    }
-
-    private func fittedRect(image: UIImage, in size: CGSize) -> CGRect {
-        let pad: CGFloat = 18
-        let avail = CGSize(width: size.width - pad * 2,
-                           height: size.height - pad * 2 - 30)
-        let scale = min(avail.width / image.size.width,
-                        avail.height / image.size.height)
-        let w = image.size.width * scale, h = image.size.height * scale
-        return CGRect(x: (size.width - w) / 2, y: (size.height - 30 - h) / 2,
-                      width: w, height: h)
-    }
-
-    private func graffitiCanvas(size: CGSize) -> some View {
-        Canvas { ctx, _ in
-            let list = (strokes[angle.title] ?? []) +
-                (currentStroke.map { [$0] } ?? [])
-            for s in list {
-                let color = brushColors[min(max(s.colorIndex, 0),
-                                             brushColors.count - 1)].color
-                if let st = s.sticker, let p = s.points.first {
-                    ctx.draw(Text(st).font(.system(size: 34, weight: .bold))
-                        .foregroundColor(color),
-                             at: CGPoint(x: p.x * size.width, y: p.y * size.height))
-                } else if s.points.count > 1 {
-                    var path = Path()
-                    path.move(to: CGPoint(x: s.points[0].x * size.width,
-                                          y: s.points[0].y * size.height))
-                    for p in s.points.dropFirst() {
-                        path.addLine(to: CGPoint(x: p.x * size.width,
-                                                 y: p.y * size.height))
-                    }
-                    ctx.stroke(path, with: .color(color),
-                               style: StrokeStyle(lineWidth: s.width,
-                                                  lineCap: .round,
-                                                  lineJoin: .round))
-                }
-            }
-        }
-        .allowsHitTesting(false)
-    }
-
-    private func zoneOverlay(size: CGSize) -> some View {
-        ZStack {
-            if let img = angle.image {
-                let rect = fittedRect(image: img, in: size)
-                ForEach(Array(angle.zones.enumerated()), id: \.offset) { _, z in
-                    Button { handlePartTap(z.part) } label: {
-                        RoundedRectangle(cornerRadius: 10)
-                            .stroke(Theme.mint.opacity(0.55), lineWidth: 1.5)
-                            .background(Theme.mint.opacity(0.08))
-                            .cornerRadius(10)
-                    }
-                    .frame(width: z.rect.width * rect.width,
-                           height: z.rect.height * rect.height)
-                    .position(x: rect.minX + z.rect.midX * rect.width,
-                              y: rect.minY + z.rect.midY * rect.height)
-                }
-            }
-        }
-    }
-
-    private func cardGesture(size: CGSize) -> some Gesture {
-        DragGesture(minimumDistance: mode == .draw ? 0 : 24)
-            .onChanged { v in
-                if mode == .rotate {
-                    dragOffset = v.translation.width
-                } else if mode == .draw {
-                    let p = CGPoint(x: v.location.x / size.width,
-                                    y: v.location.y / size.height)
-                    if sticker != nil {
-                        if currentStroke == nil {
-                            currentStroke = GraffitiStroke(
-                                points: [p], colorIndex: brushIndex,
-                                width: brushSize, sticker: sticker)
-                        }
-                    } else if currentStroke == nil {
-                        currentStroke = GraffitiStroke(
-                            points: [p], colorIndex: brushIndex,
-                            width: brushSize, sticker: nil)
-                    } else {
-                        currentStroke?.points.append(p)
-                    }
-                }
-            }
-            .onEnded { v in
-                if mode == .rotate {
-                    if v.translation.width < -50 { stepAngle(1) }
-                    else if v.translation.width > 50 { stepAngle(-1) }
-                    dragOffset = 0
-                } else if mode == .draw, let s = currentStroke {
-                    strokes[angle.title, default: []].append(s)
-                    currentStroke = nil
-                    saveStrokes()
-                    graffitiNote = "涂鸦已保存"
-                }
-            }
-    }
-
-    private func stepAngle(_ delta: Int) {
-        let all = CarAngle.allCases
-        let idx = (angle.rawValue + delta + all.count) % all.count
-        withAnimation(.easeInOut(duration: 0.25)) { angle = all[idx] }
-    }
-
-    private var angleRow: some View {
-        HStack(spacing: 8) {
-            ForEach(CarAngle.allCases) { a in
-                Button { withAnimation { angle = a } } label: {
-                    Text(a.title).font(.caption.weight(.semibold))
-                        .frame(maxWidth: .infinity).padding(.vertical, 8)
-                        .foregroundColor(angle == a ? .white : Theme.ink2)
-                        .background(angle == a ? Theme.mint : Theme.tile)
-                        .cornerRadius(10)
-                }
-            }
-        }
     }
 
     private var paintRow: some View {
@@ -371,7 +181,7 @@ struct Car3DPage: View {
         VStack(alignment: .leading, spacing: 6) {
             Text("状态跟随实车：\(car?.locked == true ? "已锁车" : "未锁车") · 车窗\(car?.windowOpen == true ? "开" : "关")\(car?.charging == true ? " · 充电中" : "")")
                 .font(.subheadline)
-            Text("切到「交互控车」点车门锁/解锁、点玻璃升降车窗、点车尾开后备箱。")
+            Text("锁车时后视镜折叠、车窗开时侧窗降下。切「交互控车」直接点车模控车。")
                 .font(.caption).foregroundColor(Theme.ink3)
         }
         .card()
@@ -380,9 +190,11 @@ struct Car3DPage: View {
     private var controlHintCard: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("点车门：锁车 / 解锁")
-            Text("点玻璃：升降车窗")
+            Text("点玻璃或在玻璃上上下滑：升降车窗")
             Text("点车尾：开后备箱")
             Text("点车灯：暂无远程接口，仅提示")
+                .foregroundColor(Theme.ink3)
+            Text("拖动空白处仍可旋转看车。")
                 .foregroundColor(Theme.ink3)
         }
         .font(.subheadline)
@@ -403,8 +215,7 @@ struct Car3DPage: View {
                 }
                 Spacer()
                 Button(role: .destructive) {
-                    strokes[angle.title] = []
-                    saveStrokes()
+                    clearToken += 1
                     graffitiNote = "涂鸦已清除"
                 } label: {
                     Label("清除", systemImage: "trash").font(.caption)
@@ -428,12 +239,10 @@ struct Car3DPage: View {
                 }
                 Spacer()
                 if !graffitiNote.isEmpty {
-                    Text(graffitiNote).font(.caption2)
-                        .foregroundColor(Theme.ok)
+                    Text(graffitiNote).font(.caption2).foregroundColor(Theme.ok)
                 }
             }
-            Text(sticker == nil ? "在车身上拖动涂鸦，自动保存（按角度分别保存）"
-                                : "点车身贴上贴纸，自动保存")
+            Text("直接在车身上拖动涂鸦，旋转跟随、自动保存；拖空白处旋转。")
                 .font(.caption2).foregroundColor(Theme.ink3)
         }
         .card()
@@ -452,14 +261,10 @@ struct Car3DPage: View {
 
     private var confirmTitle: String {
         switch confirm {
-        case .lockToggle:
-            return (car?.locked ?? true) ? "确认解锁车辆？" : "确认锁车？"
-        case .window(let open):
-            return open ? "确认打开车窗？" : "确认关闭车窗？"
-        case .trunk:
-            return "确认操作后备箱？请确认车后无障碍物"
-        case nil:
-            return ""
+        case .lockToggle: return (car?.locked ?? true) ? "确认解锁车辆？" : "确认锁车？"
+        case .window(let open): return open ? "确认打开车窗？" : "确认关闭车窗？"
+        case .trunk: return "确认操作后备箱？请确认车后无障碍物"
+        case nil: return ""
         }
     }
     private var confirmActionTitle: String {
@@ -481,8 +286,7 @@ struct Car3DPage: View {
             Task { await state.operate(.window(open: open)) }
         case .trunk:
             Task { await state.operate(.trunk(open: true)) }
-        case nil:
-            break
+        case nil: break
         }
     }
 
@@ -496,23 +300,781 @@ struct Car3DPage: View {
         default: break
         }
     }
+}
 
-    // MARK: 涂鸦存取
+// MARK: - SceneKit 视图
 
-    private var strokesURL: URL {
-        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("car-graffiti.json")
+struct CarSceneView: UIViewRepresentable {
+    var paint: UIColor
+    var dark: Bool
+    var mode: Car3DMode
+    var brushIndex: Int
+    var brushSize: Double
+    var sticker: String?
+    var locked: Bool
+    var windowOpen: Bool
+    var charging: Bool
+    var clearToken: Int
+    var onPartTap: (String) -> Void
+    var onWindowSwipe: (Bool) -> Void
+    var onGraffitiSaved: () -> Void
+
+    func makeCoordinator() -> CarSceneCoordinator { CarSceneCoordinator() }
+
+    func makeUIView(context: Context) -> SCNView {
+        let v = SCNView()
+        v.antialiasingMode = .multisampling4X
+        v.preferredFramesPerSecond = 60
+        v.allowsCameraControl = false
+        context.coordinator.setup(view: v)
+        context.coordinator.apply(self)
+        return v
     }
-    private func loadStrokes() {
-        if let data = try? Data(contentsOf: strokesURL),
-           let decoded = try? JSONDecoder().decode(
-               [String: [GraffitiStroke]].self, from: data) {
-            strokes = decoded
+
+    func updateUIView(_ uiView: SCNView, context: Context) {
+        context.coordinator.apply(self)
+    }
+}
+
+final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
+    private weak var view: SCNView?
+    private let scene = SCNScene()
+    private let cameraNode = SCNNode()
+    private let carNode = SCNNode()
+    private var bodyMaterial = SCNMaterial()
+    private var mirrorL: SCNNode?
+    private var mirrorR: SCNNode?
+    private var sideGlassL: SCNNode?
+    private var sideGlassR: SCNNode?
+    private var chargeLight: SCNNode?
+    private var graffitiNode = SCNNode()
+
+    private var yaw: Float = 0.75          // 水平角
+    private var pitch: Float = 0.42        // 俯仰（相机高度角）
+    private var distance: Float = 7.6
+    private var velYaw: Float = 0
+    private var velPitch: Float = 0
+    private var displayLink: CADisplayLink?
+    private var lastPanPoint: CGPoint = .zero
+    private var panStartPart: String?
+    private var panStartPoint: CGPoint = .zero
+    private var drawing = false
+    private var lastDrawPoint: SCNVector3?
+
+    private var props: CarSceneView?
+    private var lastClearToken = 0
+    private var graffiti: [GraffitiPoint3D] = []
+
+    // MARK: 建场景
+
+    func setup(view: SCNView) {
+        self.view = view
+        view.scene = scene
+        view.backgroundColor = .clear
+        scene.background.contents = gradientImage(dark: true)
+        scene.lightingEnvironment.contents = gradientImage(dark: true)
+        scene.lightingEnvironment.intensity = 1.1
+
+        let cam = SCNCamera()
+        cam.fieldOfView = 38
+        cam.zNear = 0.1
+        cam.zFar = 60
+        cameraNode.camera = cam
+        scene.rootNode.addChildNode(cameraNode)
+
+        let ambient = SCNNode()
+        ambient.light = SCNLight()
+        ambient.light?.type = .ambient
+        ambient.light?.intensity = 420
+        scene.rootNode.addChildNode(ambient)
+
+        let sun = SCNNode()
+        sun.light = SCNLight()
+        sun.light?.type = .directional
+        sun.light?.intensity = 1150
+        sun.light?.castsShadow = true
+        sun.light?.shadowRadius = 6
+        sun.light?.shadowSampleCount = 16
+        sun.position = SCNVector3(5, 8, 4)
+        sun.look(at: SCNVector3(0, 0, 0))
+        scene.rootNode.addChildNode(sun)
+
+        let fill = SCNNode()
+        fill.light = SCNLight()
+        fill.light?.type = .omni
+        fill.light?.intensity = 260
+        fill.position = SCNVector3(-6, 3, -5)
+        scene.rootNode.addChildNode(fill)
+
+        buildGround()
+        buildCar()
+        carNode.addChildNode(graffitiNode)
+        scene.rootNode.addChildNode(carNode)
+        loadGraffiti()
+        updateCamera()
+
+        let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
+        pan.maximumNumberOfTouches = 1
+        view.addGestureRecognizer(pan)
+        let pinch = UIPinchGestureRecognizer(target: self, action: #selector(handlePinch(_:)))
+        view.addGestureRecognizer(pinch)
+        let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap(_:)))
+        view.addGestureRecognizer(tap)
+    }
+
+    func apply(_ p: CarSceneView) {
+        let first = props == nil
+        props = p
+        bodyMaterial.diffuse.contents = p.paint
+        scene.background.contents = gradientImage(dark: p.dark)
+        scene.lightingEnvironment.contents = gradientImage(dark: p.dark)
+        // 锁车折叠后视镜 / 解锁展开
+        let fold: Float = p.locked ? 0.9 : 0.0
+        mirrorL?.eulerAngles.y = fold
+        mirrorR?.eulerAngles.y = -fold
+        // 车窗开：侧窗玻璃降下
+        let drop: Float = p.windowOpen ? -0.20 : 0
+        sideGlassL?.position.y = 1.13 + drop
+        sideGlassR?.position.y = 1.13 + drop
+        chargeLight?.isHidden = !p.charging
+        if !first && p.clearToken != lastClearToken {
+            graffiti = []
+            graffitiNode.childNodes.forEach { $0.removeFromParentNode() }
+            saveGraffiti()
+        }
+        lastClearToken = p.clearToken
+    }
+
+    private func gradientImage(dark: Bool) -> UIImage {
+        let size = CGSize(width: 512, height: 256)
+        let renderer = UIGraphicsImageRenderer(size: size)
+        return renderer.image { ctx in
+            let top = dark ? UIColor(red: 0.05, green: 0.08, blue: 0.14, alpha: 1)
+                           : UIColor(red: 0.82, green: 0.87, blue: 0.92, alpha: 1)
+            let mid = dark ? UIColor(red: 0.10, green: 0.14, blue: 0.22, alpha: 1)
+                           : UIColor(red: 0.93, green: 0.95, blue: 0.96, alpha: 1)
+            let bot = dark ? UIColor(red: 0.03, green: 0.04, blue: 0.07, alpha: 1)
+                           : UIColor(red: 0.78, green: 0.81, blue: 0.84, alpha: 1)
+            let colors = [top.cgColor, mid.cgColor, bot.cgColor] as CFArray
+            let space = CGColorSpaceCreateDeviceRGB()
+            if let grad = CGGradient(colorsSpace: space, colors: colors,
+                                     locations: [0, 0.55, 1]) {
+                ctx.cgContext.drawLinearGradient(
+                    grad, start: .zero,
+                    end: CGPoint(x: 0, y: size.height), options: [])
+            }
+            // 环境高光带（车漆反射用）
+            ctx.cgContext.setFillColor(UIColor.white.withAlphaComponent(dark ? 0.55 : 0.8).cgColor)
+            ctx.cgContext.fill(CGRect(x: 40, y: 52, width: 180, height: 16))
+            ctx.cgContext.fill(CGRect(x: 300, y: 70, width: 130, height: 10))
         }
     }
-    private func saveStrokes() {
-        if let data = try? JSONEncoder().encode(strokes) {
-            try? data.write(to: strokesURL, options: .atomic)
+
+    // MARK: 地面展台
+
+    private func buildGround() {
+        let disc = SCNCylinder(radius: 3.55, height: 0.06)
+        let m = SCNMaterial()
+        m.lightingModel = .physicallyBased
+        m.diffuse.contents = UIColor(red: 0.13, green: 0.16, blue: 0.21, alpha: 1)
+        m.roughness.contents = 0.35
+        m.metalness.contents = 0.1
+        disc.materials = [m]
+        let node = SCNNode(geometry: disc)
+        node.position.y = -0.03
+        node.name = "ground"
+        scene.rootNode.addChildNode(node)
+
+        let ring = SCNTorus(ringRadius: 3.55, pipeRadius: 0.022)
+        let rm = SCNMaterial()
+        rm.lightingModel = .constant
+        rm.diffuse.contents = UIColor(red: 0.12, green: 0.66, blue: 0.48, alpha: 1)
+        ring.materials = [rm]
+        let ringNode = SCNNode(geometry: ring)
+        ringNode.position.y = 0.005
+        ringNode.name = "ground"
+        scene.rootNode.addChildNode(ringNode)
+    }
+
+    // MARK: 车身放样建模
+
+    private struct Section {
+        var x: Float; var halfW: Float; var yBot: Float; var yTop: Float
+        var topNarrow: Float   // 顶部收窄系数
+    }
+
+    /// 截面放样：ring 点 theta 从底部起（v=0 底、0.25 左侧、0.5 顶、0.75 右侧）
+    private func loftGeometry(sections: [Section], ringCount: Int = 36) -> SCNGeometry {
+        var verts: [SCNVector3] = []
+        var uvs: [CGPoint] = []
+        let xMin = sections.map(\.x).min() ?? -1
+        let xMax = sections.map(\.x).max() ?? 1
+        for s in sections {
+            let cy = (s.yTop + s.yBot) / 2
+            let hh = (s.yTop - s.yBot) / 2
+            for i in 0..<ringCount {
+                let t = Float(i) / Float(ringCount)
+                let theta = -Float.pi / 2 + t * 2 * Float.pi
+                let c = cos(theta), sn = sin(theta)
+                // 超椭圆截面：侧面饱满、顶面平坦
+                let zSign: Float = c >= 0 ? 1 : -1
+                let ySign: Float = sn >= 0 ? 1 : -1
+                var z = s.halfW * zSign * pow(abs(c), 0.62)
+                let y = cy + hh * ySign * pow(abs(sn), 0.78)
+                if sn > 0 { z *= (1 - s.topNarrow * sn * sn) }
+                verts.append(SCNVector3(s.x, y, z))
+                uvs.append(CGPoint(x: CGFloat((s.x - xMin) / max(xMax - xMin, 0.001)),
+                                   y: CGFloat(t)))
+            }
+        }
+        var indices: [Int32] = []
+        let n = ringCount
+        for s in 0..<(sections.count - 1) {
+            for i in 0..<n {
+                let a = Int32(s * n + i)
+                let b = Int32(s * n + (i + 1) % n)
+                let c2 = Int32((s + 1) * n + i)
+                let d = Int32((s + 1) * n + (i + 1) % n)
+                indices += [a, c2, b, b, c2, d]
+            }
+        }
+        // 前后封盖（扇形）
+        func cap(sectionIdx: Int, flip: Bool) {
+            let s = sections[sectionIdx]
+            let centerIdx = Int32(verts.count)
+            verts.append(SCNVector3(s.x, (s.yTop + s.yBot) / 2, 0))
+            uvs.append(CGPoint(x: flip ? 1 : 0, y: 0.5))
+            for i in 0..<n {
+                let a = Int32(sectionIdx * n + i)
+                let b = Int32(sectionIdx * n + (i + 1) % n)
+                if flip { indices += [centerIdx, b, a] }
+                else { indices += [centerIdx, a, b] }
+            }
+        }
+        cap(sectionIdx: 0, flip: true)
+        cap(sectionIdx: sections.count - 1, flip: false)
+
+        // 平滑法线
+        var normals = [SCNVector3](repeating: SCNVector3(0, 0, 0), count: verts.count)
+        for tri in stride(from: 0, to: indices.count, by: 3) {
+            let ia = Int(indices[tri]), ib = Int(indices[tri + 1]), ic = Int(indices[tri + 2])
+            let a = verts[ia], b = verts[ib], c = verts[ic]
+            let u = SCNVector3(b.x - a.x, b.y - a.y, b.z - a.z)
+            let v = SCNVector3(c.x - a.x, c.y - a.y, c.z - a.z)
+            let nrm = SCNVector3(u.y * v.z - u.z * v.y,
+                                 u.z * v.x - u.x * v.z,
+                                 u.x * v.y - u.y * v.x)
+            for idx in [ia, ib, ic] {
+                normals[idx].x += nrm.x
+                normals[idx].y += nrm.y
+                normals[idx].z += nrm.z
+            }
+        }
+        normals = normals.map { v in
+            let len = sqrt(v.x * v.x + v.y * v.y + v.z * v.z)
+            return len > 0.0001 ? SCNVector3(v.x / len, v.y / len, v.z / len)
+                                : SCNVector3(0, 1, 0)
+        }
+        let geo = SCNGeometry(
+            sources: [SCNGeometrySource(vertices: verts),
+                      SCNGeometrySource(normals: normals),
+                      SCNGeometrySource(textureCoordinates: uvs)],
+            elements: [SCNGeometryElement(indices: indices, primitiveType: .triangles)])
+        return geo
+    }
+
+    private func pbr(_ color: UIColor, roughness: CGFloat = 0.4,
+                     metalness: CGFloat = 0.0) -> SCNMaterial {
+        let m = SCNMaterial()
+        m.lightingModel = .physicallyBased
+        m.diffuse.contents = color
+        m.roughness.contents = roughness
+        m.metalness.contents = metalness
+        return m
+    }
+
+    private func box(_ w: CGFloat, _ h: CGFloat, _ l: CGFloat,
+                     _ mat: SCNMaterial, name: String,
+                     pos: SCNVector3, euler: SCNVector3 = SCNVector3(0, 0, 0),
+                     chamfer: CGFloat = 0.01) -> SCNNode {
+        let g = SCNBox(width: w, height: h, length: l, chamferRadius: chamfer)
+        g.materials = [mat]
+        let node = SCNNode(geometry: g)
+        node.name = name
+        node.position = pos
+        node.eulerAngles = euler
+        return node
+    }
+
+    private func buildCar() {
+        // 车漆（清漆层，换色只改 diffuse 颜色，永远清晰）
+        bodyMaterial = pbr(UIColor.white, roughness: 0.32, metalness: 0.05)
+        bodyMaterial.clearCoat.contents = 1.0
+        bodyMaterial.clearCoatRoughness.contents = 0.08
+
+        // 车身：长 4.82、宽 1.93、低趴车头、短尾大溜背下半部
+        let bodySections: [Section] = [
+            Section(x: 2.41, halfW: 0.70, yBot: 0.30, yTop: 0.60, topNarrow: 0.30),
+            Section(x: 2.32, halfW: 0.86, yBot: 0.22, yTop: 0.70, topNarrow: 0.26),
+            Section(x: 2.05, halfW: 0.94, yBot: 0.17, yTop: 0.79, topNarrow: 0.20),
+            Section(x: 1.60, halfW: 0.965, yBot: 0.15, yTop: 0.86, topNarrow: 0.16),
+            Section(x: 1.00, halfW: 0.95, yBot: 0.14, yTop: 0.90, topNarrow: 0.14),
+            Section(x: 0.30, halfW: 0.94, yBot: 0.14, yTop: 0.92, topNarrow: 0.13),
+            Section(x: -0.50, halfW: 0.95, yBot: 0.14, yTop: 0.93, topNarrow: 0.13),
+            Section(x: -1.20, halfW: 0.97, yBot: 0.15, yTop: 0.94, topNarrow: 0.14),
+            Section(x: -1.80, halfW: 0.96, yBot: 0.17, yTop: 0.93, topNarrow: 0.15),
+            Section(x: -2.25, halfW: 0.90, yBot: 0.23, yTop: 0.90, topNarrow: 0.17),
+            Section(x: -2.41, halfW: 0.76, yBot: 0.34, yTop: 0.86, topNarrow: 0.22),
+        ]
+        let bodyGeo = loftGeometry(sections: bodySections)
+        bodyGeo.materials = [bodyMaterial]
+        let body = SCNNode(geometry: bodyGeo)
+        body.name = "body"
+        body.castsShadow = true
+        carNode.addChildNode(body)
+
+        // 座舱玻璃house：大斜度前风挡 + 全玻璃溜背，黑顶
+        let glassMat = pbr(UIColor(red: 0.05, green: 0.08, blue: 0.11, alpha: 1),
+                           roughness: 0.08, metalness: 0.4)
+        let cabinSections: [Section] = [
+            Section(x: 1.28, halfW: 0.52, yBot: 0.84, yTop: 0.92, topNarrow: 0.10),
+            Section(x: 0.95, halfW: 0.74, yBot: 0.82, yTop: 1.18, topNarrow: 0.22),
+            Section(x: 0.45, halfW: 0.79, yBot: 0.82, yTop: 1.40, topNarrow: 0.26),
+            Section(x: -0.10, halfW: 0.80, yBot: 0.82, yTop: 1.47, topNarrow: 0.27),
+            Section(x: -0.70, halfW: 0.78, yBot: 0.82, yTop: 1.42, topNarrow: 0.27),
+            Section(x: -1.25, halfW: 0.72, yBot: 0.83, yTop: 1.24, topNarrow: 0.25),
+            Section(x: -1.75, halfW: 0.60, yBot: 0.85, yTop: 1.02, topNarrow: 0.20),
+            Section(x: -2.05, halfW: 0.44, yBot: 0.87, yTop: 0.93, topNarrow: 0.12),
+        ]
+        let cabinGeo = loftGeometry(sections: cabinSections)
+        cabinGeo.materials = [glassMat]
+        let cabin = SCNNode(geometry: cabinGeo)
+        cabin.name = "window"
+        cabin.castsShadow = true
+        carNode.addChildNode(cabin)
+
+        // 黑色悬浮车顶
+        let roofMat = pbr(UIColor(red: 0.04, green: 0.04, blue: 0.05, alpha: 1),
+                          roughness: 0.18, metalness: 0.2)
+        let roof = SCNSphere(radius: 1)
+        roof.materials = [roofMat]
+        let roofNode = SCNNode(geometry: roof)
+        roofNode.name = "window"
+        roofNode.scale = SCNVector3(0.95, 0.16, 0.60)
+        roofNode.position = SCNVector3(-0.25, 1.38, 0)
+        carNode.addChildNode(roofNode)
+
+        // 侧窗玻璃（开窗时降下）
+        let sideGlassMat = pbr(UIColor(red: 0.10, green: 0.16, blue: 0.22, alpha: 1),
+                               roughness: 0.06, metalness: 0.5)
+        for side: Float in [1, -1] {
+            let g = box(1.55, 0.34, 0.02, sideGlassMat, name: "window",
+                        pos: SCNVector3(-0.15, 1.13, side * 0.795),
+                        euler: SCNVector3(side * 0.10, 0, 0), chamfer: 0.05)
+            carNode.addChildNode(g)
+            if side > 0 { sideGlassL = g } else { sideGlassR = g }
+        }
+
+        let blackMat = pbr(UIColor(red: 0.05, green: 0.05, blue: 0.06, alpha: 1),
+                           roughness: 0.55)
+        let chromeMat = pbr(UIColor(red: 0.75, green: 0.78, blue: 0.82, alpha: 1),
+                            roughness: 0.22, metalness: 0.9)
+
+        // 下包围 / 侧裙（笑脸下包围的黑色部分）
+        carNode.addChildNode(box(0.30, 0.34, 1.45, blackMat, name: "body",
+                                 pos: SCNVector3(2.30, 0.34, 0),
+                                 euler: SCNVector3(0, 0, -0.18), chamfer: 0.06))
+        carNode.addChildNode(box(0.26, 0.36, 1.55, blackMat, name: "trunk",
+                                 pos: SCNVector3(-2.32, 0.36, 0),
+                                 euler: SCNVector3(0, 0, 0.10), chamfer: 0.06))
+        for side: Float in [1, -1] {
+            carNode.addChildNode(box(2.5, 0.16, 0.06, blackMat, name: "door",
+                                     pos: SCNVector3(-0.05, 0.20, side * 0.93),
+                                     chamfer: 0.03))
+            // 银色窗框饰条 + 隐藏把手 + 腰线
+            carNode.addChildNode(box(1.9, 0.025, 0.02, chromeMat, name: "window",
+                                     pos: SCNVector3(-0.25, 1.31, side * 0.72),
+                                     euler: SCNVector3(side * 0.22, 0, 0.03)))
+            carNode.addChildNode(box(0.20, 0.025, 0.03, chromeMat, name: "door",
+                                     pos: SCNVector3(0.42, 0.84, side * 0.955)))
+            carNode.addChildNode(box(0.20, 0.025, 0.03, chromeMat, name: "door",
+                                     pos: SCNVector3(-0.62, 0.84, side * 0.955)))
+            // 车门热区（透明，点车门锁/解锁）
+            let doorHit = box(1.9, 0.62, 0.10, blackMat, name: "door",
+                              pos: SCNVector3(-0.05, 0.58, side * 0.93))
+            doorHit.geometry?.materials = [transparentMat()]
+            carNode.addChildNode(doorHit)
+        }
+
+        // 风刃大灯（熏黑底座 + 日行灯带）
+        let drlMat = SCNMaterial()
+        drlMat.lightingModel = .constant
+        drlMat.diffuse.contents = UIColor(red: 0.85, green: 0.95, blue: 1.0, alpha: 1)
+        for side: Float in [1, -1] {
+            carNode.addChildNode(box(0.42, 0.09, 0.34, blackMat, name: "headlight",
+                                     pos: SCNVector3(2.24, 0.66, side * 0.58),
+                                     euler: SCNVector3(0, side * -0.42, -0.10),
+                                     chamfer: 0.03))
+            carNode.addChildNode(box(0.40, 0.035, 0.30, drlMat, name: "headlight",
+                                     pos: SCNVector3(2.28, 0.68, side * 0.58),
+                                     euler: SCNVector3(0, side * -0.42, -0.10),
+                                     chamfer: 0.015))
+            // 竖状导流槽灯带
+            carNode.addChildNode(box(0.05, 0.30, 0.035, drlMat, name: "headlight",
+                                     pos: SCNVector3(2.38, 0.42, side * 0.72),
+                                     euler: SCNVector3(0, side * -0.25, 0.12)))
+        }
+
+        // 分段贯穿尾灯
+        let tailMat = SCNMaterial()
+        tailMat.lightingModel = .constant
+        tailMat.diffuse.contents = UIColor(red: 0.85, green: 0.10, blue: 0.12, alpha: 1)
+        carNode.addChildNode(box(0.05, 0.07, 1.42, blackMat, name: "trunk",
+                                 pos: SCNVector3(-2.40, 0.80, 0), chamfer: 0.02))
+        for i in 0..<9 {
+            let z = Float(i - 4) * 0.155
+            carNode.addChildNode(box(0.03, 0.035, 0.11, tailMat, name: "trunk",
+                                     pos: SCNVector3(-2.43, 0.80, z), chamfer: 0.01))
+        }
+        // 鸭尾尾翼 + 后备箱热区
+        carNode.addChildNode(box(0.34, 0.035, 1.30, bodyMaterial, name: "trunk",
+                                 pos: SCNVector3(-2.28, 0.94, 0),
+                                 euler: SCNVector3(0, 0, 0.16), chamfer: 0.015))
+        let trunkHit = box(0.30, 0.70, 1.50, blackMat, name: "trunk",
+                           pos: SCNVector3(-2.36, 0.62, 0))
+        trunkHit.geometry?.materials = [transparentMat()]
+        carNode.addChildNode(trunkHit)
+
+        // 后视镜（锁车折叠）
+        for side: Float in [1, -1] {
+            let pivot = SCNNode()
+            pivot.position = SCNVector3(0.88, 1.02, side * 0.82)
+            let stalk = box(0.05, 0.04, 0.16, blackMat, name: "door",
+                            pos: SCNVector3(0, -0.03, side * 0.07))
+            let shell = box(0.20, 0.11, 0.09, bodyMaterial, name: "door",
+                            pos: SCNVector3(-0.02, 0.03, side * 0.17), chamfer: 0.035)
+            pivot.addChildNode(stalk)
+            pivot.addChildNode(shell)
+            carNode.addChildNode(pivot)
+            if side > 0 { mirrorL = pivot } else { mirrorR = pivot }
+        }
+
+        // 充电口呼吸灯
+        let clMat = SCNMaterial()
+        clMat.lightingModel = .constant
+        clMat.diffuse.contents = UIColor(red: 0.12, green: 0.85, blue: 0.55, alpha: 1)
+        let cl = SCNSphere(radius: 0.035)
+        cl.materials = [clMat]
+        let clNode = SCNNode(geometry: cl)
+        clNode.position = SCNVector3(-1.72, 0.84, 0.94)
+        clNode.isHidden = true
+        carNode.addChildNode(clNode)
+        chargeLight = clNode
+
+        // 车轮（轴距 2.90：前轴 +1.47 / 后轴 -1.43）
+        for (x, side) in [(Float(1.47), Float(1)), (1.47, -1), (-1.43, 1), (-1.43, -1)] {
+            carNode.addChildNode(makeWheel(x: x, side: side))
+        }
+    }
+
+    private func transparentMat() -> SCNMaterial {
+        let m = SCNMaterial()
+        m.diffuse.contents = UIColor.clear
+        m.transparency = 0.0
+        m.writesToDepthBuffer = false
+        return m
+    }
+
+    private func makeWheel(x: Float, side: Float) -> SCNNode {
+        let wheel = SCNNode()
+        wheel.position = SCNVector3(x, 0.34, side * 0.86)
+        wheel.name = "body"
+        // 轮拱衬板
+        let arch = SCNCylinder(radius: 0.40, height: 0.10)
+        arch.materials = [pbr(UIColor(red: 0.04, green: 0.04, blue: 0.05, alpha: 1),
+                              roughness: 0.8)]
+        let archNode = SCNNode(geometry: arch)
+        archNode.eulerAngles.x = .pi / 2
+        archNode.position.z = side * 0.02
+        wheel.addChildNode(archNode)
+        // 轮胎
+        let tire = SCNTorus(ringRadius: 0.255, pipeRadius: 0.095)
+        tire.materials = [pbr(UIColor(red: 0.03, green: 0.03, blue: 0.035, alpha: 1),
+                              roughness: 0.92)]
+        let tireNode = SCNNode(geometry: tire)
+        tireNode.eulerAngles.x = .pi / 2
+        tireNode.castsShadow = true
+        wheel.addChildNode(tireNode)
+        // 刹车盘 + 绿色卡钳
+        let disc = SCNCylinder(radius: 0.17, height: 0.03)
+        disc.materials = [pbr(UIColor(red: 0.55, green: 0.57, blue: 0.60, alpha: 1),
+                              roughness: 0.35, metalness: 0.85)]
+        let discNode = SCNNode(geometry: disc)
+        discNode.eulerAngles.x = .pi / 2
+        wheel.addChildNode(discNode)
+        let caliper = box(0.09, 0.16, 0.05,
+                          pbr(UIColor(red: 0.45, green: 0.85, blue: 0.15, alpha: 1),
+                              roughness: 0.4),
+                          name: "body",
+                          pos: SCNVector3(-0.13, 0.02, side * 0.045), chamfer: 0.015)
+        wheel.addChildNode(caliper)
+        // 双五辐轮毂
+        let rimMat = pbr(UIColor(red: 0.16, green: 0.17, blue: 0.19, alpha: 1),
+                         roughness: 0.28, metalness: 0.85)
+        let rimRing = SCNTorus(ringRadius: 0.205, pipeRadius: 0.022)
+        rimRing.materials = [rimMat]
+        let rimNode = SCNNode(geometry: rimRing)
+        rimNode.eulerAngles.x = .pi / 2
+        rimNode.position.z = side * 0.055
+        wheel.addChildNode(rimNode)
+        for i in 0..<5 {
+            let a = Float(i) * 2 * Float.pi / 5
+            for off: Float in [-0.16, 0.16] {
+                let spoke = box(0.035, 0.20, 0.035, rimMat, name: "body",
+                                pos: SCNVector3(cos(a + off) * 0.10,
+                                                sin(a + off) * 0.10,
+                                                side * 0.055),
+                                euler: SCNVector3(0, 0, a + off - .pi / 2),
+                                chamfer: 0.008)
+                wheel.addChildNode(spoke)
+            }
+        }
+        let hub = SCNCylinder(radius: 0.045, height: 0.05)
+        hub.materials = [rimMat]
+        let hubNode = SCNNode(geometry: hub)
+        hubNode.eulerAngles.x = .pi / 2
+        hubNode.position.z = side * 0.055
+        wheel.addChildNode(hubNode)
+        return wheel
+    }
+
+    // MARK: 相机轨道（上下左右跟随 + 惯性）
+
+    private func updateCamera() {
+        let target = SCNVector3(0, 0.58, 0)
+        let cx = target.x + distance * cos(pitch) * sin(yaw)
+        let cy = target.y + distance * sin(pitch)
+        let cz = target.z + distance * cos(pitch) * cos(yaw)
+        cameraNode.position = SCNVector3(cx, cy, cz)
+        cameraNode.look(at: target)
+    }
+
+    @objc private func handlePan(_ g: UIPanGestureRecognizer) {
+        guard let v = view, let p = props else { return }
+        let loc = g.location(in: v)
+        switch g.state {
+        case .began:
+            stopInertia()
+            lastPanPoint = loc
+            panStartPoint = loc
+            panStartPart = partAt(loc)
+            drawing = false
+            lastDrawPoint = nil
+            if p.mode == .draw, let hit = bodyHit(loc) {
+                drawing = true
+                addGraffiti(hit: hit, props: p)
+            }
+        case .changed:
+            let dx = Float(loc.x - lastPanPoint.x)
+            let dy = Float(loc.y - lastPanPoint.y)
+            lastPanPoint = loc
+            if drawing {
+                if let hit = bodyHit(loc) { addGraffiti(hit: hit, props: p) }
+            } else if p.mode == .control && panStartPart == "window"
+                        && abs(loc.y - panStartPoint.y) > 46
+                        && abs(loc.y - panStartPoint.y) > abs(loc.x - panStartPoint.x) {
+                // 玻璃上下滑：下滑开窗 / 上滑关窗（只触发一次）
+                panStartPart = nil
+                p.onWindowSwipe(loc.y > panStartPoint.y)
+            } else {
+                yaw -= dx * 0.008
+                pitch += dy * 0.006
+                pitch = min(max(pitch, 0.06), 1.35)
+                velYaw = -dx * 0.008
+                velPitch = dy * 0.006
+                updateCamera()
+            }
+        case .ended, .cancelled:
+            if drawing {
+                drawing = false
+                saveGraffiti()
+                p.onGraffitiSaved()
+            } else {
+                startInertia()
+            }
+        default: break
+        }
+    }
+
+    @objc private func handlePinch(_ g: UIPinchGestureRecognizer) {
+        if g.state == .changed {
+            distance = min(max(distance / Float(g.scale), 4.2), 12)
+            g.scale = 1
+            updateCamera()
+        }
+    }
+
+    @objc private func handleTap(_ g: UITapGestureRecognizer) {
+        guard let v = view, let p = props else { return }
+        let loc = g.location(in: v)
+        if p.mode == .draw {
+            if let hit = bodyHit(loc) {
+                addGraffiti(hit: hit, props: p, force: true)
+                saveGraffiti()
+                p.onGraffitiSaved()
+            }
+            return
+        }
+        if p.mode == .control, let part = partAt(loc) {
+            p.onPartTap(part)
+        }
+    }
+
+    private func startInertia() {
+        stopInertia()
+        let link = CADisplayLink(target: self, selector: #selector(inertiaStep))
+        link.add(to: .main, forMode: .common)
+        displayLink = link
+    }
+    private func stopInertia() {
+        displayLink?.invalidate()
+        displayLink = nil
+    }
+    @objc private func inertiaStep() {
+        velYaw *= 0.94
+        velPitch *= 0.94
+        if abs(velYaw) < 0.0004 && abs(velPitch) < 0.0004 {
+            stopInertia()
+            return
+        }
+        yaw += velYaw
+        pitch = min(max(pitch + velPitch, 0.06), 1.35)
+        updateCamera()
+    }
+
+    // MARK: 命中检测
+
+    private func hitResults(_ loc: CGPoint) -> [SCNHitTestResult] {
+        guard let v = view else { return [] }
+        return v.hitTest(loc, options: [
+            SCNHitTestOption.searchMode: SCNHitTestSearchMode.closest.rawValue,
+            SCNHitTestOption.ignoreHiddenNodes: true,
+        ])
+    }
+
+    private func partAt(_ loc: CGPoint) -> String? {
+        for hit in hitResults(loc) {
+            var node: SCNNode? = hit.node
+            while let n = node {
+                if let name = n.name,
+                   ["door", "window", "trunk", "headlight"].contains(name) {
+                    return name
+                }
+                if n.name == "body" || n.name == "ground" { return nil }
+                node = n.parent
+            }
+        }
+        return nil
+    }
+
+    private func bodyHit(_ loc: CGPoint) -> SCNHitTestResult? {
+        for hit in hitResults(loc) {
+            var node: SCNNode? = hit.node
+            while let n = node {
+                if n.name == "body" || n.name == "door" || n.name == "trunk"
+                    || n.name == "window" {
+                    return hit
+                }
+                if n.name == "ground" { return nil }
+                node = n.parent
+            }
+        }
+        return nil
+    }
+
+    // MARK: 涂鸦（3D 笔触贴车身）
+
+    private func addGraffiti(hit: SCNHitTestResult, props p: CarSceneView,
+                             force: Bool = false) {
+        let wp = hit.worldCoordinates
+        let n = hit.worldNormal
+        if !force, let last = lastDrawPoint {
+            let d = sqrt(pow(wp.x - last.x, 2) + pow(wp.y - last.y, 2)
+                         + pow(wp.z - last.z, 2))
+            if d < 0.045 { return }
+        }
+        lastDrawPoint = wp
+        let radius = 0.012 + p.brushSize * 0.004
+        let point = GraffitiPoint3D(
+            x: Double(wp.x), y: Double(wp.y), z: Double(wp.z),
+            nx: Double(n.x), ny: Double(n.y), nz: Double(n.z),
+            colorIndex: p.brushIndex, radius: radius, sticker: p.sticker)
+        graffiti.append(point)
+        if graffiti.count > 4000 { graffiti.removeFirst(graffiti.count - 4000) }
+        graffitiNode.addChildNode(makeGraffitiNode(point))
+    }
+
+    private func makeGraffitiNode(_ pt: GraffitiPoint3D) -> SCNNode {
+        let color = brushColors[min(max(pt.colorIndex, 0),
+                                     brushColors.count - 1)].ui
+        let pos = SCNVector3(Float(pt.x + pt.nx * 0.012),
+                             Float(pt.y + pt.ny * 0.012),
+                             Float(pt.z + pt.nz * 0.012))
+        if let sticker = pt.sticker {
+            let plane = SCNPlane(width: 0.30, height: 0.30)
+            let m = SCNMaterial()
+            m.lightingModel = .constant
+            m.diffuse.contents = stickerImage(sticker, color: color)
+            m.isDoubleSided = true
+            plane.materials = [m]
+            let node = SCNNode(geometry: plane)
+            node.position = pos
+            node.look(at: SCNVector3(Float(pt.x + pt.nx),
+                                     Float(pt.y + pt.ny),
+                                     Float(pt.z + pt.nz)))
+            return node
+        }
+        let sphere = SCNSphere(radius: CGFloat(pt.radius))
+        sphere.segmentCount = 10
+        let m = SCNMaterial()
+        m.lightingModel = .constant
+        m.diffuse.contents = color
+        sphere.materials = [m]
+        let node = SCNNode(geometry: sphere)
+        node.position = pos
+        node.scale = SCNVector3(1, 1, 0.45)
+        return node
+    }
+
+    private func stickerImage(_ text: String, color: UIColor) -> UIImage {
+        let size = CGSize(width: 128, height: 128)
+        return UIGraphicsImageRenderer(size: size).image { _ in
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: UIFont.systemFont(ofSize: 92, weight: .bold),
+                .foregroundColor: color,
+            ]
+            let s = text as NSString
+            let ts = s.size(withAttributes: attrs)
+            s.draw(at: CGPoint(x: (size.width - ts.width) / 2,
+                               y: (size.height - ts.height) / 2),
+                   withAttributes: attrs)
+        }
+    }
+
+    private var graffitiURL: URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("car-graffiti3d.json")
+    }
+    private func loadGraffiti() {
+        if let data = try? Data(contentsOf: graffitiURL),
+           let decoded = try? JSONDecoder().decode([GraffitiPoint3D].self, from: data) {
+            graffiti = decoded
+            for pt in graffiti { graffitiNode.addChildNode(makeGraffitiNode(pt)) }
+        }
+    }
+    private func saveGraffiti() {
+        if let data = try? JSONEncoder().encode(graffiti) {
+            try? data.write(to: graffitiURL, options: .atomic)
         }
     }
 }
