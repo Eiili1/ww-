@@ -29,8 +29,8 @@ enum SharedStore {
     /// 共同组就能通，不再赌两边解析出同一个名字。
     static let candidateGroups: [String] = allCandidates()
     static var entitledGroups: [String] {
-        let entitled = candidateGroups.filter { entitled($0) }
-        return entitled.isEmpty ? [suiteName] : entitled
+        let filtered = candidateGroups.filter { entitled($0) }
+        return filtered.isEmpty ? [suiteName] : filtered
     }
     static var allSuites: [UserDefaults] {
         entitledGroups.compactMap { UserDefaults(suiteName: $0) }
