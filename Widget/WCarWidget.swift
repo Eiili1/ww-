@@ -2,15 +2,12 @@ import AppIntents
 import WidgetKit
 import SwiftUI
 
-/// 桌面小组件（iOS 17 交互式）——极简可靠版。
-/// 2026-12-15 实测灰色占位块（系统 placeholder 遮罩）：上一版用了
-/// AppIntentConfiguration 外观配置 + AI 车图 + GeometryReader + 阴影等
-/// 复杂布局，timeline 渲染失败时系统只显示灰块、刷新删重加都无效。
-/// 本版排除全部嫌疑：StaticConfiguration、无图片（SF 图标）、
-/// 无 GeometryReader（固定宽度进度条）、无阴影、无 Link，
-/// 只保留电量/续航/状态/地址 + 四个控车按钮。
-/// 深浅色跟随系统（智能）；透明/深色外观切换待确认渲染稳定后再加回。
-
+/// 桌面小组件（iOS 17 交互式）。
+/// 2026-12-15 实测修复：
+/// - 右侧放左前 45° 实车图（384px 量化小图约 14KB，防灰块）
+/// - 固定布局：每行固定高度、结果行常驻占位，点控车不再撑高变形
+/// - 只留锁车/空调/寻车三钮（删车窗钮）
+/// - 锁车/空调图标乐观切换带 symbol 替换动画，执行中防重复点
 struct Entry: TimelineEntry {
     let date: Date
     let snap: CarSnapshot
@@ -51,55 +48,52 @@ struct WCarWidgetView: View {
     private var ink: Color { scheme == .dark ? .white : .black }
     private var ink2: Color { ink.opacity(0.6) }
     private var buttonBg: Color { ink.opacity(0.08) }
+    private var isSmall: Bool { family == .systemSmall }
+    private var pending: Bool {
+        if let until = snap.pendingUntil { return until > Date() }
+        return false
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(snap.soc.map { "\(Int($0.rounded()))%" } ?? "--%")
-                    .font(.system(size: family == .systemSmall ? 34 : 38,
-                                  weight: .semibold, design: .rounded))
-                    .foregroundColor(ink)
-                Image(systemName: snap.charging == true ? "bolt.fill" : "bolt")
-                    .font(.system(size: 17, weight: .bold))
-                    .foregroundColor(mint)
-                Text(snap.rangeKm.map { "\(Int($0.rounded())) km" } ?? "-- km")
-                    .font(.system(size: 17, weight: .medium, design: .rounded))
-                    .foregroundColor(ink2)
-                Spacer(minLength: 0)
-                Image(systemName: "car.fill")
-                    .font(.system(size: 22))
-                    .foregroundColor(ink2)
-            }
+        VStack(alignment: .leading, spacing: 6) {
+            headerRow
+                .frame(height: isSmall ? 44 : 58)
             progressBar
+                .frame(height: 5)
             Text(statusText)
                 .font(.caption)
                 .foregroundColor(ink2)
                 .lineLimit(1)
-            if family != .systemSmall {
+                .frame(height: 16, alignment: .leading)
+            if family == .systemLarge {
                 Text(snap.address?.isEmpty == false
                      ? snap.address! : "位置未知，打开 App 刷新")
-                    .font(.caption)
-                    .foregroundColor(ink2)
-                    .lineLimit(1)
+                    .font(.caption).foregroundColor(ink2).lineLimit(1)
+                    .frame(height: 16, alignment: .leading)
+                Text(snap.odoKm.map { "总里程 \(Int($0.rounded())) km" } ?? "总里程 --")
+                    .font(.caption).foregroundColor(ink2).lineLimit(1)
+                    .frame(height: 16, alignment: .leading)
+                Spacer(minLength: 0)
             }
-            Spacer(minLength: 0)
             if ready {
                 buttonRow
+                    .frame(height: 40)
             } else {
-                Text(snap.soc == nil
-                     ? "打开 W控车刷新车况后同步"
-                     : "打开 W控车刷新一次车况")
+                Text("打开 W控车刷新车况后同步")
                     .font(.caption)
                     .foregroundColor(ink2)
-            }
-            if let action = snap.lastAction, let at = snap.lastActionAt,
-               Date().timeIntervalSince(at) < 3600 {
-                Text(action)
-                    .font(.caption2)
-                    .foregroundColor(action.contains("成功") ? mint : red)
                     .lineLimit(1)
+                    .frame(height: 40, alignment: .leading)
             }
+            // 结果行常驻固定高度：出现/消失都不改变整体比例
+            Text(actionText)
+                .font(.caption2)
+                .foregroundColor(actionColor)
+                .lineLimit(1)
+                .frame(height: 14, alignment: .leading)
         }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
         .containerBackground(for: .widget) {
             scheme == .dark
                 ? Color(red: 0.07, green: 0.10, blue: 0.16)
@@ -107,9 +101,38 @@ struct WCarWidgetView: View {
         }
     }
 
+    private var headerRow: some View {
+        HStack(alignment: .center, spacing: 6) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text(snap.soc.map { "\(Int($0.rounded()))%" } ?? "--%")
+                        .font(.system(size: isSmall ? 30 : 36,
+                                      weight: .semibold, design: .rounded))
+                        .foregroundColor(ink)
+                        .lineLimit(1)
+                    Image(systemName: snap.charging == true ? "bolt.fill" : "bolt")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundColor(mint)
+                }
+                Text(snap.rangeKm.map { "\(Int($0.rounded())) km" } ?? "-- km")
+                    .font(.system(size: 15, weight: .medium, design: .rounded))
+                    .foregroundColor(ink2)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            if let img = CarFront45Image.front45 {
+                Image(uiImage: img)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: isSmall ? 78 : 148,
+                           height: isSmall ? 44 : 58)
+            }
+        }
+    }
+
     /// 固定宽度进度条（不用 GeometryReader，避免归档渲染问题）
     private var progressBar: some View {
-        let total: CGFloat = family == .systemSmall ? 120 : 300
+        let total: CGFloat = isSmall ? 128 : 306
         let frac = CGFloat(min(max(snap.soc ?? 0, 0), 100)) / 100
         return ZStack(alignment: .leading) {
             Capsule().fill(ink.opacity(0.12))
@@ -126,12 +149,25 @@ struct WCarWidgetView: View {
             s = "行驶中 \(Int(v.rounded())) km/h"
         } else { s = "已驻车" }
         s += snap.locked == true ? " · 已锁车" : " · 未锁车"
+        if snap.acOn == true { s += " · 空调开" }
         if let t = snap.updatedAt {
             let f = DateFormatter()
             f.dateFormat = "HH:mm"
             s += " · 更新于 \(f.string(from: t))"
         }
         return s
+    }
+
+    private var actionText: String {
+        if let action = snap.lastAction, let at = snap.lastActionAt,
+           Date().timeIntervalSince(at) < 3600 {
+            return action
+        }
+        return " "
+    }
+    private var actionColor: Color {
+        actionText.contains("成功") ? mint
+            : (pending ? ink2 : red)
     }
 
     private var buttonRow: some View {
@@ -142,9 +178,6 @@ struct WCarWidgetView: View {
             iconButton(icon: "snowflake",
                        active: snap.acOn == true,
                        intent: AcCarIntent(on: snap.acOn != true))
-            iconButton(icon: "square.grid.2x2",
-                       active: snap.windowOpen == true,
-                       intent: WindowCarIntent(open: snap.windowOpen != true))
             iconButton(icon: "speaker.wave.2.fill",
                        active: false,
                        intent: FindCarIntent())
@@ -156,6 +189,7 @@ struct WCarWidgetView: View {
         Button(intent: intent) {
             Image(systemName: icon)
                 .font(.system(size: 18, weight: .medium))
+                .contentTransition(.symbolEffect(.replace))
                 .frame(maxWidth: .infinity)
                 .frame(height: 40)
                 .background(active ? mint.opacity(0.16) : buttonBg)
@@ -174,7 +208,8 @@ struct WCarWidget: Widget {
             WCarWidgetView(entry: entry)
         }
         .configurationDisplayName("W控车")
-        .description("电量、续航、位置，桌面直接锁车/空调/车窗/寻车")
+        .description("电量、续航，桌面直接锁车/空调/寻车")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+        .contentMarginsDisabled()
     }
 }

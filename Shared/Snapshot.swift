@@ -19,6 +19,14 @@ struct CarSnapshot: Codable {
     var lastAction: String?
     var lastActionAt: Date?
     var updatedAt: Date?
+    /// 单调递增版本号：多候选共享区里取 rev 最大的一份。
+    /// 以前按 updatedAt 取最新，小组件乐观更新不改 updatedAt，
+    /// 旧共享区里 updatedAt 更新的旧状态会盖掉乐观状态，
+    /// 表现为点了锁车图标不切换、空调像没反应。
+    var rev: Int?
+    /// 小组件指令执行中标记（防重复点）：同指令未过期直接忽略
+    var pendingKey: String?
+    var pendingUntil: Date?
 
     /// 真实组名运行时解析（AltStore/SideStore 重签会改名，见 SharedStore）
     static var suiteName: String { SharedStore.suiteName }
@@ -42,28 +50,32 @@ struct CarSnapshot: Codable {
 
     static func load() -> CarSnapshot {
         // 遍历全部候选共享区（主 App/小组件解析出的组名可能不同），
-        // 取有电量且更新时间最新的一份
+        // 取 rev 最大的一份（rev 相同再比 updatedAt）
         var best: CarSnapshot?
+        var candidates: [CarSnapshot] = []
         for suite in SharedStore.allSuites {
             if let d = suite.data(forKey: key),
                let s = try? JSONDecoder().decode(CarSnapshot.self, from: d) {
-                if best == nil
-                    || (s.updatedAt ?? .distantPast) > (best?.updatedAt ?? .distantPast) {
-                    best = s
-                }
+                candidates.append(s)
             }
         }
-        if let best, best.soc != nil { return best }
         if let d = UserDefaults.standard.data(forKey: key),
-           let s = try? JSONDecoder().decode(CarSnapshot.self, from: d),
-           s.soc != nil {
-            return s
+           let s = try? JSONDecoder().decode(CarSnapshot.self, from: d) {
+            candidates.append(s)
         }
-        return best ?? CarSnapshot()
+        best = candidates.max {
+            (($0.rev ?? 0), ($0.updatedAt ?? .distantPast))
+                < (($1.rev ?? 0), ($1.updatedAt ?? .distantPast))
+        }
+        if let best, best.soc != nil { return best }
+        return candidates.first(where: { $0.soc != nil }) ?? best ?? CarSnapshot()
     }
 
     func save() {
-        guard let d = try? JSONEncoder().encode(self) else { return }
+        var copy = self
+        // rev 在现有最大值上 +1，保证这次写入在所有共享区里都是最新
+        copy.rev = max(copy.rev ?? 0, CarSnapshot.load().rev ?? 0) + 1
+        guard let d = try? JSONEncoder().encode(copy) else { return }
         // 写进全部有 entitlement 的候选组，小组件无论解析出哪个组名都能读到
         SharedStore.allSuites.forEach { $0.set(d, forKey: Self.key) }
         UserDefaults.standard.set(d, forKey: Self.key)

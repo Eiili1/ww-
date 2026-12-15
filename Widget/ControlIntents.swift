@@ -13,8 +13,17 @@ enum WidgetControl {
             record("未同步：打开 W控车登录并刷新车况后再试", control: control, ok: false)
             throw ApiError("还没同步登录信息：请打开 W控车，登录并刷新一次车况，再用小组件控车")
         }
-        // 先乐观更新小组件显示（点了立刻变状态），回执失败再由 record 纠正文案
-        var snap = CarSnapshot.load()
+        // 防重复点：同一指令还在执行中（pending 未过期）直接忽略，
+        // 不重复下发（以前图标不切换，用户以为没解锁反复点）
+        let existing = CarSnapshot.load()
+        if existing.pendingKey == control.key,
+           let until = existing.pendingUntil, until > Date() {
+            return
+        }
+        // 先乐观更新小组件显示（点了立刻变图标），失败再回滚
+        var snap = existing
+        snap.pendingKey = control.key
+        snap.pendingUntil = Date().addingTimeInterval(25)
         switch control {
         case .lock(let l): snap.locked = l
         case .ac(let on, _): snap.acOn = on
@@ -24,7 +33,7 @@ enum WidgetControl {
         snap.lastAction = "\(control.name)：已发送，执行中…"
         snap.lastActionAt = Date()
         snap.save()
-        WidgetCenter.shared.reloadAllTimelines()
+        WidgetCenter.shared.reloadTimelines(ofKind: "WCarWidget")
         do {
             // 小组件扩展执行时间有限，回执最多等 18 秒；
             // 超时文案会说明已下发、打开 App 确认
@@ -41,6 +50,17 @@ enum WidgetControl {
         var snap = CarSnapshot.load()
         snap.lastAction = text
         snap.lastActionAt = Date()
+        snap.pendingKey = nil
+        snap.pendingUntil = nil
+        if !ok {
+            // 失败回滚乐观状态，图标变回真实状态，不误导
+            switch control {
+            case .lock(let l): snap.locked = !l
+            case .ac(let on, _): snap.acOn = !on
+            case .window(let o): snap.windowOpen = !o
+            default: break
+            }
+        }
         if ok {
             // 乐观更新锁车/空调状态，下次 App 刷新会纠正
             switch control {
@@ -52,7 +72,7 @@ enum WidgetControl {
             snap.ready = true
         }
         snap.save()
-        WidgetCenter.shared.reloadAllTimelines()
+        WidgetCenter.shared.reloadTimelines(ofKind: "WCarWidget")
     }
 }
 
@@ -83,7 +103,7 @@ struct AcCarIntent: AppIntent {
     init(on: Bool) { self.on = on }
 
     func perform() async throws -> some IntentResult {
-        try await WidgetControl.run(.ac(on: on, temp: Prefs.acTemp))
+        try await WidgetControl.run(.ac(on: on, temp: min(max(Prefs.acTemp, 16), 32)))
         return .result()
     }
 }
