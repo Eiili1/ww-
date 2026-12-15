@@ -512,10 +512,10 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     func apply(_ p: CarSceneView) {
         let first = props == nil
         props = p
-        // AI 车模顶点色乘车漆色：与白各半混合，玻璃/轮毂不被压黑
+        // AI 车模 UV 贴图乘车漆色：与白各半混合，玻璃/轮毂不被压黑
         var r: CGFloat = 1, g: CGFloat = 1, b: CGFloat = 1, a: CGFloat = 1
         p.paint.getRed(&r, green: &g, blue: &b, alpha: &a)
-        bodyMaterial.diffuse.contents = UIColor(
+        bodyMaterial.multiply.contents = UIColor(
             red: 0.45 + 0.55 * r, green: 0.45 + 0.55 * g,
             blue: 0.45 + 0.55 * b, alpha: 1)
         let palette = p.background.palette(systemDark: p.systemDark)
@@ -840,9 +840,15 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     }
 
     private func buildCar() {
-        // AI 图生3D 车模（CarModelData 内嵌，顶点色外观，极狐白不乘色）
-        bodyMaterial = pbr(UIColor.white, roughness: 0.55, metalness: 0.0)
-        bodyMaterial.clearCoat.contents = 0.3
+        // AI 图生3D 车模（CarModelData 内嵌，UV 贴图外观，极狐白不乘色）
+        bodyMaterial = pbr(UIColor.white, roughness: 0.45, metalness: 0.0)
+        if let tex = CarModelData.makeTexture() {
+            bodyMaterial.diffuse.contents = tex
+            bodyMaterial.diffuse.mipFilter = .linear
+            bodyMaterial.diffuse.minificationFilter = .linear
+            bodyMaterial.diffuse.magnificationFilter = .linear
+        }
+        bodyMaterial.clearCoat.contents = 0.4
         bodyMaterial.clearCoatRoughness.contents = 0.35
         bodyMaterial.isDoubleSided = true
         if let geo = CarModelData.makeGeometry() {
