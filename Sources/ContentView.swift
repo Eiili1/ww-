@@ -361,10 +361,7 @@ struct OverviewPage: View {
             grayBtn("寻车", icon: "speaker.wave.2", on: false) {
                 Task { await state.operate(.find) }
             }
-            grayBtn("W卡片", icon: "rectangle.on.rectangle", on: false) {
-                state.statusText = "W卡片在车机上，这里是 W控车"
-            }
-        }.padding(.top, 16)
+        }.padding(.top, 16).padding(.horizontal, 24)
     }
     private func grayBtn(_ title: String, icon: String, on: Bool,
                          action: @escaping () -> Void) -> some View {
@@ -625,9 +622,7 @@ struct BluetoothPage: View {
                 gridBtn("尾翼", icon: "wind", on: false) {
                     state.statusText = "尾翼暂无接口"
                 }
-                gridBtn("W控车", icon: "w.square", on: false) {
-                    state.statusText = "W控车 · 自己的车，自己控"
-                }
+                gridBtn("W控车", icon: "w.square", on: false) { }
             }
         }.card()
     }
