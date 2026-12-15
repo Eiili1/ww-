@@ -64,6 +64,7 @@ targets:
       - path: Widget
       - path: Shared/Snapshot.swift
       - path: Shared/CarFront45Image.swift
+      - path: Shared/TrunkIcon.swift
       - path: Sources/Api.swift
       - path: Sources/Config.swift
       - path: Sources/Keychain.swift

@@ -1098,7 +1098,16 @@ struct MorePage: View {
                 sectionTitle("其他功能")
                 VStack(spacing: 0) {
                     Button { confirmTrunk = true } label: {
-                        menuRow(icon: "car.side.fill", title: "后备箱", note: "点按开启/关闭")
+                        HStack(spacing: 12) {
+                            TrunkIcon(open: false, color: Theme.mint)
+                                .scaleEffect(0.82)
+                                .frame(width: 36, height: 36)
+                                .background(Theme.tile).cornerRadius(10)
+                            Text("后备箱").font(.body).foregroundColor(Theme.ink)
+                            Spacer()
+                            Text("点按开启/关闭").font(.caption)
+                                .foregroundColor(Theme.ink3).lineLimit(1)
+                        }.padding(.vertical, 10).contentShape(Rectangle())
                     }
                     menuDivider()
                     Button { state.statusText = "尾翼暂无远程接口（只有蓝牙控制）" } label: {
@@ -1271,8 +1280,14 @@ struct WidgetStatusPage: View {
                     .fixedSize(horizontal: false, vertical: true)
                 ForEach(options, id: \.key) { opt in
                     HStack(spacing: 10) {
-                        Image(systemName: opt.icon)
-                            .frame(width: 24).foregroundColor(Theme.mint)
+                        if opt.key == "trunk" {
+                            TrunkIcon(open: false, color: Theme.mint)
+                                .scaleEffect(0.72)
+                                .frame(width: 28, height: 20)
+                        } else {
+                            Image(systemName: opt.icon)
+                                .frame(width: 24).foregroundColor(Theme.mint)
+                        }
                         Text(opt.title)
                         Spacer()
                         if let idx = buttons.firstIndex(of: opt.key) {

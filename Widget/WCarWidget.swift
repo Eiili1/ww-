@@ -272,8 +272,8 @@ struct WCarWidgetView: View {
                        active: snap.acOn == true,
                        intent: AcCarIntent(on: snap.acOn != true))
         case "trunk":
-            // 后备箱自绘图标：车尾轮廓+尾门，关=尾门合上，开=尾门上掀+箭头，
-            // 一眼能认（SF 的 car.side.fill 太像普通车，模棱两可）
+            // 后备箱自绘图标：轿车侧面线条（溜背+后轮），关=尾盖齐平，开=尾盖上掀
+            // （Shared/TrunkIcon.swift，SF 图标太像普通车，模棱两可）
             trunkButton(open: snap.trunkOpen == true)
         case "find":
             iconButton(icon: "speaker.wave.2.fill",
@@ -317,68 +317,6 @@ struct WCarWidgetView: View {
                                             style: .continuous))
         }
         .buttonStyle(.plain)
-    }
-}
-
-/// 后备箱图标（自绘车尾视角）：关=尾门面板线+把手+尾灯；
-/// 开=尾门上掀（薄荷色盖板）露出黑色开口，一眼能认。
-struct TrunkIcon: View {
-    var open: Bool
-    var color: Color
-    var body: some View {
-        Canvas { ctx, size in
-            let cx = size.width / 2
-            let cy = size.height / 2 + (open ? 3 : 0)
-            func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
-                CGPoint(x: cx + x, y: cy + y)
-            }
-            // 车尾轮廓
-            var body = Path()
-            body.move(to: pt(-7, -7))
-            body.addLine(to: pt(7, -7))
-            body.addLine(to: pt(12, -1))
-            body.addLine(to: pt(12, 7))
-            body.addLine(to: pt(-12, 7))
-            body.addLine(to: pt(-12, -1))
-            body.closeSubpath()
-            ctx.stroke(body, with: .color(color),
-                       style: StrokeStyle(lineWidth: 2.2, lineCap: .round,
-                                          lineJoin: .round))
-            if open {
-                // 上掀的尾门盖板
-                var lid = Path()
-                lid.move(to: pt(-8, -13))
-                lid.addLine(to: pt(8, -13))
-                lid.addLine(to: pt(7, -8))
-                lid.addLine(to: pt(-7, -8))
-                lid.closeSubpath()
-                ctx.fill(lid, with: .color(color))
-                // 露出的后备箱开口
-                var hole = Path()
-                hole.move(to: pt(-7, -6.5))
-                hole.addLine(to: pt(7, -6.5))
-                hole.addLine(to: pt(9, -1))
-                hole.addLine(to: pt(-9, -1))
-                hole.closeSubpath()
-                ctx.fill(hole, with: .color(.black.opacity(0.55)))
-            } else {
-                // 后窗下沿 + 尾门面板线 + 把手
-                var lines = Path()
-                lines.move(to: pt(-6, -4)); lines.addLine(to: pt(6, -4))
-                lines.move(to: pt(-9, 0)); lines.addLine(to: pt(9, 0))
-                lines.move(to: pt(-2.5, 2.5)); lines.addLine(to: pt(2.5, 2.5))
-                ctx.stroke(lines, with: .color(color),
-                           style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
-            }
-            // 尾灯
-            for dx in [-10.0, 7.0] {
-                ctx.fill(Path(roundedRect: CGRect(x: cx + dx, y: cy + 3,
-                                                  width: 3, height: 2),
-                              cornerRadius: 0.8),
-                         with: .color(color))
-            }
-        }
-        .frame(width: 34, height: 26)
     }
 }
 
