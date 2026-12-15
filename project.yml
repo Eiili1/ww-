@@ -58,7 +58,7 @@ targets:
     platform: iOS
     sources:
       - path: Widget
-      - path: Shared
+      - path: Shared/Snapshot.swift
       - path: Sources/Api.swift
       - path: Sources/Config.swift
       - path: Sources/Keychain.swift

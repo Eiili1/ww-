@@ -2,329 +2,140 @@ import AppIntents
 import WidgetKit
 import SwiftUI
 
-/// 桌面小组件（iOS 17 交互式），三种尺寸布局：
-/// 小：电量/续航/进度条 + 四钮；中：参考图式（大电量+闪电续航、进度条、
-/// 右侧自绘车图、驻车/更新时间、位置、底部五钮）；大：中版 + 状态行。
-/// 外观三种（长按小组件 → 编辑小组件切换）：
-/// 智能 = 跟随系统深浅色；透明 = 无底色融入壁纸；深色 = 恒定深藏青。
-/// 数据与 token 走 App Group 共享区；读不到时提示打开 App 同步。
-
-enum WidgetAppearance: String, AppEnum {
-    case smart
-    case transparent
-    case dark
-
-    static var typeDisplayRepresentation: TypeDisplayRepresentation = "外观"
-    static var caseDisplayRepresentations: [WidgetAppearance: DisplayRepresentation] = [
-        .smart: "智能（深浅色跟随系统）",
-        .transparent: "透明",
-        .dark: "深色",
-    ]
-}
-
-struct WCarWidgetConfigIntent: WidgetConfigurationIntent {
-    static var title: LocalizedStringResource = "W控车小组件"
-    static var description = IntentDescription("选择小组件外观：智能跟随系统深浅色、透明、或恒定深色")
-
-    @Parameter(title: "外观", default: .smart)
-    var appearance: WidgetAppearance
-
-    init() { appearance = .smart }
-}
+/// 桌面小组件（iOS 17 交互式）——极简可靠版。
+/// 2026-12-15 实测灰色占位块（系统 placeholder 遮罩）：上一版用了
+/// AppIntentConfiguration 外观配置 + AI 车图 + GeometryReader + 阴影等
+/// 复杂布局，timeline 渲染失败时系统只显示灰块、刷新删重加都无效。
+/// 本版排除全部嫌疑：StaticConfiguration、无图片（SF 图标）、
+/// 无 GeometryReader（固定宽度进度条）、无阴影、无 Link，
+/// 只保留电量/续航/状态/地址 + 四个控车按钮。
+/// 深浅色跟随系统（智能）；透明/深色外观切换待确认渲染稳定后再加回。
 
 struct Entry: TimelineEntry {
     let date: Date
     let snap: CarSnapshot
-    let appearance: WidgetAppearance
 }
 
-struct Provider: AppIntentTimelineProvider {
+struct Provider: TimelineProvider {
     func placeholder(in context: Context) -> Entry {
         Entry(date: Date(),
               snap: CarSnapshot(soc: 92, rangeKm: 410, odoKm: 77655,
                                 locked: true, acOn: false, windowOpen: false,
                                 charging: false, speedKmh: 0,
                                 address: "车辆位置", modelName: "阿尔法S5",
-                                ready: true, updatedAt: Date()),
-              appearance: .smart)
+                                ready: true, updatedAt: Date()))
     }
-    func snapshot(for configuration: WCarWidgetConfigIntent,
-                  in context: Context) async -> Entry {
-        Entry(date: Date(), snap: CarSnapshot.load(),
-              appearance: configuration.appearance)
+    func getSnapshot(in context: Context,
+                     completion: @escaping (Entry) -> Void) {
+        completion(Entry(date: Date(), snap: CarSnapshot.load()))
     }
-    func timeline(for configuration: WCarWidgetConfigIntent,
-                  in context: Context) async -> Timeline<Entry> {
-        let entry = Entry(date: Date(), snap: CarSnapshot.load(),
-                          appearance: configuration.appearance)
-        // 系统预算内约 30 分钟请求刷新一次；数据由 App 刷新时写入共享区并主动 reload，
-        // 小组件控车后也会立即 reload 显示结果
-        let next = Calendar.current.date(byAdding: .minute, value: 30, to: Date()) ?? Date()
-        return Timeline(entries: [entry], policy: .after(next))
+    func getTimeline(in context: Context,
+                     completion: @escaping (Timeline<Entry>) -> Void) {
+        let entry = Entry(date: Date(), snap: CarSnapshot.load())
+        let next = Calendar.current.date(byAdding: .minute, value: 30,
+                                         to: Date()) ?? Date()
+        completion(Timeline(entries: [entry], policy: .after(next)))
     }
 }
-
-// MARK: - 配色（智能跟随系统 / 透明 / 恒定深色）
-
-private struct Palette {
-    var ink: Color        // 主文字
-    var ink2: Color       // 次文字
-    var track: Color      // 进度条底
-    var buttonBg: Color   // 按钮底
-    var carBody: Color
-    var carGlass: Color
-    var shadow: Bool      // 透明模式文字加阴影保证壁纸上可读
-
-    static func resolve(_ appearance: WidgetAppearance, scheme: ColorScheme) -> Palette {
-        switch appearance {
-        case .smart:
-            return Palette(ink: .primary, ink2: .secondary,
-                           track: Color.primary.opacity(0.12),
-                           buttonBg: Color.primary.opacity(0.07),
-                           carBody: scheme == .dark
-                               ? Color(red: 0.62, green: 0.66, blue: 0.72)
-                               : Color(red: 0.42, green: 0.46, blue: 0.52),
-                           carGlass: scheme == .dark
-                               ? Color(red: 0.16, green: 0.20, blue: 0.26)
-                               : Color(red: 0.20, green: 0.26, blue: 0.34),
-                           shadow: false)
-        case .transparent:
-            // 无底色：文字用白色+阴影，多数壁纸上可读
-            return Palette(ink: .white, ink2: Color.white.opacity(0.85),
-                           track: Color.white.opacity(0.35),
-                           buttonBg: Color.white.opacity(0.18),
-                           carBody: Color(red: 0.78, green: 0.81, blue: 0.86),
-                           carGlass: Color(red: 0.18, green: 0.22, blue: 0.28),
-                           shadow: true)
-        case .dark:
-            return Palette(ink: .white, ink2: Color.white.opacity(0.65),
-                           track: Color.white.opacity(0.16),
-                           buttonBg: Color.white.opacity(0.10),
-                           carBody: Color(red: 0.66, green: 0.70, blue: 0.76),
-                           carGlass: Color(red: 0.14, green: 0.18, blue: 0.24),
-                           shadow: false)
-        }
-    }
-}
-
-// MARK: - 侧面车图（AI 生成，透明底）
-
-private struct CarSideView: View {
-    var bodyColor: Color
-    var glassColor: Color
-
-    var body: some View {
-        if let img = CarSideImage.side {
-            Image(uiImage: img).resizable().scaledToFit()
-        } else {
-            Image(systemName: "car.fill")
-                .foregroundColor(bodyColor)
-        }
-    }
-}
-
-// MARK: - 小组件视图
 
 struct WCarWidgetView: View {
     var entry: Entry
     @Environment(\.widgetFamily) private var family
     @Environment(\.colorScheme) private var scheme
 
-    private let mint = Color(red: 0.122, green: 0.659, blue: 0.482)   // #1FA87B
-    private let boltBlue = Color(red: 0.16, green: 0.48, blue: 0.95)
+    private let mint = Color(red: 0.122, green: 0.659, blue: 0.482)
     private let red = Color(red: 0.91, green: 0.42, blue: 0.38)
 
     private var snap: CarSnapshot { entry.snap }
     private var ready: Bool { snap.ready == true }
-    private var pal: Palette { Palette.resolve(entry.appearance, scheme: scheme) }
+    private var ink: Color { scheme == .dark ? .white : .black }
+    private var ink2: Color { ink.opacity(0.6) }
+    private var buttonBg: Color { ink.opacity(0.08) }
 
     var body: some View {
-        Group {
-            switch family {
-            case .systemSmall: smallLayout
-            case .systemLarge: largeLayout
-            default: mediumLayout
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .shadow(color: pal.shadow ? Color.black.opacity(0.45) : .clear,
-                radius: pal.shadow ? 3 : 0, y: 1)
-        .containerBackground(for: .widget) { background }
-    }
-
-    @ViewBuilder
-    private var background: some View {
-        switch entry.appearance {
-        case .smart: Color(.systemBackground)   // 智能深浅色跟随系统
-        case .transparent: Color.clear          // 透明模式融入壁纸
-        case .dark: Color(red: 0.07, green: 0.10, blue: 0.16)
-        }
-    }
-
-    // MARK: 三种尺寸布局
-
-    private var smallLayout: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            socLine(size: 36)
-            progressBar
-            statusLine
-            Spacer(minLength: 0)
-            if ready { buttonRow(includeOpen: false) } else { syncHint }
-        }
-    }
-
-    private var mediumLayout: some View {
         VStack(alignment: .leading, spacing: 7) {
-            HStack(alignment: .top, spacing: 6) {
-                VStack(alignment: .leading, spacing: 6) {
-                    socLine(size: 37)
-                    progressBar.frame(width: 148)
-                    statusLine
-                }
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(snap.soc.map { "\(Int($0.rounded()))%" } ?? "--%")
+                    .font(.system(size: family == .systemSmall ? 34 : 38,
+                                  weight: .semibold, design: .rounded))
+                    .foregroundColor(ink)
+                Image(systemName: snap.charging == true ? "bolt.fill" : "bolt")
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundColor(mint)
+                Text(snap.rangeKm.map { "\(Int($0.rounded())) km" } ?? "-- km")
+                    .font(.system(size: 17, weight: .medium, design: .rounded))
+                    .foregroundColor(ink2)
                 Spacer(minLength: 0)
-                CarSideView(bodyColor: pal.carBody, glassColor: pal.carGlass)
-                    .frame(width: 140, height: 52)
-                    .padding(.top, 2)
+                Image(systemName: "car.fill")
+                    .font(.system(size: 22))
+                    .foregroundColor(ink2)
             }
-            addressLine
-            if ready { buttonRow(includeOpen: true) } else { syncHint }
-            actionLine
-        }
-    }
-
-    private var largeLayout: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top, spacing: 10) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(snap.modelName ?? "W控车")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundColor(pal.ink)
-                    socLine(size: 48)
-                    progressBar.frame(width: 178)
-                    statusLine
-                }
-                Spacer(minLength: 0)
-                CarSideView(bodyColor: pal.carBody, glassColor: pal.carGlass)
-                    .frame(width: 168, height: 64)
-            }
-            addressLine
-            HStack(spacing: 14) {
-                chip(icon: snap.locked == true ? "lock.fill" : "lock.open.fill",
-                     text: snap.locked == true ? "已锁车" : "未锁车",
-                     active: snap.locked == true)
-                chip(icon: "snowflake",
-                     text: snap.acOn == true ? "空调开" : "空调关",
-                     active: snap.acOn == true)
-                chip(icon: "square.grid.2x2",
-                     text: snap.windowOpen == true ? "车窗开" : "车窗关",
-                     active: snap.windowOpen == true)
-                chip(icon: "gauge.with.needle",
-                     text: snap.odoKm.map { "\(Int($0.rounded())) km" } ?? "-- km",
-                     active: false)
+            progressBar
+            Text(statusText)
+                .font(.caption)
+                .foregroundColor(ink2)
+                .lineLimit(1)
+            if family != .systemSmall {
+                Text(snap.address?.isEmpty == false
+                     ? snap.address! : "位置未知，打开 App 刷新")
+                    .font(.caption)
+                    .foregroundColor(ink2)
+                    .lineLimit(1)
             }
             Spacer(minLength: 0)
-            if ready { buttonRow(includeOpen: true) } else { syncHint }
-            actionLine
-        }
-    }
-
-    // MARK: 零件
-
-    private func socLine(size: CGFloat) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(snap.soc.map { "\(Int($0.rounded()))%" } ?? "--%")
-                .font(.system(size: size, weight: .semibold, design: .rounded))
-                .monospacedDigit()
-                .foregroundColor(pal.ink)
-                .lineLimit(1).minimumScaleFactor(0.7)
-            Image(systemName: snap.charging == true ? "bolt.fill" : "bolt")
-                .font(.system(size: size * 0.5, weight: .bold))
-                .foregroundColor(snap.charging == true ? mint : boltBlue)
-            Text(snap.rangeKm.map { "\(Int($0.rounded())) km" } ?? "-- km")
-                .font(.system(size: size * 0.48, weight: .medium, design: .rounded))
-                .foregroundColor(pal.ink2)
-                .lineLimit(1).minimumScaleFactor(0.7)
-        }
-    }
-
-    private var progressBar: some View {
-        GeometryReader { geo in
-            ZStack(alignment: .leading) {
-                Capsule().fill(pal.track)
-                Capsule()
-                    .fill((snap.soc ?? 0) <= 20 ? red : mint)
-                    .frame(width: geo.size.width * CGFloat(min(max(snap.soc ?? 0, 0), 100)) / 100)
+            if ready {
+                buttonRow
+            } else {
+                Text(snap.soc == nil
+                     ? "打开 W控车刷新车况后同步"
+                     : "打开 W控车刷新一次车况")
+                    .font(.caption)
+                    .foregroundColor(ink2)
+            }
+            if let action = snap.lastAction, let at = snap.lastActionAt,
+               Date().timeIntervalSince(at) < 3600 {
+                Text(action)
+                    .font(.caption2)
+                    .foregroundColor(action.contains("成功") ? mint : red)
+                    .lineLimit(1)
             }
         }
-        .frame(height: 5)
+        .containerBackground(for: .widget) {
+            scheme == .dark
+                ? Color(red: 0.07, green: 0.10, blue: 0.16)
+                : Color.white
+        }
+    }
+
+    /// 固定宽度进度条（不用 GeometryReader，避免归档渲染问题）
+    private var progressBar: some View {
+        let total: CGFloat = family == .systemSmall ? 120 : 300
+        let frac = CGFloat(min(max(snap.soc ?? 0, 0), 100)) / 100
+        return ZStack(alignment: .leading) {
+            Capsule().fill(ink.opacity(0.12))
+                .frame(width: total, height: 5)
+            Capsule().fill((snap.soc ?? 0) <= 20 ? red : mint)
+                .frame(width: max(total * frac, 5), height: 5)
+        }
     }
 
     private var statusText: String {
-        if snap.charging == true { return "充电中" }
-        if let v = snap.speedKmh, v > 1 { return "行驶中 \(Int(v.rounded())) km/h" }
-        return "已驻车"
-    }
-
-    private var statusLine: some View {
-        HStack(spacing: 5) {
-            Text(statusText)
-                .font(.caption.weight(.medium))
-                .foregroundColor(pal.ink2)
-            if let t = snap.updatedAt {
-                Text("更新于 \(t, style: .time)")
-                    .font(.caption)
-                    .foregroundColor(pal.ink2)
-                Image(systemName: "arrow.clockwise")
-                    .font(.caption2)
-                    .foregroundColor(pal.ink2)
-            }
+        var s: String
+        if snap.charging == true { s = "充电中" }
+        else if let v = snap.speedKmh, v > 1 {
+            s = "行驶中 \(Int(v.rounded())) km/h"
+        } else { s = "已驻车" }
+        s += snap.locked == true ? " · 已锁车" : " · 未锁车"
+        if let t = snap.updatedAt {
+            let f = DateFormatter()
+            f.dateFormat = "HH:mm"
+            s += " · 更新于 \(f.string(from: t))"
         }
-        .lineLimit(1).minimumScaleFactor(0.8)
+        return s
     }
 
-    private var addressLine: some View {
-        HStack(spacing: 4) {
-            Image(systemName: "mappin.and.ellipse")
-                .font(.caption)
-            Text(snap.address?.isEmpty == false ? snap.address! : "位置未知，打开 App 刷新")
-                .font(.caption)
-                .lineLimit(1).minimumScaleFactor(0.8)
-        }
-        .foregroundColor(pal.ink2)
-    }
-
-    private func chip(icon: String, text: String, active: Bool) -> some View {
-        HStack(spacing: 4) {
-            Image(systemName: icon).font(.caption2.weight(.semibold))
-            Text(text).font(.caption.weight(.medium))
-        }
-        .foregroundColor(active ? mint : pal.ink2)
-        .lineLimit(1).minimumScaleFactor(0.8)
-    }
-
-    @ViewBuilder
-    private var actionLine: some View {
-        if let action = snap.lastAction, let at = snap.lastActionAt,
-           Date().timeIntervalSince(at) < 3600 {
-            Text(action)
-                .font(.caption2)
-                .foregroundColor(action.contains("成功") ? mint : red)
-                .lineLimit(1).minimumScaleFactor(0.8)
-        }
-    }
-
-    private var syncHint: some View {
-        Text(snap.soc == nil
-             ? "还没同步到数据：打开 W控车 → 更多 → 桌面小组件，看同步状态；同步后删掉本小组件重新添加"
-             : "数据已同步但登录态未同步：打开 W控车刷新一次车况")
-            .font(.caption)
-            .foregroundColor(pal.ink2)
-            .fixedSize(horizontal: false, vertical: true)
-    }
-
-    /// 底部一排图标按钮：锁车切换 / 空调 / 车窗 / 寻车 / 打开 App
-    private func buttonRow(includeOpen: Bool) -> some View {
-        HStack(spacing: family == .systemSmall ? 6 : 8) {
+    private var buttonRow: some View {
+        HStack(spacing: 8) {
             iconButton(icon: snap.locked == true ? "lock.fill" : "lock.open.fill",
                        active: snap.locked == true,
                        intent: LockCarIntent(lock: snap.locked != true))
@@ -337,29 +148,20 @@ struct WCarWidgetView: View {
             iconButton(icon: "speaker.wave.2.fill",
                        active: false,
                        intent: FindCarIntent())
-            if includeOpen {
-                Link(destination: URL(string: "wcar://open")!) {
-                    Image(systemName: "arrow.up.forward.square")
-                        .font(.system(size: 18, weight: .medium))
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 40)
-                        .background(pal.buttonBg)
-                        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
-                        .foregroundColor(pal.ink)
-                }
-            }
         }
     }
 
-    private func iconButton<I: AppIntent>(icon: String, active: Bool, intent: I) -> some View {
+    private func iconButton<I: AppIntent>(icon: String, active: Bool,
+                                          intent: I) -> some View {
         Button(intent: intent) {
             Image(systemName: icon)
                 .font(.system(size: 18, weight: .medium))
                 .frame(maxWidth: .infinity)
                 .frame(height: 40)
-                .background(active ? mint.opacity(0.16) : pal.buttonBg)
-                .foregroundColor(active ? mint : pal.ink)
-                .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                .background(active ? mint.opacity(0.16) : buttonBg)
+                .foregroundColor(active ? mint : ink)
+                .clipShape(RoundedRectangle(cornerRadius: 13,
+                                            style: .continuous))
         }
         .buttonStyle(.plain)
     }
@@ -368,13 +170,11 @@ struct WCarWidgetView: View {
 @main
 struct WCarWidget: Widget {
     var body: some WidgetConfiguration {
-        AppIntentConfiguration(kind: "WCarWidget",
-                               intent: WCarWidgetConfigIntent.self,
-                               provider: Provider()) { entry in
+        StaticConfiguration(kind: "WCarWidget", provider: Provider()) { entry in
             WCarWidgetView(entry: entry)
         }
         .configurationDisplayName("W控车")
-        .description("电量、续航、位置，桌面直接锁车/空调/车窗/寻车。长按可切换智能/透明/深色外观")
+        .description("电量、续航、位置，桌面直接锁车/空调/车窗/寻车")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     }
 }
