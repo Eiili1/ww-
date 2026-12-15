@@ -18,6 +18,10 @@ struct CarState {
     var chargePowerKw: Double?
     var chargeLeftMin: Double?
     var tireText: String?
+    var tiresKpa: [Double?] = [nil, nil, nil, nil]  // LF RF LB RB，kPa
+    var chargeLimit: Double?
+    var batteryTemp: Double?
+    var chargeCurrent: Double?
     var latitude: Double?
     var longitude: Double?
     var updatedText: String?
@@ -78,13 +82,27 @@ struct CarState {
         if let p = s.chargePowerKw, p > 0 { s.charging = true }
         else if !chargeCodes.isEmpty { s.charging = chargeCodes.contains { $0 != "0" } }
 
-        // 胎压：安卓版取 status.S105 对象 LF/RF/LB/RB（单位 kPa 量级）
+        // 胎压：status.S105 每轮是嵌套对象 {TPV: 227}（安卓 l0 逻辑），
+        // 也兼容直接数值/字符串；值<10 视为 bar 转 kPa
         if let s105 = deepFind(json, keys: ["S105"]) as? [String: Any] {
-            let vals = ["LF", "RF", "LB", "RB"].map { anyDouble(s105[$0]) }
-            if vals.allSatisfy({ $0 != nil && $0! > 0 }) {
-                s.tireText = vals.map { String(format: "%.0f", $0!) }.joined(separator: " / ") + " kPa"
+            func tireVal(_ key: String) -> Double? {
+                var v: Any? = s105[key] ?? s105[key.lowercased()]
+                if let dict = v as? [String: Any] {
+                    v = dict["TPV"] ?? dict["tpv"] ?? dict["value"]
+                }
+                guard var d = anyDouble(v), d > 0 else { return nil }
+                if d < 10 { d *= 100 }
+                return d
+            }
+            s.tiresKpa = ["LF", "RF", "LB", "RB"].map(tireVal)
+            if s.tiresKpa.allSatisfy({ $0 != nil }) {
+                s.tireText = s.tiresKpa.map { String(format: "%.2f", $0! / 100) }
+                    .joined(separator: " / ")
             }
         }
+        s.chargeLimit = num(["chargeLimit", "chargingLimit", "socLimit", "targetSoc"])
+        s.batteryTemp = num(["batteryTemperature", "battTemp", "packTemperature"])
+        s.chargeCurrent = num(["current", "chargeCurrent", "chrgCurrent"])
         if s.tireText == nil {
             var tires: [String] = []
             for k in ["tirePressureLF", "tirePressureRF", "tirePressureLR", "tirePressureRR"] {
