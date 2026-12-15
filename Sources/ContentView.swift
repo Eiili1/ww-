@@ -985,9 +985,9 @@ struct MorePage: View {
                         menuRow(icon: "wind", title: "尾翼", note: "暂无远程接口")
                     }
                     menuDivider()
-                    Button { state.statusText = "蓝牙钥匙暂不支持" } label: {
-                        menuRow(icon: "antenna.radiowaves.left.and.right",
-                                title: "蓝牙钥匙", note: "iOS 暂不支持")
+                    MenuLink(icon: "antenna.radiowaves.left.and.right",
+                             title: "蓝牙扫描", note: "钥匙验证") {
+                        BluetoothScanPage()
                     }
                 }.card()
                 sectionTitle("设置")
