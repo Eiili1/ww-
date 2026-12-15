@@ -23,6 +23,55 @@ let carPaints: [CarPaint] = [
     CarPaint(id: 4, name: "幻视白", ui: UIColor(red: 0.85, green: 0.88, blue: 0.91, alpha: 1)),
 ]
 
+/// 3D 页背景档位（悬浮按钮循环切换，AppStorage 记住）
+enum Car3DBackground: Int, CaseIterable, Identifiable {
+    case auto, darkStage, lightHall, mintGradient, sunsetGradient
+    var id: Int { rawValue }
+    var title: String {
+        switch self {
+        case .auto: return "自动"
+        case .darkStage: return "深色展台"
+        case .lightHall: return "浅色展厅"
+        case .mintGradient: return "薄荷渐变"
+        case .sunsetGradient: return "落日渐变"
+        }
+    }
+    var icon: String {
+        switch self {
+        case .auto: return "circle.lefthalf.filled"
+        case .darkStage: return "moon.fill"
+        case .lightHall: return "sun.max.fill"
+        case .mintGradient: return "leaf.fill"
+        case .sunsetGradient: return "sunset.fill"
+        }
+    }
+    /// 渐变三色 + 反射地面色 + 是否深色（环境高光强度用）
+    func palette(systemDark: Bool)
+        -> (top: UIColor, mid: UIColor, bot: UIColor, floor: UIColor, dark: Bool) {
+        func c(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat) -> UIColor {
+            UIColor(red: r, green: g, blue: b, alpha: 1)
+        }
+        switch self {
+        case .auto:
+            return systemDark
+                ? Car3DBackground.darkStage.palette(systemDark: true)
+                : Car3DBackground.lightHall.palette(systemDark: false)
+        case .darkStage:
+            return (c(0.05, 0.08, 0.14), c(0.10, 0.14, 0.22),
+                    c(0.03, 0.04, 0.07), c(0.05, 0.07, 0.11), true)
+        case .lightHall:
+            return (c(0.82, 0.87, 0.92), c(0.93, 0.95, 0.96),
+                    c(0.78, 0.81, 0.84), c(0.80, 0.83, 0.86), false)
+        case .mintGradient:
+            return (c(0.03, 0.16, 0.15), c(0.06, 0.30, 0.26),
+                    c(0.02, 0.08, 0.09), c(0.04, 0.13, 0.12), true)
+        case .sunsetGradient:
+            return (c(0.16, 0.10, 0.22), c(0.55, 0.28, 0.30),
+                    c(0.10, 0.06, 0.12), c(0.14, 0.09, 0.14), true)
+        }
+    }
+}
+
 enum Car3DMode: String, CaseIterable, Identifiable {
     case rotate, control, draw
     var id: String { rawValue }
@@ -66,6 +115,7 @@ struct Car3DPage: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dismiss) private var dismiss
     @AppStorage("car3d.paint") private var paintIndex = 1
+    @AppStorage("car3d.background") private var backgroundIndex = 0
     @State private var mode: Car3DMode = .rotate
     @State private var confirm: ConfirmKind?
     @State private var brushIndex = 0
@@ -89,13 +139,17 @@ struct Car3DPage: View {
     private var paint: CarPaint {
         carPaints[min(max(paintIndex, 0), carPaints.count - 1)]
     }
+    private var background: Car3DBackground {
+        Car3DBackground(rawValue: backgroundIndex) ?? .auto
+    }
 
     // 整页沉浸：车模全屏铺满（背景展台全屏），隐藏导航栏与底部标签栏，
     // 返回 / 模式 / 颜色 / 状态芯片全部液态玻璃悬浮在车模上。
     var body: some View {
         ZStack {
             CarSceneView(paint: paint.ui,
-                         dark: scheme == .dark,
+                         background: background,
+                         systemDark: scheme == .dark,
                          mode: mode,
                          brushIndex: brushIndex,
                          brushSize: brushSize,
@@ -111,6 +165,7 @@ struct Car3DPage: View {
             VStack(spacing: 10) {
                 topBar
                 modeBar
+                backgroundBar
                 Spacer().allowsHitTesting(false)
                 statusChips.allowsHitTesting(false)
                 bottomPanel
@@ -170,6 +225,27 @@ struct Car3DPage: View {
                                          interactive: true)
                     }
                 }
+            }
+        }
+    }
+
+    /// 背景切换悬浮按钮：点按循环五档，选择记住
+    private var backgroundBar: some View {
+        HStack {
+            Spacer()
+            Button {
+                backgroundIndex = (backgroundIndex + 1)
+                    % Car3DBackground.allCases.count
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: background.icon)
+                        .font(.caption.weight(.semibold))
+                    Text("背景 · \(background.title)")
+                        .font(.caption)
+                }
+                .foregroundColor(Theme.ink)
+                .padding(.horizontal, 12).padding(.vertical, 8)
+                .liquidGlass(cornerRadius: 18, interactive: true)
             }
         }
     }
@@ -322,7 +398,8 @@ struct Car3DPage: View {
 
 struct CarSceneView: UIViewRepresentable {
     var paint: UIColor
-    var dark: Bool
+    var background: Car3DBackground
+    var systemDark: Bool
     var mode: Car3DMode
     var brushIndex: Int
     var brushSize: Double
@@ -390,8 +467,8 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         self.view = view
         view.scene = scene
         view.backgroundColor = .clear
-        scene.background.contents = gradientImage(dark: true)
-        scene.lightingEnvironment.contents = gradientImage(dark: true)
+        scene.background.contents = gradientImage(Car3DBackground.darkStage.palette(systemDark: true))
+        scene.lightingEnvironment.contents = gradientImage(Car3DBackground.darkStage.palette(systemDark: true))
         scene.lightingEnvironment.intensity = 0.8
 
         let cam = SCNCamera()
@@ -455,12 +532,11 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         bodyMaterial.diffuse.contents = UIColor(
             red: 0.45 + 0.55 * r, green: 0.45 + 0.55 * g,
             blue: 0.45 + 0.55 * b, alpha: 1)
-        scene.background.contents = gradientImage(dark: p.dark)
-        scene.lightingEnvironment.contents = gradientImage(dark: p.dark)
-        // 反射地面颜色跟随深浅色，与背景渐变下部融合
-        floorMaterial.diffuse.contents = p.dark
-            ? UIColor(red: 0.05, green: 0.07, blue: 0.11, alpha: 1)
-            : UIColor(red: 0.80, green: 0.83, blue: 0.86, alpha: 1)
+        let palette = p.background.palette(systemDark: p.systemDark)
+        scene.background.contents = gradientImage(palette)
+        scene.lightingEnvironment.contents = gradientImage(palette)
+        // 反射地面颜色跟随背景档位，与渐变下部融合
+        floorMaterial.diffuse.contents = palette.floor
         // 锁车折叠后视镜 / 解锁展开
         let fold: Float = p.locked ? 0.55 : 0.0
         mirrorL?.eulerAngles.y = fold
@@ -476,17 +552,14 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         lastClearToken = p.clearToken
     }
 
-    private func gradientImage(dark: Bool) -> UIImage {
+    private func gradientImage(
+        _ palette: (top: UIColor, mid: UIColor, bot: UIColor,
+                    floor: UIColor, dark: Bool)) -> UIImage {
         let size = CGSize(width: 512, height: 256)
         let renderer = UIGraphicsImageRenderer(size: size)
         return renderer.image { ctx in
-            let top = dark ? UIColor(red: 0.05, green: 0.08, blue: 0.14, alpha: 1)
-                           : UIColor(red: 0.82, green: 0.87, blue: 0.92, alpha: 1)
-            let mid = dark ? UIColor(red: 0.10, green: 0.14, blue: 0.22, alpha: 1)
-                           : UIColor(red: 0.93, green: 0.95, blue: 0.96, alpha: 1)
-            let bot = dark ? UIColor(red: 0.03, green: 0.04, blue: 0.07, alpha: 1)
-                           : UIColor(red: 0.78, green: 0.81, blue: 0.84, alpha: 1)
-            let colors = [top.cgColor, mid.cgColor, bot.cgColor] as CFArray
+            let colors = [palette.top.cgColor, palette.mid.cgColor,
+                          palette.bot.cgColor] as CFArray
             let space = CGColorSpaceCreateDeviceRGB()
             if let grad = CGGradient(colorsSpace: space, colors: colors,
                                      locations: [0, 0.55, 1]) {
@@ -495,7 +568,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
                     end: CGPoint(x: 0, y: size.height), options: [])
             }
             // 环境高光带（车漆反射用）
-            ctx.cgContext.setFillColor(UIColor.white.withAlphaComponent(dark ? 0.55 : 0.8).cgColor)
+            ctx.cgContext.setFillColor(UIColor.white.withAlphaComponent(palette.dark ? 0.55 : 0.8).cgColor)
             ctx.cgContext.fill(CGRect(x: 40, y: 52, width: 180, height: 16))
             ctx.cgContext.fill(CGRect(x: 300, y: 70, width: 130, height: 10))
         }
