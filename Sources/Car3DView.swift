@@ -393,7 +393,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
 
         let cam = SCNCamera()
         cam.fieldOfView = 55
-        cam.fovDirection = .vertical
+        cam.projectionDirection = .vertical
         cam.zNear = 0.1
         cam.zFar = 60
         cameraNode.camera = cam
