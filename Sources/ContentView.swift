@@ -267,11 +267,16 @@ struct MainTabView: View {
             await loadAddress()
         }
         .onChange(of: scenePhase) { phase in
-            // 回到前台立即拉最新车况，不等 60 秒自动刷新
+            // 回到前台立即拉最新车况，不等 60 秒自动刷新；
+            // refreshOnForeground 内部确保定时器存活+按新鲜度补刷
             if phase == .active {
                 ArcApi.prewarm()
-                Task { await state.refresh(silent: true) }
+                state.refreshOnForeground()
             }
+        }
+        .onChange(of: tab) { _ in
+            // 切标签页静默补刷（数据够新时内部跳过，不连发）
+            state.refreshOnTabChange()
         }
         .onChange(of: state.car?.latitude) { _ in Task { await loadAddress() } }
         .confirmationDialog(confirm.map { "确认\($0.name)？" } ?? "",

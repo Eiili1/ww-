@@ -29,7 +29,8 @@ final class AppState: ObservableObject {
     /// 最近一次成功刷新车况的本地时间（与车辆数据时间区分显示）
     @Published var lastRefreshAt: Date?
     @Published var immersive3D = false   // 3D看车整页沉浸时藏顶部状态行
-    private var autoRefreshTask: Task<Void, Never>?
+    private var autoRefreshTimer: Timer?
+    private var lastAutoRefreshAt: Date?
     private var refreshing = false
 
     init() {
@@ -51,20 +52,46 @@ final class AppState: ObservableObject {
         startAutoRefresh()
     }
 
-    /// 常规自动刷新：App 前台时每 60 秒拉一次最新车况（充电采样之外也刷）。
-    /// 回前台立即刷新在 ContentView 的 scenePhase 里触发。
-    /// 后台 iOS 会挂起定时器，回前台靠 scenePhase 立即补刷。
+    /// 常规自动刷新：App 前台时每 60 秒拉一次最新车况。
+    /// 用主运行循环 Timer（common 模式，滚动页面时也不停），
+    /// 不再用 Task.sleep 循环——此前实测只有重开 App 才刷一次，
+    /// 后续定时没生效。回前台/切标签页另有补刷入口（见下）。
     func startAutoRefresh() {
-        guard autoRefreshTask == nil else { return }
-        autoRefreshTask = Task { [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 60_000_000_000)
-                guard let self else { break }
-                if self.phase == .ready && !self.busy {
-                    await self.refresh(silent: true)
-                }
-            }
+        guard autoRefreshTimer == nil else { return }
+        let timer = Timer(timeInterval: 60, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.autoRefreshTick() }
         }
+        RunLoop.main.add(timer, forMode: .common)
+        autoRefreshTimer = timer
+    }
+
+    /// 定时 tick：只在前台、已登录时刷；距上次自动刷新尝试不足 50 秒跳过，
+    /// 避免和回前台/切页补刷叠在一起连发。不看 busy——busy 可能被手动
+    /// 刷新占着，真正的防重入是 performRefresh 里的 refreshing 标记。
+    private func autoRefreshTick() {
+        guard phase == .ready,
+              UIApplication.shared.applicationState == .active else { return }
+        if let last = lastAutoRefreshAt, Date().timeIntervalSince(last) < 50 { return }
+        lastAutoRefreshAt = Date()
+        Task { await refresh(silent: true) }
+    }
+
+    /// 回前台：确保定时器还在（被系统回收就重建），数据旧于 30 秒立即补刷。
+    func refreshOnForeground() {
+        startAutoRefresh()
+        guard phase == .ready else { return }
+        if let at = lastRefreshAt, Date().timeIntervalSince(at) < 30 { return }
+        lastAutoRefreshAt = Date()
+        Task { await refresh(silent: true) }
+    }
+
+    /// 切标签页：数据旧于 15 秒就静默补刷（快速来回切不连发）。
+    func refreshOnTabChange() {
+        guard phase == .ready else { return }
+        if let at = lastRefreshAt, Date().timeIntervalSince(at) < 15 { return }
+        if let last = lastAutoRefreshAt, Date().timeIntervalSince(last) < 15 { return }
+        lastAutoRefreshAt = Date()
+        Task { await refresh(silent: true) }
     }
 
     /// 把登录态/车况写进 App Group 共享区供小组件读取，并生成诊断文案。
@@ -282,10 +309,18 @@ final class AppState: ObservableObject {
             }
             syncWidgetSnapshot(car: state)
             lastRefreshAt = Date()
-            if silent && (statusText.contains("已取消") || statusText.contains("正在刷新")) {
+            // 静默自动刷新成功也要让时间动起来（状态行+主页「已刷新」），
+            // 否则用户看不出在自动刷；但不覆盖控车回执等重要提示。
+            if silent && (statusText.isEmpty || statusText.contains("已取消")
+                          || statusText.contains("正在刷新")
+                          || statusText.contains("车况已更新")) {
                 let fmt = DateFormatter()
                 fmt.dateFormat = "HH:mm"
-                statusText = "车况已更新（\(fmt.string(from: Date())) 刷新）"
+                var msg = "车况已更新（\(fmt.string(from: Date())) 刷新）"
+                if let t = state.updatedText, t.count >= 16 {
+                    msg += "，车辆数据 \(String(t.dropFirst(11).prefix(5)))"
+                }
+                statusText = msg
             }
             if !silent {
                 let fmt = DateFormatter()
