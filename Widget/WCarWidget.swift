@@ -68,6 +68,7 @@ struct WCarWidgetView: View {
     private var ink2: Color { ink.opacity(0.6) }
     private var buttonBg: Color { transparent ? Color.white.opacity(0.18) : ink.opacity(0.08) }
     private var isSmall: Bool { family == .systemSmall }
+    private var isMedium: Bool { family == .systemMedium }
     private var style: String { snap.widgetStyle ?? "smart" }
     private var transparent: Bool { style == "transparent" }
     private var forceDark: Bool { style == "dark" }
@@ -78,22 +79,24 @@ struct WCarWidgetView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        // 中号加实时位置行：整体行高/间距收紧一档塞下地址，
+        // 小号不显示地址保持原布局，大号地址+里程不变
+        VStack(alignment: .leading, spacing: isMedium ? 4 : 6) {
             headerRow
-                .frame(height: isSmall ? 44 : 58)
+                .frame(height: isSmall ? 44 : (isMedium ? 46 : 58))
             progressBar
-                .frame(height: 5)
+                .frame(height: isMedium ? 4 : 5)
             Text(statusText)
                 .font(isSmall ? .caption2 : .caption)
                 .minimumScaleFactor(0.8)
                 .foregroundColor(ink2)
                 .lineLimit(1)
-                .frame(height: 16, alignment: .leading)
+                .frame(height: isMedium ? 14 : 16, alignment: .leading)
+            if isMedium {
+                addressRow
+            }
             if family == .systemLarge {
-                Text(snap.address?.isEmpty == false
-                     ? snap.address! : "位置未知，打开 App 刷新")
-                    .font(.caption).foregroundColor(ink2).lineLimit(1)
-                    .frame(height: 16, alignment: .leading)
+                addressRow
                 Text(snap.odoKm.map { "总里程 \(Int($0.rounded())) km" } ?? "总里程 --")
                     .font(.caption).foregroundColor(ink2).lineLimit(1)
                     .frame(height: 16, alignment: .leading)
@@ -101,23 +104,23 @@ struct WCarWidgetView: View {
             }
             if ready {
                 buttonRow
-                    .frame(height: 40)
+                    .frame(height: isMedium ? 36 : 40)
             } else {
                 Text("打开 W控车刷新车况后同步")
                     .font(.caption)
                     .foregroundColor(ink2)
                     .lineLimit(1)
-                    .frame(height: 40, alignment: .leading)
+                    .frame(height: isMedium ? 36 : 40, alignment: .leading)
             }
             // 结果行固定高度占位：提示几秒后消失，整体比例不变
             Text(actionText)
                 .font(.caption2)
                 .foregroundColor(actionColor)
                 .lineLimit(1)
-                .frame(height: 14, alignment: .leading)
+                .frame(height: isMedium ? 12 : 14, alignment: .leading)
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.vertical, isMedium ? 8 : 10)
         .shadow(color: transparent ? .black.opacity(0.45) : .clear,
                 radius: transparent ? 3 : 0, y: 1)
         .containerBackground(for: .widget) {
@@ -131,12 +134,25 @@ struct WCarWidgetView: View {
         }
     }
 
+    private var addressRow: some View {
+        HStack(spacing: 4) {
+            Image(systemName: "location.fill")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundColor(mint)
+            Text(snap.address?.isEmpty == false
+                 ? snap.address! : "位置未知，打开 App 刷新")
+                .font(.caption).foregroundColor(ink2)
+                .lineLimit(1).truncationMode(.tail)
+        }
+        .frame(height: isMedium ? 14 : 16, alignment: .leading)
+    }
+
     private var headerRow: some View {
         HStack(alignment: .center, spacing: 6) {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
                     Text(snap.soc.map { "\(Int($0.rounded()))%" } ?? "--%")
-                        .font(.system(size: isSmall ? 25 : 34,
+                        .font(.system(size: isSmall ? 25 : (isMedium ? 30 : 34),
                                       weight: .semibold, design: .rounded))
                         .foregroundColor(ink)
                         .lineLimit(1)
@@ -160,10 +176,10 @@ struct WCarWidgetView: View {
                 Image(uiImage: img)
                     .resizable()
                     .scaledToFit()
-                    .frame(width: isSmall ? 62 : 140,
-                           height: isSmall ? 40 : 56)
+                    .frame(width: isSmall ? 62 : (isMedium ? 128 : 140),
+                           height: isSmall ? 40 : (isMedium ? 46 : 56))
                     // 车图下移，离小组件顶部留距
-                    .offset(y: isSmall ? 5 : 9)
+                    .offset(y: isSmall ? 5 : (isMedium ? 6 : 9))
             }
         }
     }
@@ -280,7 +296,7 @@ struct WCarWidgetView: View {
                 .font(.system(size: 18, weight: .medium))
                 .contentTransition(.symbolEffect(.replace))
                 .frame(maxWidth: .infinity)
-                .frame(height: 40)
+                .frame(height: isMedium ? 36 : 40)
                 .background(active ? mint.opacity(0.16) : buttonBg)
                 .foregroundColor(active ? mint : ink)
                 .clipShape(RoundedRectangle(cornerRadius: 13,
