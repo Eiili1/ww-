@@ -13,6 +13,18 @@ enum WidgetControl {
             record("未同步：打开 W控车登录并刷新车况后再试", control: control, ok: false)
             throw ApiError("还没同步登录信息：请打开 W控车，登录并刷新一次车况，再用小组件控车")
         }
+        // 先乐观更新小组件显示（点了立刻变状态），回执失败再由 record 纠正文案
+        var snap = CarSnapshot.load()
+        switch control {
+        case .lock(let l): snap.locked = l
+        case .ac(let on, _): snap.acOn = on
+        case .window(let o): snap.windowOpen = o
+        default: break
+        }
+        snap.lastAction = "\(control.name)：已发送，执行中…"
+        snap.lastActionAt = Date()
+        snap.save()
+        WidgetCenter.shared.reloadAllTimelines()
         do {
             // 小组件扩展执行时间有限，回执最多等 18 秒；
             // 超时文案会说明已下发、打开 App 确认

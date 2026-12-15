@@ -250,6 +250,7 @@ struct MainTabView: View {
         .onChange(of: scenePhase) { phase in
             // 回到前台立即拉最新车况，不等 60 秒自动刷新
             if phase == .active {
+                ArcApi.prewarm()
                 Task { await state.refresh(silent: true) }
             }
         }

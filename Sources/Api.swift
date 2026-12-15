@@ -70,6 +70,40 @@ func anyDouble(_ v: Any?) -> Double? {
 }
 
 enum ArcApi {
+    /// 专用连接池：keep-alive 复用 TLS 连接（默认 shared 每次冷启动要重新握手，
+    /// 开关锁第一下明显慢）。不等待网络恢复（waitsForConnectivity=false，
+    /// 没网立刻报错而不是挂着），超时收紧到 10 秒。
+    static let session: URLSession = {
+        let cfg = URLSessionConfiguration.default
+        cfg.waitsForConnectivity = false
+        cfg.timeoutIntervalForRequest = 10
+        cfg.timeoutIntervalForResource = 30
+        cfg.httpMaximumConnectionsPerHost = 6
+        cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
+        return URLSession(configuration: cfg)
+    }()
+
+    private static var lastPrewarm = Date.distantPast
+    private static let prewarmLock = NSLock()
+
+    /// 预热连接：App 启动/回前台时先跟两个服务器建好 TLS 连接，
+    /// 用户点开关锁时指令直接走已建好的连接，省掉 DNS+TCP+TLS 握手（约 0.3~1 秒）。
+    /// 60 秒内只预热一次，不刷接口（HEAD 请求，不带 token、不触发业务）。
+    static func prewarm() {
+        prewarmLock.lock()
+        let now = Date()
+        guard now.timeIntervalSince(lastPrewarm) > 60 else { prewarmLock.unlock(); return }
+        lastPrewarm = now
+        prewarmLock.unlock()
+        for host in ["https://mg.arcfox.cn/", "https://sdkserver-n5.bjev.com.cn/"] {
+            guard let url = URL(string: host) else { continue }
+            var req = URLRequest(url: url)
+            req.httpMethod = "HEAD"
+            req.timeoutInterval = 5
+            session.dataTask(with: req) { _, _, _ in }.resume()
+        }
+    }
+
     // MARK: 签名（与旧代码/安卓版一致）
     static func md5(_ s: String) -> String {
         Insecure.MD5.hash(data: Data(s.utf8)).map { String(format: "%02x", $0) }.joined()
@@ -125,10 +159,10 @@ enum ArcApi {
         guard let url = URL(string: urlStr) else { throw ApiError("接口地址非法") }
         var req = URLRequest(url: url)
         req.httpMethod = method
-        req.timeoutInterval = 20
+        req.timeoutInterval = 10
         for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
         if let b = body { req.httpBody = Data(b.utf8) }
-        let (data, resp) = try await URLSession.shared.data(for: req)
+        let (data, resp) = try await session.data(for: req)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? -1
         let text = String(data: data, encoding: .utf8) ?? ""
         let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
@@ -285,6 +319,9 @@ enum ArcApi {
                 return ["C": open ? "1" : "2"]
             }
         }
+        /// 防抖/在途去重键：同一指令短时间内重复点只发一次
+        var key: String { cmd + ":" + body.sorted { $0.key < $1.key }.map { $0.key + $0.value }.joined() }
+
         var name: String {
             switch self {
             case .lock(let l): return l ? "锁车" : "解锁"
@@ -310,6 +347,23 @@ enum ArcApi {
         "\(Int(Date().timeIntervalSince1970 * 1000))\(Int.random(in: 1000...9999))"
     }
 
+    /// 指令下发串行化：SEQ 递增+下发必须原子完成，否则连点两个指令
+    /// 可能 SEQ 撞车被服务端按重复丢弃（CR=257）。只串行「下发」这一步，
+    /// 回执轮询并行跑，不互相等。
+    actor DispatchGate {
+        private var tail: Task<Void, Never>?
+        func run<T>(_ work: @escaping () async throws -> T) async throws -> T {
+            let prev = tail
+            let task = Task { () throws -> T in
+                await prev?.value
+                return try await work()
+            }
+            tail = Task { _ = try? await task.value }
+            return try await task.value
+        }
+    }
+    static let dispatchGate = DispatchGate()
+
     /// 下发指令并轮询回执。onStatus 把每一步报给 UI，不吞错误。
     /// 返回最终状态文案；抛错时 message 可直接显示。
     static func operate(_ control: Control, vin: String, maxPollSeconds: Int = 30,
@@ -319,37 +373,49 @@ enum ArcApi {
         guard !vin.isEmpty else { throw ApiError("\(control.name)：还没拿到 VIN，先刷新车况") }
 
         let rt = remoteToken()
-        let header: [String: String] = [
-            "CMD": control.cmd, "DOWN": "1", "GROUP": "10",
-            "SEQ": nextSeq(),
-            "ST": String(Int(Date().timeIntervalSince1970)),
-            "TOKEN": rt, "VER": "1",
-        ]
-        let cmdObj: [String: Any] = ["header": header, "body": control.body]
-        let cmdData = try JSONSerialization.data(withJSONObject: cmdObj)
-        let cmdStr = String(data: cmdData, encoding: .utf8) ?? "{}"
-        let outer: [String: Any] = ["cmd": cmdStr, "type": "2101", "vin": vin]
+        // 下发串行化（SEQ 在 gate 内取，保证递增顺序与下发顺序一致）
+        try await dispatchGate.run {
+            let header: [String: String] = [
+                "CMD": control.cmd, "DOWN": "1", "GROUP": "10",
+                "SEQ": nextSeq(),
+                "ST": String(Int(Date().timeIntervalSince1970)),
+                "TOKEN": rt, "VER": "1",
+            ]
+            let cmdObj: [String: Any] = ["header": header, "body": control.body]
+            let cmdData = try JSONSerialization.data(withJSONObject: cmdObj)
+            let cmdStr = String(data: cmdData, encoding: .utf8) ?? "{}"
+            let outer: [String: Any] = ["cmd": cmdStr, "type": "2101", "vin": vin]
+            onStatus("\(control.name)：已发送，执行中…")
+            let res = try await mainPost("tdata-sync/public/tsp/remoteOperate", body: outer, token: token)
+            guard res.ok else { throw ApiError("\(control.name)下发失败：\(res.errorMessage)") }
+        }
 
-        onStatus("\(control.name)：已发送，执行中…")
-        let res = try await mainPost("tdata-sync/public/tsp/remoteOperate", body: outer, token: token)
-        guard res.ok else { throw ApiError("\(control.name)下发失败：\(res.errorMessage)") }
-
-        onStatus("\(control.name)：已发送，执行中…")
-        // 每 1 秒轮询回执，最多约 30 秒。CR=256/285 成功，257 SEQ 重复被丢弃，1 处理中
+        // 回执快速轮询：先密后疏（0.25/0.35/0.5/0.7 秒，之后每 1 秒），
+        // 车一回执立刻检出，不再固定等满 1 秒粒度。状态文案每秒才更新一次防 UI 抖动。
         var lastCR = ""
-        for i in 0...max(0, maxPollSeconds - 1) {
-            if i > 0 { try await Task.sleep(nanoseconds: 1_000_000_000) }
+        let start = Date()
+        var intervals: [Double] = [0.25, 0.35, 0.5, 0.7]
+        var lastStatusSecond = -1
+        while true {
+            let elapsed = Date().timeIntervalSince(start)
+            if elapsed >= Double(maxPollSeconds) { break }
             let r = try await mainGet("tdata-sync/public/tsp/getRemoteOperateResult",
                                       token: token, extra: ["remoteToken": rt])
             let body = deepFind(r.json, keys: ["body"]) as? [String: Any]
             let cr = anyText(body?["CR"]).trimmingCharacters(in: .whitespaces)
             lastCR = cr
-            onStatus("\(control.name)：已发送，执行中（\(i)秒）…")
+            let sec = Int(elapsed)
+            if sec != lastStatusSecond {
+                lastStatusSecond = sec
+                onStatus("\(control.name)：已发送，执行中（\(sec)秒）…")
+            }
             if cr == "256" || cr == "285" { return "\(control.name)成功（回执 CR=\(cr)）" }
             if cr == "257" { throw ApiError("\(control.name)被服务端按重复丢弃（CR=257），再点一次") }
             if !cr.isEmpty && cr != "1" {
                 throw ApiError("\(control.name)回执异常（CR=\(cr)）")
             }
+            let wait = intervals.isEmpty ? 1.0 : intervals.removeFirst()
+            try await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
         }
         return "\(control.name)已下发，\(maxPollSeconds) 秒内无终态回执（最后 CR=\(lastCR.isEmpty ? "空" : lastCR)），请刷新车况确认"
     }

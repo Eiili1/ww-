@@ -3,7 +3,7 @@ import Foundation
 /// 车况解析。状态码语义来自安卓版 4.4.0 逆向：
 /// S4/S3/S49-S52 门锁、S75-S77 车窗、S80/S67 空调、S116/S112 哨兵、
 /// S47/S89/S109 充电。个别码换车型可能不准，原始值在详情里可见。
-struct CarState {
+struct CarState: Codable {
     var soc: Double?
     var rangeKm: Double?
     var odoKm: Double?

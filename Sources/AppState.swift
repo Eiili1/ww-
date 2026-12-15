@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import WidgetKit
 
 @MainActor
@@ -37,6 +38,14 @@ final class AppState: ObservableObject {
         if !Keychain.get("mainToken").isEmpty && !Prefs.vin.isEmpty {
             phase = Keychain.get("tspToken").isEmpty ? .needAuthSms : .ready
         }
+        // 本地缓存车况先显示（打开即有数据，不等网络），刷新回来再覆盖
+        if phase == .ready,
+           let d = UserDefaults.standard.data(forKey: "carStateCache"),
+           let cached = try? JSONDecoder().decode(CarState.self, from: d) {
+            car = cached
+        }
+        // 预热连接：点开关锁时省掉握手
+        ArcApi.prewarm()
         syncWidgetSnapshot(car: nil)
         startAutoRefresh()
     }
@@ -234,7 +243,9 @@ final class AppState: ObservableObject {
         }
         refreshing = true
         defer { refreshing = false }
-        busy = true; errorText = ""
+        // 静默刷新不锁按钮（busy 会禁用全部控车钮，自动刷新时点锁没反应很恼火）
+        if !silent { busy = true }
+        errorText = ""
         if !silent { statusText = "正在刷新车况…" }
         do {
             var r = try await ArcApi.carState(vin: Prefs.vin, token: Keychain.get("tspToken"))
@@ -258,6 +269,9 @@ final class AppState: ObservableObject {
             }
             let state = CarState.parse(r.json)
             car = state
+            if let d = try? JSONEncoder().encode(state) {
+                UserDefaults.standard.set(d, forKey: "carStateCache")
+            }
             // 充电中采样功率画曲线；并启动每分钟自动刷新采样（App 前台时）
             if state.charging == true, let kw = state.effectivePowerKw {
                 ChargeCurveStore.record(kw: kw, soc: state.soc,
@@ -301,10 +315,24 @@ final class AppState: ObservableObject {
     }
 
     // MARK: 控车
+    private var lastOperateAt: [String: Date] = [:]
+    private var inFlight: Set<String> = []
+
     func operate(_ control: ArcApi.Control) async {
-        busy = true; errorText = ""
+        // 防抖：同一指令 700ms 内重复点只发一次；同一指令在途时再点直接忽略，
+        // 避免连点把 SEQ 顶撞、或锁/解锁指令互相打架。不同指令可并行。
+        let now = Date()
+        if inFlight.contains(control.key) { return }
+        if let last = lastOperateAt[control.key], now.timeIntervalSince(last) < 0.7 { return }
+        lastOperateAt[control.key] = now
+        inFlight.insert(control.key)
+        defer { inFlight.remove(control.key) }
+
+        // 无感反馈：点了立刻震一下+乐观更新界面，不等网络、不锁按钮
+        // （以前 busy=true 会把全部控车钮禁用到回执回来，连锁带解锁要等好几秒）
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        errorText = ""
         statusText = "\(control.name)：已发送，执行中…"
-        // 乐观更新：先按目标状态显示，回执失败/刷新会纠正
         if var c = car {
             switch control {
             case .ac(let on, _): c.acOn = on
@@ -313,16 +341,25 @@ final class AppState: ObservableObject {
             case .find, .seatHeat, .seatVent, .wheelHeat, .trunk: break
             }
             car = c
+            syncWidgetSnapshot(car: c)
         }
         do {
             let msg = try await ArcApi.operate(control, vin: Prefs.vin) { [weak self] s in
                 Task { @MainActor in self?.statusText = s }
             }
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
             statusText = msg
-            busy = false
-            await refresh(silent: true)
-            statusText = msg
-        } catch { fail(error) }
+            // 后台静默刷新纠正状态，不阻塞界面、不锁按钮
+            Task { [weak self] in
+                await self?.refresh(silent: true)
+                if self?.errorText.isEmpty == true { self?.statusText = msg }
+            }
+        } catch {
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
+            fail(error)
+            // 失败后后台刷新，把乐观更新纠正回真实状态
+            Task { [weak self] in await self?.refresh(silent: true) }
+        }
     }
 
     func logout() {
