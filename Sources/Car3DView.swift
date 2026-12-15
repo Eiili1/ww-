@@ -980,7 +980,7 @@ final class Car3DCoordinator: NSObject, UIGestureRecognizerDelegate {
                 if let name = n.name,
                    ["headlight", "door", "window", "trunk", "spoiler", "body"]
                     .contains(name) {
-                    candidates.append((name, hit.textureCoordinates))
+                    candidates.append((name, hit.textureCoordinates(withMappingChannel: 0)))
                     break
                 }
                 node = n.parent
