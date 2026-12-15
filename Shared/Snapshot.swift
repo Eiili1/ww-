@@ -15,7 +15,7 @@ struct CarSnapshot: Codable {
     var modelName: String?
     /// App 已登录并同步过 token/VIN，小组件可直接控车
     var ready: Bool?
-    /// 小组件最近一次操作结果（成功/失败原文），界面常显不吞
+    /// 小组件最近一次操作结果（成功/失败原文），底部提示显示几秒后自动消失
     var lastAction: String?
     var lastActionAt: Date?
     var updatedAt: Date?

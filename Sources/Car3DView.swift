@@ -362,6 +362,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     private var mirrorR: SCNNode?
     private var chargeLight: SCNNode?
     private var graffitiNode = SCNNode()
+    private var floorMaterial = SCNMaterial()
 
     // 初始相机：左前 45°、微俯，整车完整入画（竖屏横向视野窄，距离拉够）
     private static let homeYaw: Float = 1.0
@@ -456,6 +457,10 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             blue: 0.45 + 0.55 * b, alpha: 1)
         scene.background.contents = gradientImage(dark: p.dark)
         scene.lightingEnvironment.contents = gradientImage(dark: p.dark)
+        // 反射地面颜色跟随深浅色，与背景渐变下部融合
+        floorMaterial.diffuse.contents = p.dark
+            ? UIColor(red: 0.05, green: 0.07, blue: 0.11, alpha: 1)
+            : UIColor(red: 0.80, green: 0.83, blue: 0.86, alpha: 1)
         // 锁车折叠后视镜 / 解锁展开
         let fold: Float = p.locked ? 0.55 : 0.0
         mirrorL?.eulerAngles.y = fold
@@ -496,30 +501,25 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         }
     }
 
-    // MARK: 地面展台
+    // MARK: 地面倒影
 
+    /// 无圆盘展台：SCNFloor 无限反射地面，车身实时倒影，
+    /// 远处反射衰减融入背景。换色/旋转倒影自动跟随。
     private func buildGround() {
-        let disc = SCNCylinder(radius: 2.75, height: 0.06)
-        let m = SCNMaterial()
-        m.lightingModel = .physicallyBased
-        m.diffuse.contents = UIColor(red: 0.10, green: 0.12, blue: 0.16, alpha: 1)
-        m.roughness.contents = 0.9
-        m.metalness.contents = 0.0
-        disc.materials = [m]
-        let node = SCNNode(geometry: disc)
-        node.position.y = -0.03
+        let floor = SCNFloor()
+        floor.reflectivity = 0.38
+        floor.reflectionFalloffStart = 2.5
+        floor.reflectionFalloffEnd = 9.0
+        floorMaterial.lightingModel = .physicallyBased
+        floorMaterial.diffuse.contents =
+            UIColor(red: 0.05, green: 0.07, blue: 0.11, alpha: 1)
+        floorMaterial.roughness.contents = 0.35
+        floorMaterial.metalness.contents = 0.0
+        floor.materials = [floorMaterial]
+        let node = SCNNode(geometry: floor)
+        node.position.y = 0
         node.name = "ground"
         scene.rootNode.addChildNode(node)
-
-        let ring = SCNTorus(ringRadius: 2.75, pipeRadius: 0.010)
-        let rm = SCNMaterial()
-        rm.lightingModel = .constant
-        rm.diffuse.contents = UIColor(red: 0.28, green: 0.34, blue: 0.42, alpha: 1)
-        ring.materials = [rm]
-        let ringNode = SCNNode(geometry: ring)
-        ringNode.position.y = 0.005
-        ringNode.name = "ground"
-        scene.rootNode.addChildNode(ringNode)
     }
 
     // MARK: 材质

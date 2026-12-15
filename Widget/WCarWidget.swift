@@ -10,6 +10,11 @@ import SwiftUI
 /// - 外观智能/透明/深色在软件内切换（不用长按编辑，避免渲染灰块）
 /// - 车图水平翻转（原图车头朝右，翻成左前 45° 朝向）
 /// - 锁车/空调图标乐观切换带 symbol 替换动画，执行中防重复点
+/// - 底部结果提示只显示几秒自动消失，不常显（状态主要看按钮图标）
+
+/// 操作结果提示显示时长（秒），到时 timeline 自动切到隐藏条目
+private let actionDisplaySeconds: TimeInterval = 6
+
 struct Entry: TimelineEntry {
     let date: Date
     let snap: CarSnapshot
@@ -30,10 +35,22 @@ struct Provider: TimelineProvider {
     }
     func getTimeline(in context: Context,
                      completion: @escaping (Timeline<Entry>) -> Void) {
-        let entry = Entry(date: Date(), snap: CarSnapshot.load())
+        let now = Date()
+        let snap = CarSnapshot.load()
+        var entries = [Entry(date: now, snap: snap)]
+        // 结果提示显示几秒后自动消失：预排一条到期条目，
+        // 系统到时切过去隐藏提示，不用再 reload。
+        // 执行中（pending 未过期）不排，等回执写入后重新生成 timeline。
+        let executing = (snap.pendingUntil ?? .distantPast) > now
+        if !executing, let at = snap.lastActionAt {
+            let expiry = at.addingTimeInterval(actionDisplaySeconds)
+            if expiry > now {
+                entries.append(Entry(date: expiry, snap: snap))
+            }
+        }
         let next = Calendar.current.date(byAdding: .minute, value: 30,
-                                         to: Date()) ?? Date()
-        completion(Timeline(entries: [entry], policy: .after(next)))
+                                         to: now) ?? now
+        completion(Timeline(entries: entries, policy: .after(next)))
     }
 }
 
@@ -55,7 +72,8 @@ struct WCarWidgetView: View {
     private var transparent: Bool { style == "transparent" }
     private var forceDark: Bool { style == "dark" }
     private var pending: Bool {
-        if let until = snap.pendingUntil { return until > Date() }
+        // 用条目时间判断，timeline 预排的到期条目才能正确切换状态
+        if let until = snap.pendingUntil { return until > entry.date }
         return false
     }
 
@@ -91,7 +109,7 @@ struct WCarWidgetView: View {
                     .lineLimit(1)
                     .frame(height: 40, alignment: .leading)
             }
-            // 结果行常驻固定高度：出现/消失都不改变整体比例
+            // 结果行固定高度占位：提示几秒后消失，整体比例不变
             Text(actionText)
                 .font(.caption2)
                 .foregroundColor(actionColor)
@@ -194,11 +212,13 @@ struct WCarWidgetView: View {
     }
 
     private var actionText: String {
-        if let action = snap.lastAction, let at = snap.lastActionAt,
-           Date().timeIntervalSince(at) < 3600 {
-            return action
-        }
-        return " "
+        guard let action = snap.lastAction, let at = snap.lastActionAt
+        else { return " " }
+        // 执行中提示保留到回执；结果（成功/失败）只显示几秒，
+        // 之后靠按钮图标样式判断状态，不常显
+        if pending, action.contains("执行中") { return action }
+        return entry.date.timeIntervalSince(at) < actionDisplaySeconds
+            ? action : " "
     }
     private var actionColor: Color {
         actionText.contains("成功") ? mint
