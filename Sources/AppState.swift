@@ -21,7 +21,6 @@ final class AppState: ObservableObject {
     }
 
     private var pendingUserIds: [String] = []
-    private var chargeSamplingTask: Task<Void, Never>?
     /// 充电功率曲线采样点（充电页画图）
     @Published var chargeSamples: [ChargeSample] = ChargeCurveStore.load()
     /// 小组件同步诊断（更多→小组件状态页常显，不吞）
@@ -29,9 +28,9 @@ final class AppState: ObservableObject {
     /// 最近一次成功刷新车况的本地时间（与车辆数据时间区分显示）
     @Published var lastRefreshAt: Date?
     @Published var immersive3D = false   // 3D看车整页沉浸时藏顶部状态行
-    private var autoRefreshTimer: Timer?
-    private var lastAutoRefreshAt: Date?
     private var refreshing = false
+    /// 冷启动自动刷新只做一次（进程被清后重进才再来）；之后只手动刷新
+    private var didColdStartRefresh = false
 
     init() {
         // 把 token/VIN 同步进 App Group 共享区，小组件才能直接控车
@@ -49,49 +48,15 @@ final class AppState: ObservableObject {
         // 预热连接：点开关锁时省掉握手
         ArcApi.prewarm()
         syncWidgetSnapshot(car: nil)
-        startAutoRefresh()
     }
 
-    /// 常规自动刷新：App 前台时每 60 秒拉一次最新车况。
-    /// 用主运行循环 Timer（common 模式，滚动页面时也不停），
-    /// 不再用 Task.sleep 循环——此前实测只有重开 App 才刷一次，
-    /// 后续定时没生效。回前台/切标签页另有补刷入口（见下）。
-    func startAutoRefresh() {
-        guard autoRefreshTimer == nil else { return }
-        let timer = Timer(timeInterval: 60, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.autoRefreshTick() }
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        autoRefreshTimer = timer
-    }
-
-    /// 定时 tick：只在前台、已登录时刷；距上次自动刷新尝试不足 50 秒跳过，
-    /// 避免和回前台/切页补刷叠在一起连发。不看 busy——busy 可能被手动
-    /// 刷新占着，真正的防重入是 performRefresh 里的 refreshing 标记。
-    private func autoRefreshTick() {
-        guard phase == .ready,
-              UIApplication.shared.applicationState == .active else { return }
-        if let last = lastAutoRefreshAt, Date().timeIntervalSince(last) < 50 { return }
-        lastAutoRefreshAt = Date()
-        Task { await refresh(silent: true) }
-    }
-
-    /// 回前台：确保定时器还在（被系统回收就重建），数据旧于 30 秒立即补刷。
-    func refreshOnForeground() {
-        startAutoRefresh()
-        guard phase == .ready else { return }
-        if let at = lastRefreshAt, Date().timeIntervalSince(at) < 30 { return }
-        lastAutoRefreshAt = Date()
-        Task { await refresh(silent: true) }
-    }
-
-    /// 切标签页：数据旧于 15 秒就静默补刷（快速来回切不连发）。
-    func refreshOnTabChange() {
-        guard phase == .ready else { return }
-        if let at = lastRefreshAt, Date().timeIntervalSince(at) < 15 { return }
-        if let last = lastAutoRefreshAt, Date().timeIntervalSince(last) < 15 { return }
-        lastAutoRefreshAt = Date()
-        Task { await refresh(silent: true) }
+    /// 冷启动自动刷新一次：后台被清、重新进入软件时拉一次最新车况。
+    /// 之后不再自动刷新（无定时/切页/回前台补刷），靠右上角刷新按钮
+    /// 或下拉手动刷新。同一进程内重复出现主界面也不会再刷。
+    func refreshOnColdStart() async {
+        guard !didColdStartRefresh else { return }
+        didColdStartRefresh = true
+        await refresh()
     }
 
     /// 把登录态/车况写进 App Group 共享区供小组件读取，并生成诊断文案。
@@ -238,7 +203,6 @@ final class AppState: ObservableObject {
                 Keychain.set(anyText(deepFind(r.json, keys: ["refreshToken"])), for: "refreshToken")
                 Prefs.userId = uid
                 phase = .ready
-                startAutoRefresh()
                 statusText = "授权完成，正在刷新车况…"
                 busy = false
                 await refresh()
@@ -271,7 +235,7 @@ final class AppState: ObservableObject {
         }
         refreshing = true
         defer { refreshing = false }
-        // 静默刷新不锁按钮（busy 会禁用全部控车钮，自动刷新时点锁没反应很恼火）
+        // 静默刷新不锁按钮（busy 会禁用全部控车钮，点锁没反应很恼火）
         if !silent { busy = true }
         errorText = ""
         if !silent { statusText = "正在刷新车况…" }
@@ -300,17 +264,16 @@ final class AppState: ObservableObject {
             if let d = try? JSONEncoder().encode(state) {
                 UserDefaults.standard.set(d, forKey: "carStateCache")
             }
-            // 充电中采样功率画曲线；并启动每分钟自动刷新采样（App 前台时）
+            // 充电中采样功率画曲线（每次刷新记一个点；不再定时自动刷新采样）
             if state.charging == true, let kw = state.effectivePowerKw {
                 ChargeCurveStore.record(kw: kw, soc: state.soc,
                                         estimated: state.powerEstimated)
                 chargeSamples = ChargeCurveStore.load()
-                startChargeSampling()
             }
             syncWidgetSnapshot(car: state)
             lastRefreshAt = Date()
-            // 静默自动刷新成功也要让时间动起来（状态行+主页「已刷新」），
-            // 否则用户看不出在自动刷；但不覆盖控车回执等重要提示。
+            // 静默刷新成功也要让时间动起来（状态行+主页「已刷新」），
+            // 但不覆盖控车回执等重要提示。
             if silent && (statusText.isEmpty || statusText.contains("已取消")
                           || statusText.contains("正在刷新")
                           || statusText.contains("车况已更新")) {
@@ -334,20 +297,6 @@ final class AppState: ObservableObject {
             }
             busy = false
         } catch { fail(error) }
-    }
-
-    /// 充电时每 60 秒自动刷新一次车况采样功率；不充电了自动停。
-    /// iOS 后台会挂起，曲线只记录 App 打开期间的采样，界面已注明。
-    private func startChargeSampling() {
-        guard chargeSamplingTask == nil else { return }
-        chargeSamplingTask = Task { [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 60_000_000_000)
-                guard let self, self.car?.charging == true else { break }
-                await self.refresh(silent: true)
-            }
-            self?.chargeSamplingTask = nil
-        }
     }
 
     // MARK: 控车

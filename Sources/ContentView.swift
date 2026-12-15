@@ -263,20 +263,14 @@ struct MainTabView: View {
             .tint(Theme.mint)
         }
         .task {
-            await state.refresh()
+            // 只冷启动自动刷新一次；之后切页/回前台都不自动刷，
+            // 靠右上角刷新按钮或下拉手动刷新
+            await state.refreshOnColdStart()
             await loadAddress()
         }
         .onChange(of: scenePhase) { phase in
-            // 回到前台立即拉最新车况，不等 60 秒自动刷新；
-            // refreshOnForeground 内部确保定时器存活+按新鲜度补刷
-            if phase == .active {
-                ArcApi.prewarm()
-                state.refreshOnForeground()
-            }
-        }
-        .onChange(of: tab) { _ in
-            // 切标签页静默补刷（数据够新时内部跳过，不连发）
-            state.refreshOnTabChange()
+            // 回前台只预热连接（控车省握手），不刷新车况
+            if phase == .active { ArcApi.prewarm() }
         }
         .onChange(of: state.car?.latitude) { _ in Task { await loadAddress() } }
         .confirmationDialog(confirm.map { "确认\($0.name)？" } ?? "",
@@ -786,13 +780,13 @@ struct ChargeContentView: View {
                 }
                 .frame(height: 170)
                 Text(car.charging == true
-                     ? "充电中打开 App 时每分钟采样一次；切到后台会暂停采样。"
+                     ? "充电中每次刷新车况记一个采样点；点右上角刷新可多记几点。"
                      : "非充电状态显示上次充电曲线；下次充电打开 App 会继续记录。")
                     .font(.footnote).foregroundColor(Theme.ink3)
             } else {
                 Text(car.charging == true
-                     ? "正在采样充电功率，攒够两个点就画曲线（每分钟一个点）。"
-                     : "暂无充电曲线。下次充电时打开 App 停留在本页，会自动记录功率曲线。")
+                     ? "正在记录充电功率，攒够两个点就画曲线（每次刷新记一个点）。"
+                     : "暂无充电曲线。下次充电时打开 App 并刷新车况，会记录功率曲线。")
                     .font(.subheadline).foregroundColor(Theme.ink3)
                     .fixedSize(horizontal: false, vertical: true)
             }
