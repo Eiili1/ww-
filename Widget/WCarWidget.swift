@@ -206,9 +206,9 @@ struct WCarWidgetView: View {
 
     /// 固定宽度进度条（不用 GeometryReader，避免归档渲染问题）
     private var progressBar: some View {
-        // 电量条延长一截：绿条右端到近车头位置为止，
-        // 车图已上提，条在轮底下方不与车模重合
-        let total: CGFloat = isSmall ? 122 : (isMedium ? 246 : 312)
+        // 电量条缩短（比原 232 更短）：右端到近车头为止，
+        // 不伸到车模下方、不与车模重合
+        let total: CGFloat = isSmall ? 100 : (isMedium ? 190 : 255)
         let frac = CGFloat(min(max(snap.soc ?? 0, 0), 100)) / 100
         return ZStack(alignment: .leading) {
             Capsule().fill(ink.opacity(0.12))
