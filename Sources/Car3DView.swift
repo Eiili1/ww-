@@ -876,6 +876,8 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
                                chamfer: 0.18)
             carNode.addChildNode(fallback)
         }
+        // 深色透明玻璃壳（前挡/侧窗/后挡，模型座舱开口无玻璃面）
+        carNode.addChildNode(CarGlass.makeNode())
 
         // 交互热区（透明盒略外于车身表面，点选优先于车身命中）
         let blackMat = pbr(UIColor.black)
