@@ -177,7 +177,7 @@ final class AppState: ObservableObject {
             case .ac(let on, _): c.acOn = on
             case .lock(let l): c.locked = l
             case .window(let o): c.windowOpen = o
-            case .find: break
+            case .find, .seatHeat, .seatVent, .wheelHeat, .trunk: break
             }
             car = c
         }
