@@ -498,7 +498,21 @@ struct VehiclePage: View {
                 }
             }
             Spacer(minLength: 0)
-            carImage(CarImage.hero, height: 200)
+            NavigationLink {
+                Car3DPage()
+            } label: {
+                carImage(CarImage.hero, height: 200)
+                    .overlay(alignment: .bottomTrailing) {
+                        HStack(spacing: 3) {
+                            Image(systemName: "rotate.3d").font(.caption2)
+                            Text("3D看车").font(.caption2)
+                        }
+                        .padding(.horizontal, 8).padding(.vertical, 4)
+                        .liquidGlass(cornerRadius: 14)
+                    }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("点击进入3D看车")
         }
         .padding(18).background(Theme.heroBg).cornerRadius(22)
         .overlay(RoundedRectangle(cornerRadius: 22).stroke(Theme.stroke, lineWidth: 1))

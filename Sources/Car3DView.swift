@@ -117,6 +117,8 @@ struct Car3DPage: View {
         .background(Theme.bg.ignoresSafeArea())
         .navigationTitle("3D看车")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
+        .navigationBarBackButtonHidden(false)
         .confirmationDialog(confirmTitle, isPresented: Binding(
             get: { confirm != nil }, set: { if !$0 { confirm = nil } }),
             titleVisibility: .visible) {
