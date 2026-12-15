@@ -253,7 +253,12 @@ struct CarView: View {
                 HStack {
                     Text(item.0).foregroundColor(Theme.muted)
                     Spacer()
-                    Text(item.1)
+                    if item.0 == "位置", let lat = car.latitude, let lon = car.longitude,
+                       let url = URL(string: "https://maps.apple.com/?ll=\(lat),\(lon)&q=车辆位置") {
+                        Link(item.1 + " ›", destination: url).foregroundColor(Theme.mint)
+                    } else {
+                        Text(item.1)
+                    }
                 }
                 .font(.subheadline)
                 .padding(.vertical, 9)
@@ -284,11 +289,11 @@ struct CarView: View {
                 ctrlButton(state.car?.locked == true ? "解锁" : "锁车", icon: "lock.fill") {
                     confirm = .lock(!(state.car?.locked ?? false))
                 }
-                ctrlButton("寻车", icon: "location.fill") { confirm = .find }
+                ctrlButton("寻车", icon: "location.fill") { Task { await state.operate(.find) } }
             }
             HStack(spacing: 12) {
                 ctrlButton(state.car?.acOn == true ? "关空调" : "开空调", icon: "fan.fill") {
-                    confirm = .ac(on: !(state.car?.acOn ?? false), temp: state.acTemp)
+                    Task { await state.operate(.ac(on: !(state.car?.acOn ?? false), temp: state.acTemp)) }
                 }
                 ctrlButton(state.car?.windowOpen == true ? "关窗" : "开窗", icon: "macwindow") {
                     confirm = .window(open: !(state.car?.windowOpen ?? false))

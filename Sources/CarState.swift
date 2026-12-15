@@ -36,7 +36,8 @@ struct CarState {
         s.rangeKm = num(["limitedDriving", "remainingRange", "range", "autonomie"])
         s.odoKm = num(["kmTotal", "totalMileage", "odometer"])
         s.insideTemp = num(["insideTemperature", "interiorTemperature"])
-        s.outsideTemp = num(["outsideTemperature", "exteriorTemperature"])
+        s.outsideTemp = num(["outsideTemperature", "outTemperature", "outsideTemp", "exteriorTemperature"])
+        if s.outsideTemp == 0 { s.outsideTemp = nil }  // 服务端无数据时回 0，不显示假 0
         s.speedKmh = num(["vehSpd", "speed"])
         s.chargePowerKw = num(["chrgDchaPwrDisp", "chrgDmPwr", "chargePower"])
         s.chargeLeftMin = num(["chargingleft", "chargeLeftTime", "remainingChargeTime"])
@@ -77,14 +78,21 @@ struct CarState {
         if let p = s.chargePowerKw, p > 0 { s.charging = true }
         else if !chargeCodes.isEmpty { s.charging = chargeCodes.contains { $0 != "0" } }
 
-        // 胎压：响应里找 tire/tp 相关字段（字段名未完全确认，找到才显示）
-        var tires: [String] = []
-        for k in ["tirePressureLF", "tirePressureRF", "tirePressureLR", "tirePressureRR",
-                  "tpLF", "tpRF", "tpLR", "tpRR", "S105", "S128"] {
-            let v = str([k])
-            if !v.isEmpty { tires.append(v) }
+        // 胎压：安卓版取 status.S105 对象 LF/RF/LB/RB（单位 kPa 量级）
+        if let s105 = deepFind(json, keys: ["S105"]) as? [String: Any] {
+            let vals = ["LF", "RF", "LB", "RB"].map { anyDouble(s105[$0]) }
+            if vals.allSatisfy({ $0 != nil && $0! > 0 }) {
+                s.tireText = vals.map { String(format: "%.0f", $0!) }.joined(separator: " / ") + " kPa"
+            }
         }
-        if tires.count >= 4 { s.tireText = tires.prefix(4).joined(separator: " / ") }
+        if s.tireText == nil {
+            var tires: [String] = []
+            for k in ["tirePressureLF", "tirePressureRF", "tirePressureLR", "tirePressureRR"] {
+                let v = str([k])
+                if !v.isEmpty && v != "0" { tires.append(v) }
+            }
+            if tires.count >= 4 { s.tireText = tires.prefix(4).joined(separator: " / ") }
+        }
 
         // 位置 gps
         if let gps = deepFind(json, keys: ["gps"]) as? [String: Any] {
@@ -93,6 +101,10 @@ struct CarState {
         }
         s.latitude = s.latitude ?? num(["latitude", "lat"])
         s.longitude = s.longitude ?? num(["longitude", "lon", "lng"])
+        // gps 坐标为经纬度×1e6（安卓版除 1000000），超范围才除
+        if let v = s.latitude, abs(v) > 90 { s.latitude = v / 1_000_000 }
+        if let v = s.longitude, abs(v) > 180 { s.longitude = v / 1_000_000 }
+        if s.latitude == 0 && s.longitude == 0 { s.latitude = nil; s.longitude = nil }
 
         let t = str(["statusDataSendTime", "updateTime", "reportTime"])
         if !t.isEmpty { s.updatedText = t }

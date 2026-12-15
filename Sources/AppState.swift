@@ -130,10 +130,10 @@ final class AppState: ObservableObject {
     }
 
     // MARK: 车况刷新（含 tspToken 续期）
-    func refresh() async {
+    func refresh(silent: Bool = false) async {
         guard phase == .ready else { return }
         busy = true; errorText = ""
-        statusText = "正在刷新车况…"
+        if !silent { statusText = "正在刷新车况…" }
         do {
             var r = try await ArcApi.carState(vin: Prefs.vin, token: Keychain.get("tspToken"))
             if !r.ok {
@@ -162,7 +162,7 @@ final class AppState: ObservableObject {
             snap.updatedAt = Date()
             snap.save()
             WidgetCenter.shared.reloadAllTimelines()
-            statusText = "车况已更新"
+            if !silent { statusText = "车况已更新" }
             busy = false
         } catch { fail(error) }
     }
@@ -170,13 +170,25 @@ final class AppState: ObservableObject {
     // MARK: 控车
     func operate(_ control: ArcApi.Control) async {
         busy = true; errorText = ""
+        statusText = "\(control.name)：已发送，执行中…"
+        // 乐观更新：先按目标状态显示，回执失败/刷新会纠正
+        if var c = car {
+            switch control {
+            case .ac(let on, _): c.acOn = on
+            case .lock(let l): c.locked = l
+            case .window(let o): c.windowOpen = o
+            case .find: break
+            }
+            car = c
+        }
         do {
             let msg = try await ArcApi.operate(control, vin: Prefs.vin) { [weak self] s in
                 Task { @MainActor in self?.statusText = s }
             }
             statusText = msg
             busy = false
-            await refresh()
+            await refresh(silent: true)
+            statusText = msg
         } catch { fail(error) }
     }
 

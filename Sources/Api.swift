@@ -295,20 +295,21 @@ enum ArcApi {
         let cmdStr = String(data: cmdData, encoding: .utf8) ?? "{}"
         let outer: [String: Any] = ["cmd": cmdStr, "type": "2101", "vin": vin]
 
-        onStatus("\(control.name)：指令下发中…")
+        onStatus("\(control.name)：已发送，执行中…")
         let res = try await mainPost("tdata-sync/public/tsp/remoteOperate", body: outer, token: token)
         guard res.ok else { throw ApiError("\(control.name)下发失败：\(res.errorMessage)") }
 
-        // 每 2 秒轮询回执，最多约 30 秒。CR=256/285 成功，257 SEQ 重复被丢弃，1 处理中
+        onStatus("\(control.name)：已发送，执行中…")
+        // 每 1 秒轮询回执，最多约 30 秒。CR=256/285 成功，257 SEQ 重复被丢弃，1 处理中
         var lastCR = ""
-        for i in 1...15 {
-            try await Task.sleep(nanoseconds: 2_000_000_000)
+        for i in 0...29 {
+            if i > 0 { try await Task.sleep(nanoseconds: 1_000_000_000) }
             let r = try await mainGet("tdata-sync/public/tsp/getRemoteOperateResult",
                                       token: token, extra: ["remoteToken": rt])
             let body = deepFind(r.json, keys: ["body"]) as? [String: Any]
             let cr = anyText(body?["CR"]).trimmingCharacters(in: .whitespaces)
             lastCR = cr
-            onStatus("\(control.name)：等待车端回执（第 \(i) 次，CR=\(cr.isEmpty ? "空" : cr)）…")
+            onStatus("\(control.name)：已发送，执行中（\(i)秒）…")
             if cr == "256" || cr == "285" { return "\(control.name)成功（回执 CR=\(cr)）" }
             if cr == "257" { throw ApiError("\(control.name)被服务端按重复丢弃（CR=257），再点一次") }
             if !cr.isEmpty && cr != "1" {
