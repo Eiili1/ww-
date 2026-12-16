@@ -656,13 +656,15 @@ struct VehiclePage: View {
                 HStack(spacing: 6) {
                     Image(systemName: "circle.circle")
                         .font(.system(size: 15, weight: .light))
-                        .foregroundColor(Theme.ink3)
+                        .foregroundColor(Theme.mint)
                     Text("胎压卡片").font(.footnote).foregroundColor(Theme.ink3)
                     Image(systemName: "chevron.right")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundColor(Theme.ink3)
                 }
             }
+            // 与上方大数字/说明文字左边缘对齐：图标列 28 + 间距 12
+            .padding(.leading, 40)
             .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
