@@ -561,26 +561,31 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         view.backgroundColor = .clear
         // 背景/环境图由紧接着的 apply 按当前档位设置（渐变图有缓存），
         // setup 不再预先生成两张深空渐变图白白耗时
-        scene.lightingEnvironment.intensity = 0.8
+        scene.lightingEnvironment.intensity = 1.15
 
         let cam = SCNCamera()
-        cam.fieldOfView = 55
+        cam.fieldOfView = 50
         cam.projectionDirection = .vertical
         cam.zNear = 0.1
         cam.zFar = 60
+        cam.wantsHDR = true
+        cam.wantsDepthOfField = false
+        cam.bloomIntensity = 0.12
+        cam.bloomThreshold = 0.85
+        cam.bloomBlurRadius = 4
         cameraNode.camera = cam
         scene.rootNode.addChildNode(cameraNode)
 
         let ambient = SCNNode()
         ambient.light = SCNLight()
         ambient.light?.type = .ambient
-        ambient.light?.intensity = 400
+        ambient.light?.intensity = 300
         scene.rootNode.addChildNode(ambient)
 
         let sun = SCNNode()
         sun.light = SCNLight()
         sun.light?.type = .directional
-        sun.light?.intensity = 620
+        sun.light?.intensity = 850
         sun.light?.castsShadow = true
         sun.light?.shadowRadius = 6
         sun.light?.shadowSampleCount = 16
@@ -591,9 +596,19 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         let fill = SCNNode()
         fill.light = SCNLight()
         fill.light?.type = .omni
-        fill.light?.intensity = 150
+        fill.light?.intensity = 260
         fill.position = SCNVector3(-6, 3, -5)
         scene.rootNode.addChildNode(fill)
+
+        // 轮廓光：勾黑顶/车尾边缘，深色背景下车身不糊成一团
+        let rim = SCNNode()
+        rim.light = SCNLight()
+        rim.light?.type = .directional
+        rim.light?.intensity = 420
+        rim.light?.color = UIColor(red: 0.85, green: 0.95, blue: 1.0, alpha: 1)
+        rim.position = SCNVector3(-7, 4, -6)
+        rim.look(at: SCNVector3(0, 0.6, 0))
+        scene.rootNode.addChildNode(rim)
 
         buildGround()
         buildCar()
@@ -789,7 +804,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     /// 远处反射衰减融入背景。换色/旋转倒影自动跟随。
     private func buildGround() {
         let floor = SCNFloor()
-        floor.reflectivity = 0.52
+        floor.reflectivity = 0.38
         floor.reflectionFalloffStart = 1.8
         floor.reflectionFalloffEnd = 7.5
         floorMaterial.lightingModel = .physicallyBased
@@ -994,7 +1009,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
 
     private func buildCar() {
         // AI 图生3D 车模（CarModelData 内嵌，UV 贴图外观，极狐白不乘色）
-        bodyMaterial = pbr(UIColor.white, roughness: 0.30, metalness: 0.0)
+        bodyMaterial = pbr(UIColor.white, roughness: 0.18, metalness: 0.05)
         if Self.cachedTexture == nil {
             Self.cachedTexture = CarModelData.makeTexture()
         }
@@ -1004,15 +1019,15 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             bodyMaterial.diffuse.minificationFilter = .linear
             bodyMaterial.diffuse.magnificationFilter = .linear
         }
-        bodyMaterial.clearCoat.contents = 0.75
-        bodyMaterial.clearCoatRoughness.contents = 0.16
+        bodyMaterial.clearCoat.contents = 1.0
+        bodyMaterial.clearCoatRoughness.contents = 0.06
         bodyMaterial.isDoubleSided = true
         // 玻璃独立透明材质(几何第2元素, 模型自身玻璃面分类):
         // 浅灰绿半透明(不透明度0.42), 透见内饰座椅/方向盘, 黑顶/柱仍不透明
         let glassMaterial = SCNMaterial()
         glassMaterial.lightingModel = .physicallyBased
-        glassMaterial.diffuse.contents = UIColor(red: 0.40, green: 0.48, blue: 0.49, alpha: 1)
-        glassMaterial.transparency = 0.42
+        glassMaterial.diffuse.contents = UIColor(red: 0.55, green: 0.63, blue: 0.64, alpha: 1)
+        glassMaterial.transparency = 0.32
         glassMaterial.roughness.contents = 0.06
         glassMaterial.metalness.contents = 0.10
         glassMaterial.clearCoat.contents = 1.0
