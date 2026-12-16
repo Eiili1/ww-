@@ -55,6 +55,9 @@ final class AppState: ObservableObject {
     @Published var widgetSyncText = "尚未同步"
     /// 最近一次成功刷新车况的本地时间（与车辆数据时间区分显示）
     @Published var lastRefreshAt: Date?
+    /// 原始状态码全量探取结果（校准座椅/方向盘同步用，原始码页手动触发）
+    @Published var rawProbeText = ""
+    @Published var rawProbing = false
     @Published var immersive3D = false   // 3D看车整页沉浸时藏顶部状态行
     private var refreshing = false
     private var statusHideTask: Task<Void, Never>?
@@ -261,6 +264,24 @@ final class AppState: ObservableObject {
         var ids = pendingUserIds
         if !Prefs.userId.isEmpty && !ids.contains(Prefs.userId) { ids.insert(Prefs.userId, at: 0) }
         return ids
+    }
+
+    /// 原始码页手动探取全部状态码：座椅/方向盘档位不在日常请求的
+    /// 已知码里，车机手动开的加热同步不过来。探一次 S1–S160 全量，
+    /// 复制发回对照当时档位，就能定出映射、下一版直连真值同步。
+    func probeRawStatus() async {
+        guard phase == .ready, !rawProbing else { return }
+        rawProbing = true
+        defer { rawProbing = false }
+        let r = await ArcApi.probeStatusCodes(
+            vin: Prefs.vin, token: Keychain.get("tspToken"))
+        if r.text.isEmpty {
+            rawProbeText = "没探到（\(r.okChunks)/\(r.totalChunks) 段成功）。"
+                + "先刷新一次车况确认登录没过期，再点探取。"
+        } else {
+            rawProbeText = r.text
+                + "\n（\(r.okChunks)/\(r.totalChunks) 段成功）"
+        }
     }
 
     // MARK: 车况刷新（含 tspToken 续期）

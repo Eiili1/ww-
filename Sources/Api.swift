@@ -284,6 +284,63 @@ enum ArcApi {
         return core.ok ? core : r
     }
 
+    /// 原始状态码全量探取（校准座椅/方向盘等未核实语义用，按需手动触发，
+    /// 不进日常刷新）：日常 stateKeys 只请求已知码，座椅档位不在里面，
+    /// 车机手动开的加热同步不过来就是因为没请求到对应码。
+    /// 这里分段请求 status.S1…S160，每段 20 个：某段混了服务端不认的
+    /// 码会整段回「数据库异常」，只丢那一段、不影响车况和其它段。
+    /// 返回拼好的 "S1=.. S2=.." 文本 + 成功段数，供原始码页复制发回校准。
+    static func probeStatusCodes(vin: String, token: String) async
+        -> (text: String, okChunks: Int, totalChunks: Int) {
+        var tk = token
+        if tk.lowercased().hasPrefix("bearer ") { tk = String(tk.dropFirst(7)) }
+        var codes: [Int: String] = [:]
+        var okChunks = 0
+        let ranges = stride(from: 1, through: 160, by: 20).map {
+            $0...min($0 + 19, 160)
+        }
+        for range in ranges {
+            let keys = range.map { "status.S\($0)" }.joined(separator: ",")
+            let t = Int(Date().timeIntervalSince1970 * 1000)
+            let path = "rc/bctp/carState/query/\(vin.uppercased())?queryKeys=\(keys)&_t=\(t)"
+            guard let r = try? await request(
+                "https://sdkserver-n5.bjev.com.cn/api/" + path,
+                method: "GET", body: nil,
+                headers: ["User-Agent": ApiConfig.ua,
+                          "Accept": "application/json",
+                          "Authorization": "Bearer " + tk]),
+                  r.ok, let json = r.json else { continue }
+            okChunks += 1
+            func collect(_ obj: Any?) {
+                if let dict = obj as? [String: Any] {
+                    for (k, v) in dict {
+                        if k.hasPrefix("S"), let n = Int(k.dropFirst()),
+                           codes[n] == nil {
+                            if let d = v as? [String: Any],
+                               let data = try? JSONSerialization.data(
+                                   withJSONObject: d),
+                               let text = String(data: data, encoding: .utf8) {
+                                codes[n] = text
+                            } else {
+                                let text = anyText(v)
+                                    .trimmingCharacters(in: .whitespaces)
+                                if !text.isEmpty { codes[n] = text }
+                            }
+                        }
+                        collect(v)
+                    }
+                } else if let arr = obj as? [Any] {
+                    for v in arr { collect(v) }
+                }
+            }
+            collect(json)
+        }
+        let text = codes.keys.sorted()
+            .map { "S\($0)=\(codes[$0] ?? "-")" }
+            .joined(separator: " ")
+        return (text, okChunks, ranges.count)
+    }
+
     // MARK: 车控 remoteOperate
     // 指令编码已逐项核对安卓版 4.4.0 smali（非猜测）：
     //   空调 CMD=2：开 C=1 P1=温度 / 关 C=2

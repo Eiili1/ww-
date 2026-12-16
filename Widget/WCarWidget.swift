@@ -113,6 +113,11 @@ struct WCarWidgetView: View {
                     .frame(height: 16, alignment: .leading)
                 Spacer(minLength: 0)
             }
+            if isMedium {
+                // 快捷按钮往下挪：剩余高度全给按钮上方，
+                // 按钮行贴近底部，不再挤在地址行下面显太靠上
+                Spacer(minLength: 2)
+            }
             if ready {
                 buttonRow
                     .frame(height: isMedium ? 36 : 40)
@@ -132,7 +137,7 @@ struct WCarWidgetView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, isMedium ? 8 : 10)
-        // 中号车图下方右侧空白：叠加胎压/温度，不占行高、不挤按钮
+        // 中号车图下方右侧空白：叠加胎压，不占行高、不挤按钮
         .overlay(alignment: .topTrailing) {
             if isMedium { tireTempInfo.offset(x: -14, y: 66) }
         }
@@ -150,7 +155,8 @@ struct WCarWidgetView: View {
         }
     }
 
-    /// 中号车图下空白：四轮胎压（bar，异常红字）+ 车内/车外温度
+    /// 中号车图下空白：四轮胎压（bar，异常红字）。
+    /// 车内/车外温度不显示（Yard 2026-12-16：不用显示，占地方）
     private var tireTempInfo: some View {
         let tires = snap.tiresKpa ?? []
         func bar(_ i: Int) -> String {
@@ -160,10 +166,6 @@ struct WCarWidgetView: View {
         func warn(_ i: Int) -> Bool {
             guard i < tires.count, let v = tires[i] else { return false }
             return v < 200 || v > 285
-        }
-        func temp(_ v: Double?) -> String {
-            guard let v, v != 0 else { return "--°" }
-            return String(format: "%.1f°", v)
         }
         return VStack(alignment: .trailing, spacing: 1) {
             HStack(spacing: 6) {
@@ -176,8 +178,6 @@ struct WCarWidgetView: View {
                 Text(bar(2)).foregroundColor(warn(2) ? red : ink)
                 Text(bar(3)).foregroundColor(warn(3) ? red : ink)
             }
-            Text("车内 \(temp(snap.insideTemp)) · 车外 \(temp(snap.outsideTemp))")
-                .foregroundColor(ink2)
         }
         .font(.system(size: 11, weight: .medium, design: .rounded))
         .lineLimit(1)
