@@ -95,7 +95,7 @@ enum WidgetControl {
             // 下发失败仍抛错回滚；已下发后车辆终态靠 App 刷新纠正。
             let msg = try await ArcApi.operate(control, vin: vin,
                                                waitReceipt: false) { _ in }
-            record(msg, control: control, ok: true)
+            record(msg.message, control: control, ok: true)
         } catch {
             let m = (error as? ApiError)?.message ?? error.localizedDescription
             record(m, control: control, ok: false)

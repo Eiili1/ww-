@@ -61,6 +61,10 @@ final class AppState: ObservableObject {
     /// 座椅状态探取结果（S1–S160 已确认无座椅码，改试其它接口，手动触发）
     @Published var seatProbeText = ""
     @Published var seatProbing = false
+    /// 空调页舒适卡内执行结果（顶部状态行在空调页容易被忽略，
+    /// 方向盘/座椅下发结果必须在卡里看得见）
+    @Published var comfortStatusText = ""
+    @Published var comfortStatusIsError = false
     @Published var immersive3D = false   // 3D看车整页沉浸时藏顶部状态行
     @Published var acLiveError = ""      // 空调页实时刷新失败小字提示
     private var refreshing = false
@@ -480,11 +484,12 @@ final class AppState: ObservableObject {
     /// 座椅状态探取：副驾加热开/关对照已确认 S1–S160 无变化，
     /// 改试命名键/S161–S240/getVehicleCondition/dynamic-infos。
     /// 开着加热探一次、关掉再探一次，两份复制发回对照定映射。
-    func probeSeatStatus() async {
+    func probeSeatStatus(securityCode: String) async {
         guard phase == .ready, !seatProbing else { return }
         seatProbing = true
         defer { seatProbing = false }
-        seatProbeText = await ArcApi.probeSeatStatus(vin: Prefs.vin)
+        seatProbeText = await ArcApi.probeSeatStatus(
+            vin: Prefs.vin, securityCode: securityCode)
     }
 
     // MARK: 车况刷新（含 tspToken 续期）
@@ -595,6 +600,25 @@ final class AppState: ObservableObject {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         errorText = ""
         statusText = "\(control.name)：已发送，执行中…"
+        let isComfort: Bool
+        switch control {
+        case .seatHeat, .seatVent, .wheelHeat: isComfort = true
+        default: isComfort = false
+        }
+        // 空调关着开加热的前置提示：编码 CMD17 已核实且曾实车成功，
+        // 但远程舒适执行可能依赖空调/上电状态。先提示不擅自联动开空调
+        // （耗电，待 Yard 决定）；回执确认成功则不加这句。
+        let acOffHeatHint: Bool = {
+            guard car?.acOn != true else { return false }
+            switch control {
+            case .wheelHeat(let l), .seatHeat(let l, _): return l > 0
+            default: return false
+            }
+        }()
+        if isComfort {
+            comfortStatusText = "\(control.name)：已发送，执行中…"
+            comfortStatusIsError = false
+        }
 
         // 锁/空调/车窗/后备箱下发即建 90 秒保护：之后后台静默刷新/
         // 空调轮询拿到云端旧值，不得把界面与小组件打回旧状态。
@@ -656,11 +680,74 @@ final class AppState: ObservableObject {
         case .ac, .lock, .window, .find, .trunk: break
         }
         do {
-            let msg = try await ArcApi.operate(control, vin: Prefs.vin) { [weak self] s in
-                Task { @MainActor in self?.statusText = s }
+            let result = try await ArcApi.operate(control, vin: Prefs.vin) { [weak self] s in
+                Task { @MainActor in
+                    self?.statusText = s
+                    if isComfort { self?.comfortStatusText = s }
+                }
+            }
+            var msg = result.message
+            if !result.confirmed {
+                // 无终态回执不是成功：回滚乐观档位/状态并如实提示未确认。
+                // 以前把「已下发无回执」当成功保留 3 档，车上没开界面
+                // 还常显 3 档（2026-12-16 实测方向盘加热假成功）。
+                if acOffHeatHint {
+                    msg += "。空调当前关着，若车上没生效，先开空调再试"
+                }
+                UINotificationFeedbackGenerator().notificationOccurred(.warning)
+                statusText = msg
+                if isComfort {
+                    comfortStatusText = msg
+                    comfortStatusIsError = true
+                }
+                if let guardKey {
+                    controlGuards.removeValue(forKey: guardKey)
+                    var stored = CarSnapshot.load()
+                    stored.controlGuardValues?.removeValue(forKey: guardKey)
+                    stored.controlGuardUntil?.removeValue(forKey: guardKey)
+                    if stored.controlGuardValues?.isEmpty == true {
+                        stored.controlGuardValues = nil
+                        stored.controlGuardUntil = nil
+                    }
+                    stored.save()
+                }
+                (wheelHeatLevel, seatHeatDriver, seatHeatPassenger,
+                 seatVentDriver, seatVentPassenger) = prevComfort
+                if var c = car {
+                    switch control {
+                    case .ac: c.acOn = prevCar?.acOn
+                    case .lock: c.locked = prevCar?.locked
+                    case .window: c.windowOpen = prevCar?.windowOpen
+                    default: break
+                    }
+                    car = c
+                }
+                if widgetButtonKey(control) != nil {
+                    let before = CarSnapshot.load()
+                    var snap = widgetSnapshot(car: car)
+                    switch control {
+                    case .lock: snap.locked = prevSnap.locked
+                    case .ac: snap.acOn = prevSnap.acOn
+                    case .window: snap.windowOpen = prevSnap.windowOpen
+                    case .trunk: snap.trunkOpen = prevSnap.trunkOpen
+                    default: break
+                    }
+                    snap.pendingKey = nil
+                    snap.pendingUntil = nil
+                    snap.lastAction = msg
+                    snap.lastActionAt = Date()
+                    snap.updatedAt = Date()
+                    persistWidgetSnapshot(snap, previous: before, important: true)
+                }
+                Task { [weak self] in await self?.refresh(silent: true) }
+                return
             }
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             statusText = msg
+            if isComfort {
+                comfortStatusText = msg
+                comfortStatusIsError = false
+            }
             // 成功后保护从现在起再续 90 秒，并把终态再同步一次小组件
             if let guardKey, let guardValue {
                 controlGuards[guardKey] = ControlGuard(
@@ -734,6 +821,11 @@ final class AppState: ObservableObject {
                 snap.lastActionAt = Date()
                 snap.updatedAt = Date()
                 persistWidgetSnapshot(snap, previous: before, important: true)
+            }
+            if isComfort {
+                comfortStatusText = (error as? ApiError)?.message
+                    ?? error.localizedDescription
+                comfortStatusIsError = true
             }
             fail(error)
             // 失败后后台刷新，把乐观更新纠正回真实状态

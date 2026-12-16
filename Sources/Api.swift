@@ -89,9 +89,24 @@ func anyDouble(_ v: Any?) -> Double? {
 /// 错误，说明服务端还要客户端证书（双向 TLS，旧代码里就是这么接的，
 /// 但那张证书来路不明、不复用），这条通道就判定走不通。
 final class HbtProbeDelegate: NSObject, URLSessionDelegate {
+    private let lock = NSLock()
+    private var events: [String] = []
+    func resetEvents() { lock.lock(); events = []; lock.unlock() }
+    func eventsSnapshot() -> [String] {
+        lock.lock(); defer { lock.unlock() }; return events
+    }
     func urlSession(_ session: URLSession,
                     didReceive challenge: URLAuthenticationChallenge,
                     completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        let ps = challenge.protectionSpace
+        let method = ps.authenticationMethod
+        let kind = method == NSURLAuthenticationMethodServerTrust
+            ? "ServerTrust(服务器证书)"
+            : (method == NSURLAuthenticationMethodClientCertificate
+               ? "ClientCertificate(服务端要求客户端证书)" : method)
+        lock.lock()
+        events.append("TLS挑战 host=\(ps.host):\(ps.port) method=\(kind)")
+        lock.unlock()
         if challenge.protectionSpace.host == "hbt-app-rsa.bjev.com.cn",
            challenge.protectionSpace.authenticationMethod
                == NSURLAuthenticationMethodServerTrust,
@@ -392,13 +407,15 @@ enum ArcApi {
     ///    token 头形态未核实，逐个试 tsp/main 两种）。
     /// 输出只保留座椅/加热/通风/方向盘相关字段并脱敏（token/VIN/车牌
     /// 不进文本），供复制发回对照开/关两份定映射。
-    static func probeSeatStatus(vin: String) async -> String {
+    static func probeSeatStatus(vin: String, securityCode: String) async -> String {
+        hbtDelegate.resetEvents()
         let mainToken = Keychain.get("mainToken")
         var tsp = Keychain.get("tspToken")
         if tsp.lowercased().hasPrefix("bearer ") { tsp = String(tsp.dropFirst(7)) }
         func redact(_ s: String) -> String {
             var out = s
-            for secret in [vin, vin.uppercased(), mainToken, tsp] where secret.count >= 8 {
+            for secret in [vin, vin.uppercased(), mainToken, tsp, securityCode]
+            where secret.count >= 6 {
                 out = out.replacingOccurrences(of: secret, with: "***")
             }
             return out
@@ -517,7 +534,12 @@ enum ArcApi {
                 + ((error as? ApiError)?.message ?? error.localizedDescription))
         }
 
-        // 4) dynamic-infos（seat 开关在请求体里）
+        // 4) dynamic-infos：rcToken 必须用 6 位车控安全码换
+        // （POST /vctrl/v2/security-code/check，安卓版 n.smali 实证：
+        // body {"safeCode":...}，头走 X() 形态 Authorization+token_type
+        // +X-Vehicle-Id）。安全码只在本机内存用一次：不落盘、不进
+        // 日志/快照/探取输出；一次点按只发一次校验请求，失败不重试
+        // （防锁码）。换到的 rcToken 同样只放内存，探取结束即清。
         let dynBody: [String: Any] = [
             "vehicleStatus": "1", "charge": "1", "tire": "1", "hvac": "1",
             "door": "1", "window": "1", "lamp": "1", "location": "1",
@@ -527,53 +549,97 @@ enum ArcApi {
         ]
         let dynData = (try? JSONSerialization.data(withJSONObject: dynBody))
             .flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+        func hbtHeaders(extra: [String: String]) -> [String: String] {
+            var h = ["Content-Type": "application/json;charset=utf-8",
+                     "Accept": "application/json",
+                     "User-Agent": ApiConfig.ua,
+                     "X-Nonce": UUID().uuidString,
+                     "X-Client-Version": "3.4.35",
+                     "X-Vehicle-Id": vin.uppercased(),
+                     "vin": vin.uppercased()]
+            for (k, v) in extra { h[k] = v }
+            return h
+        }
+        func summarizeDynamic(_ r: ApiResult) -> String {
+            let top = (r.json.map { $0.keys.sorted().joined(separator: ",") }
+                       ?? "无JSON")
+            var lines: [String] = []
+            flatten(r.json, "", &lines)
+            let keys = ["seat", "heat", "vent", "wind", "wheel",
+                        "hvac", "comfort", "steer", "aircondition"]
+            let hit = lines.filter { line in
+                let l = line.lowercased()
+                return keys.contains { l.contains($0) }
+            }
+            var out = "HTTP \(r.httpCode)；顶层键: \(String(top.prefix(400)))"
+            if !r.ok { out += "；业务错误: \(r.errorMessage)" }
+            out += hit.isEmpty
+                ? "；无座椅/方向盘/空调相关字段"
+                : "；相关字段: " + String(hit.joined(separator: " ").prefix(3000))
+            return redact(out)
+        }
         var dyn: [String] = []
-        // token 头形态按安卓版 X() 的四种组合（rcToken / Authorization
-        // 原样+token_type / Bearer+token_type），外加 main token 一试
-        let variants: [(String, [String: String])] = [
-            ("rcToken=tsp", ["rcToken": tsp]),
-            ("Authorization tsp+token_type",
-             ["Authorization": tsp, "token_type": "user_token"]),
-            ("Bearer tsp+token_type",
-             ["Authorization": "Bearer " + tsp,
-              "token_type": "user_token"]),
-            ("rcToken=main", ["rcToken": mainToken]),
-        ]
-        for (name, auth) in variants {
-            var headers = ["Content-Type": "application/json;charset=utf-8",
-                           "Accept": "application/json",
-                           "User-Agent": ApiConfig.ua,
-                           "X-Nonce": UUID().uuidString,
-                           "X-Client-Version": "3.4.35",
-                           "X-Vehicle-Id": vin.uppercased(),
-                           "vin": vin.uppercased()]
-            for (k, v) in auth { headers[k] = v }
+        if securityCode.count != 6 {
+            dyn.append("未输 6 位安全码，跳过安全码校验与 dynamic-infos"
+                       + "（其余探取照常）")
+        } else {
+            var rcToken = ""
             do {
-                // 走 hbtSession：只放行这台主机的服务器证书（照安卓版），
-                // 上一版走默认会话 TLS 层直接断、三种头全灭
+                let checkBody = "{\"safeCode\":\"\(securityCode)\"}"
                 let r = try await request(
-                    "https://hbt-app-rsa.bjev.com.cn/vctrl/v2/controls/dynamic-infos",
-                    method: "POST", body: dynData, headers: headers,
+                    "https://hbt-app-rsa.bjev.com.cn/vctrl/v2/security-code/check",
+                    method: "POST", body: checkBody,
+                    headers: hbtHeaders(extra: [
+                        "Authorization": mainToken,
+                        "token_type": "user_token"]),
                     useSession: hbtSession)
-                dyn.append(name + ": " + summarize(r))
-                if r.ok { break }
+                rcToken = ["rcToken", "rc_token", "accessToken", "token"]
+                    .map { anyText(deepFind(r.json, keys: [$0]))
+                        .trimmingCharacters(in: .whitespaces) }
+                    .first { $0.count > 8 && !$0.contains(" ") } ?? ""
+                if r.ok, !rcToken.isEmpty {
+                    dyn.append("安全码校验: HTTP \(r.httpCode) 成功，"
+                               + "已换到 rcToken（\(rcToken.count) 字符，"
+                               + "只放内存不落盘）")
+                } else {
+                    dyn.append("安全码校验: HTTP \(r.httpCode) "
+                               + (r.ok ? "成功但响应里没找到 rcToken"
+                                       : "失败（\(r.errorMessage)）")
+                               + "；不自动重试，确认安全码无误再手动探一次，"
+                               + "别连点防锁码")
+                }
             } catch {
                 let ns = error as NSError
-                dyn.append(name + ": 请求失败（\(ns.domain) \(ns.code)）："
-                    + ((error as? ApiError)?.message
-                       ?? error.localizedDescription))
-                // TLS 层就断的话换 token 头也没用，别四种全试浪费时间；
-                // 放行服务器证书后仍断，多半是服务端要客户端证书
-                if ns.domain == NSURLErrorDomain,
-                   [-1200, -1201, -1202, -1203, -1204, -1205, -1206]
-                       .contains(ns.code) {
-                    dyn.append("TLS 仍断：已放行服务器证书，"
-                        + "服务端可能要客户端证书（双向 TLS），"
-                        + "这条通道判定走不通")
-                    break
+                dyn.append("安全码校验: 请求失败（\(ns.domain) \(ns.code)）："
+                           + ((error as? ApiError)?.message
+                              ?? error.localizedDescription)
+                           + "；不自动重试")
+            }
+            if !rcToken.isEmpty {
+                do {
+                    let r = try await request(
+                        "https://hbt-app-rsa.bjev.com.cn/vctrl/v2/controls/dynamic-infos",
+                        method: "POST", body: dynData,
+                        headers: hbtHeaders(extra: ["rcToken": rcToken]),
+                        useSession: hbtSession)
+                    dyn.append("dynamic-infos(rcToken): "
+                               + summarizeDynamic(r))
+                } catch {
+                    let ns = error as NSError
+                    dyn.append("dynamic-infos(rcToken): 请求失败"
+                               + "（\(ns.domain) \(ns.code)）："
+                               + ((error as? ApiError)?.message
+                                  ?? error.localizedDescription))
                 }
+                rcToken = ""
             }
         }
+        let tlsEvents = hbtDelegate.eventsSnapshot()
+        dyn.append("TLS诊断: " + (tlsEvents.isEmpty
+            ? "无挑战记录（握手在挑战前就断了，多半是 TLS 版本/套件"
+              + "不满足 iOS 要求；若已加 ATS 前向保密例外仍如此，"
+              + "iOS 27 URLSession 无解）"
+            : tlsEvents.joined(separator: "；")))
         sections.append("【dynamic-infos】\n" + dyn.joined(separator: "\n"))
 
         return sections.joined(separator: "\n\n")
@@ -692,9 +758,15 @@ enum ArcApi {
     /// 视图刷新要等 Intent perform 返回才落地，等车辆回执（唤醒常需数秒）
     /// 会表现为点了没反应、图标不切换。服务器已接受指令即视为下发成功，
     /// 终态由 App 下次刷新车况纠正，文案如实写「已下发」不冒充成功。
+    struct OperateResult {
+        let message: String
+        /// true=拿到终态成功回执 CR=256/285；false=只下发/无终态，
+        /// 不能当成功（界面须回滚乐观状态并如实提示未确认）
+        let confirmed: Bool
+    }
     static func operate(_ control: Control, vin: String, maxPollSeconds: Int = 30,
                         waitReceipt: Bool = true,
-                        onStatus: @escaping (String) -> Void) async throws -> String {
+                        onStatus: @escaping (String) -> Void) async throws -> OperateResult {
         let token = Keychain.get("mainToken")
         guard !token.isEmpty else { throw ApiError("\(control.name)：还没登录（主 token 为空）") }
         guard !vin.isEmpty else { throw ApiError("\(control.name)：还没拿到 VIN，先刷新车况") }
@@ -716,7 +788,7 @@ enum ArcApi {
             let res = try await mainPost("tdata-sync/public/tsp/remoteOperate", body: outer, token: token)
             guard res.ok else { throw ApiError("\(control.name)下发失败：\(res.errorMessage)") }
         }
-        if !waitReceipt { return "\(control.name)已下发" }
+        if !waitReceipt { return OperateResult(message: "\(control.name)已下发", confirmed: false) }
 
         // 回执快速轮询：先密后疏（0.25/0.35/0.5/0.7 秒，之后每 1 秒），
         // 车一回执立刻检出，不再固定等满 1 秒粒度。状态文案每秒才更新一次防 UI 抖动。
@@ -737,7 +809,7 @@ enum ArcApi {
                 lastStatusSecond = sec
                 onStatus("\(control.name)：已发送，执行中（\(sec)秒）…")
             }
-            if cr == "256" || cr == "285" { return "\(control.name)成功（回执 CR=\(cr)）" }
+            if cr == "256" || cr == "285" { return OperateResult(message: "\(control.name)成功（回执 CR=\(cr)）", confirmed: true) }
             if cr == "257" { throw ApiError("\(control.name)被服务端按重复丢弃（CR=257），再点一次") }
             if !cr.isEmpty && cr != "1" {
                 throw ApiError("\(control.name)回执异常（CR=\(cr)）")
@@ -745,6 +817,6 @@ enum ArcApi {
             let wait = intervals.isEmpty ? 1.0 : intervals.removeFirst()
             try await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
         }
-        return "\(control.name)已下发，\(maxPollSeconds) 秒内无终态回执（最后 CR=\(lastCR.isEmpty ? "空" : lastCR)），请刷新车况确认"
+        return OperateResult(message: "\(control.name)已下发，\(maxPollSeconds) 秒内无终态回执（最后 CR=\(lastCR.isEmpty ? "空" : lastCR)），未确认生效，请看车上实际状态", confirmed: false)
     }
 }

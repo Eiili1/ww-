@@ -981,6 +981,19 @@ struct AcPage: View {
                 Task { await state.operate(.seatVent(level: level, seat: seatSide)) }
             }
             .id("vent-\(seatSide)")
+            Text("当前显示本机下发值，车机手动档位同步验证中")
+                .font(.caption2).foregroundColor(Theme.ink3)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 8)
+            if !state.comfortStatusText.isEmpty {
+                Text(state.comfortStatusText)
+                    .font(.caption)
+                    .foregroundColor(state.comfortStatusIsError
+                                     ? Theme.socLow : Theme.ok)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 4)
+            }
         }.card()
     }
 
@@ -1510,6 +1523,7 @@ struct RawStatusPage: View {
     @EnvironmentObject var state: AppState
     @State private var copied = false
     @State private var copiedSeat = false
+    @State private var securityCode = ""
     var body: some View {
         DetailPage(title: "原始状态码") {
             VStack(alignment: .leading, spacing: 8) {
@@ -1549,8 +1563,23 @@ struct RawStatusPage: View {
                     .foregroundColor(Theme.mint)
                     .background(Theme.tile).cornerRadius(12)
                 }
+                Text("dynamic-infos 探取需要极狐 App 里设的 6 位车控安全码：只在本机发往官方主机换一次 token，不保存、不进日志，不要发到聊天里。输错别连点，防锁码。不输则跳过这一项、其余探取照常。")
+                    .font(.footnote).foregroundColor(Theme.ink3)
+                    .fixedSize(horizontal: false, vertical: true)
+                SecureField("6 位车控安全码", text: $securityCode)
+                    .keyboardType(.numberPad)
+                    .textContentType(.oneTimeCode)
+                    .padding(13)
+                    .background(Theme.tile).cornerRadius(12)
+                    .overlay(RoundedRectangle(cornerRadius: 12)
+                        .stroke(Theme.stroke, lineWidth: 1))
+                    .onChange(of: securityCode) { v in
+                        securityCode = String(v.filter { $0.isNumber }.prefix(6))
+                    }
                 Button {
-                    Task { await state.probeSeatStatus() }
+                    let code = securityCode
+                    securityCode = ""
+                    Task { await state.probeSeatStatus(securityCode: code) }
                 } label: {
                     Text(state.seatProbing ? "探取中…" : "探取座椅状态（试其它接口）")
                         .frame(maxWidth: .infinity).padding(.vertical, 12)
