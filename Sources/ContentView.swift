@@ -474,10 +474,10 @@ struct VehiclePage: View {
                     if let car = state.car {
                         bigRow(icon: "battery.50", value: intText(car.soc), unit: "%",
                                caption: socCaption(car))
-                        bigRow(icon: "thermometer.medium",
-                               value: car.insideTemp.map { "\(Int($0.rounded()))" } ?? "--",
-                               unit: "°C",
-                               caption: "车内温度 · 空调\(car.acOn == true ? "开启" : "关闭")")
+                        bigRow(icon: "road.lanes",
+                               value: intText(car.rangeKm),
+                               unit: "km",
+                               caption: rangeCaption(car))
                         bigRow(icon: "gauge.medium", value: intText(car.odoKm), unit: "km",
                                caption: odoCaption(car))
                         tripRow(icon: "point.topleft.down.to.point.bottomright.curvepath",
@@ -590,7 +590,11 @@ struct VehiclePage: View {
     private func socCaption(_ car: CarState) -> String {
         let charge = car.charging == true ? "充电中"
             : (car.plugged == true ? "已插枪未充电" : "未充电")
-        return "电量 · \(charge) · 续航\(intText(car.rangeKm))km"
+        return "电量 · \(charge)"
+    }
+    private func rangeCaption(_ car: CarState) -> String {
+        let temp = car.insideTemp.map { "\(Int($0.rounded()))℃" } ?? "--"
+        return "续航里程 · 车内\(temp) · 空调\(car.acOn == true ? "开启" : "关闭")"
     }
     private func odoCaption(_ car: CarState) -> String {
         var parts = ["总里程",
