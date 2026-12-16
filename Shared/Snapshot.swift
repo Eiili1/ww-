@@ -10,6 +10,11 @@ struct CarSnapshot: Codable {
     var windowOpen: Bool?
     var charging: Bool?
     var speedKmh: Double?
+    /// 四轮胎压 kPa（LF RF LB RB），中号小组件车图下显示
+    var tiresKpa: [Double?]?
+    /// 车内/车外温度 ℃，中号小组件车图下显示
+    var insideTemp: Double?
+    var outsideTemp: Double?
     /// 逆地理编码后的车辆位置地址（App 刷新时写入）
     var address: String?
     var modelName: String?

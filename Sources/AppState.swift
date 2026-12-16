@@ -110,6 +110,9 @@ final class AppState: ObservableObject {
             snap.odoKm = state.odoKm; snap.locked = state.locked
             snap.acOn = state.acOn; snap.windowOpen = state.windowOpen
             snap.charging = state.charging; snap.speedKmh = state.speedKmh
+            snap.tiresKpa = state.tiresKpa
+            snap.insideTemp = state.insideTemp
+            snap.outsideTemp = state.outsideTemp
             snap.updatedAt = Date()
         }
         snap.modelName = Prefs.modelName.isEmpty ? snap.modelName : Prefs.modelName

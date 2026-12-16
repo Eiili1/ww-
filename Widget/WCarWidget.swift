@@ -130,6 +130,10 @@ struct WCarWidgetView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, isMedium ? 8 : 10)
+        // 中号车图下方右侧空白：叠加胎压/温度，不占行高、不挤按钮
+        .overlay(alignment: .topTrailing) {
+            if isMedium { tireTempInfo.offset(x: -14, y: 66) }
+        }
         // 透明外观只在深色（白字）时加阴影托字，浅色深字不加
         .shadow(color: (transparent && darkBg) ? .black.opacity(0.45) : .clear,
                 radius: (transparent && darkBg) ? 3 : 0, y: 1)
@@ -142,6 +146,40 @@ struct WCarWidgetView: View {
                 Color.white
             }
         }
+    }
+
+    /// 中号车图下空白：四轮胎压（bar，异常红字）+ 车内/车外温度
+    private var tireTempInfo: some View {
+        let tires = snap.tiresKpa ?? []
+        func bar(_ i: Int) -> String {
+            guard i < tires.count, let v = tires[i] else { return "--" }
+            return String(format: "%.2f", v / 100)
+        }
+        func warn(_ i: Int) -> Bool {
+            guard i < tires.count, let v = tires[i] else { return false }
+            return v < 200 || v > 285
+        }
+        func temp(_ v: Double?) -> String {
+            guard let v, v != 0 else { return "--°" }
+            return String(format: "%.1f°", v)
+        }
+        return VStack(alignment: .trailing, spacing: 1) {
+            HStack(spacing: 6) {
+                Text("胎压").foregroundColor(ink2)
+                Text(bar(0)).foregroundColor(warn(0) ? red : ink)
+                Text(bar(1)).foregroundColor(warn(1) ? red : ink)
+            }
+            HStack(spacing: 6) {
+                Text("bar").foregroundColor(ink2)
+                Text(bar(2)).foregroundColor(warn(2) ? red : ink)
+                Text(bar(3)).foregroundColor(warn(3) ? red : ink)
+            }
+            Text("车内 \(temp(snap.insideTemp)) · 车外 \(temp(snap.outsideTemp))")
+                .foregroundColor(ink2)
+        }
+        .font(.system(size: 11, weight: .medium, design: .rounded))
+        .lineLimit(1)
+        .frame(width: 118, alignment: .trailing)
     }
 
     private var addressRow: some View {
