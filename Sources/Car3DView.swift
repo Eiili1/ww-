@@ -876,8 +876,19 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         bodyMaterial.clearCoat.contents = 0.4
         bodyMaterial.clearCoatRoughness.contents = 0.35
         bodyMaterial.isDoubleSided = true
+        // 玻璃独立透明材质(几何第2元素): 浅灰绿半透明, 透见座椅/方向盘
+        let glassMaterial = SCNMaterial()
+        glassMaterial.lightingModel = .physicallyBased
+        glassMaterial.diffuse.contents = UIColor(red: 0.66, green: 0.75, blue: 0.77, alpha: 1)
+        glassMaterial.transparency = 0.38
+        glassMaterial.roughness.contents = 0.08
+        glassMaterial.metalness.contents = 0.1
+        glassMaterial.clearCoat.contents = 1.0
+        glassMaterial.clearCoatRoughness.contents = 0.08
+        glassMaterial.isDoubleSided = true
+        glassMaterial.writesToDepthBuffer = false
         if let geo = CarModelData.makeGeometry() {
-            geo.materials = [bodyMaterial]
+            geo.materials = [bodyMaterial, glassMaterial]
             let node = SCNNode(geometry: geo)
             node.name = "body"
             node.castsShadow = true
@@ -890,8 +901,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
                                chamfer: 0.18)
             carNode.addChildNode(fallback)
         }
-        // 深色透明玻璃壳（前挡/侧窗/后挡，模型座舱开口无玻璃面）
-        carNode.addChildNode(CarGlass.makeNode())
+        // 玻璃为模型自身面拆出的透明材质(侧窗/后挡透见内饰, 前挡开口), 不叠玻璃壳
 
         // 交互热区（透明盒略外于车身表面，点选优先于车身命中）
         let blackMat = pbr(UIColor.black)
