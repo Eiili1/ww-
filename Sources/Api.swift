@@ -534,7 +534,8 @@ enum ArcApi {
                 + ((error as? ApiError)?.message ?? error.localizedDescription))
         }
 
-        // 4) dynamic-infos：rcToken 必须用 6 位车控安全码换
+        // 4) dynamic-infos：有 6 位车控安全码时用它换 rcToken；
+        //    没输码时用 mainToken 试一次只测连接（见下方分支）
         // （POST /vctrl/v2/security-code/check，安卓版 n.smali 实证：
         // body {"safeCode":...}，头走 X() 形态 Authorization+token_type
         // +X-Vehicle-Id）。安全码只在本机内存用一次：不落盘、不进
@@ -580,8 +581,33 @@ enum ArcApi {
         }
         var dyn: [String] = []
         if securityCode.count != 6 {
-            dyn.append("未输 6 位安全码，跳过安全码校验与 dynamic-infos"
-                       + "（其余探取照常）")
+            // Yard 2026-12-16：极狐现行账号没有安全码（都是短信验证码），
+            // 安全码多半是旧北汽系 App 的东西。不输码也试一次
+            // dynamic-infos，只为验证 ATS 例外后 TLS 通不通、服务端回
+            // 什么：头形态照已实证的 X()（Authorization=mainToken +
+            // token_type=user_token），不填 rcToken 头，只发这一次、
+            // 失败不自动重试、不连发多种头猜测。
+            dyn.append("未输安全码：用 mainToken 试一次 dynamic-infos"
+                       + "（Authorization=mainToken，不填 rcToken 头），"
+                       + "只测连接与服务端回什么")
+            do {
+                let r = try await request(
+                    "https://hbt-app-rsa.bjev.com.cn/vctrl/v2/controls/dynamic-infos",
+                    method: "POST", body: dynData,
+                    headers: hbtHeaders(extra: [
+                        "Authorization": mainToken,
+                        "token_type": "user_token"]),
+                    useSession: hbtSession)
+                dyn.append("dynamic-infos(mainToken): "
+                           + summarizeDynamic(r))
+            } catch {
+                let ns = error as NSError
+                dyn.append("dynamic-infos(mainToken): 请求失败"
+                           + "（\(ns.domain) \(ns.code)）："
+                           + ((error as? ApiError)?.message
+                              ?? error.localizedDescription)
+                           + "；不自动重试")
+            }
         } else {
             var rcToken = ""
             do {

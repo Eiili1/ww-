@@ -1571,10 +1571,10 @@ struct RawStatusPage: View {
                     .foregroundColor(Theme.mint)
                     .background(Theme.tile).cornerRadius(12)
                 }
-                Text("dynamic-infos 探取需要极狐 App 里设的 6 位车控安全码：只在本机发往官方主机换一次 token，不保存、不进日志，不要发到聊天里。输错别连点，防锁码。不输则跳过这一项、其余探取照常。")
+                Text("安全码没有可不填：不填直接点探取，先测 dynamic-infos 连接通不通、服务端回什么。有 6 位车控安全码再填：只在本机发往官方主机换一次 token，不保存、不进日志，不要发到聊天里，输错别连点防锁码。")
                     .font(.footnote).foregroundColor(Theme.ink3)
                     .fixedSize(horizontal: false, vertical: true)
-                SecureField("6 位车控安全码", text: $securityCode)
+                SecureField("6 位车控安全码（没有可不填）", text: $securityCode)
                     .keyboardType(.numberPad)
                     .textContentType(.oneTimeCode)
                     .padding(13)
