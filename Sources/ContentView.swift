@@ -19,6 +19,7 @@ enum Theme {
     }
     static let bg = dyn((1, 1, 1), (0, 0, 0))   // 浅色纯白，深色纯黑 #000000
     static let surface = dyn((1, 1, 1), (0.110, 0.110, 0.118))   // 深色卡片 #1C1C1E
+    static let cardSolid = dyn((0.949, 0.949, 0.969), (0.110, 0.110, 0.118))   // 实色卡：浅色浅灰 #F2F2F7，深色 #1C1C1E
     static let tile = dyn((0.945, 0.961, 0.953), (0.173, 0.173, 0.180))   // 深色按钮底 #2C2C2E
     static let ink = dyn((0.043, 0.043, 0.047), (0.965, 0.965, 0.965))
     static let ink2 = dyn((0.329, 0.318, 0.329), (0.682, 0.682, 0.698))   // 深色 #AEAEB2
@@ -879,7 +880,7 @@ struct ChargeContentView: View {
                 menuDivider()
                 chargeRow(icon: "battery.100", title: "充电上限",
                           value: car.chargeLimit.map { "\(Int($0.rounded()))%" } ?? "--")
-            }.card()
+            }.solidCard()
             Text("数据来自车辆上报，仅作参考。")
                 .font(.footnote).foregroundColor(Theme.ink3)
         }
@@ -973,7 +974,7 @@ struct ChargeContentView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(16).card()
+        .padding(16).solidCard()
     }
 }
 
@@ -1048,7 +1049,7 @@ struct AcPage: View {
     }
 
     /// 温度卡（保留之前样式）：设定温度小字、27℃ 大数字左、-/+ 圆钮右、
-    /// 车内/车外、实时刷新绿点、开空调/一键降窗双钮并排；质感走液体玻璃
+    /// 车内/车外、实时刷新绿点、开空调/一键降窗双钮并排；实色卡不用玻璃
     private func tempCard(_ car: CarState) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("设定温度").font(.subheadline).foregroundColor(Theme.ink3)
@@ -1061,11 +1062,9 @@ struct AcPage: View {
                     Text("°C").font(.title2.weight(.semibold)).foregroundColor(Theme.ink3)
                 }
                 Spacer()
-                GlassGroup {
-                    HStack(spacing: 12) {
-                        roundStep("minus") { adjustTemp(-1) }
-                        roundStep("plus") { adjustTemp(1) }
-                    }
+                HStack(spacing: 12) {
+                    roundStep("minus") { adjustTemp(-1) }
+                    roundStep("plus") { adjustTemp(1) }
                 }
             }
             Text("车内 \(tempText(car.insideTemp)) · 车外 \(tempText(car.outsideTemp))")
@@ -1086,18 +1085,16 @@ struct AcPage: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            GlassGroup {
-                HStack(spacing: 12) {
-                    Button(car.acOn == true ? "关空调" : "开空调") {
-                        Task { await state.operate(.ac(on: !(car.acOn ?? false), temp: state.acTemp)) }
-                    }.buttonStyle(GrayPill(on: car.acOn == true)).disabled(state.busy)
-                    Button(car.windowOpen == true ? "关窗" : "一键降窗") {
-                        Task { await state.operate(.window(open: !(car.windowOpen ?? false))) }
-                    }.buttonStyle(GrayPill(on: car.windowOpen == true)).disabled(state.busy)
-                }
+            HStack(spacing: 12) {
+                Button(car.acOn == true ? "关空调" : "开空调") {
+                    Task { await state.operate(.ac(on: !(car.acOn ?? false), temp: state.acTemp)) }
+                }.buttonStyle(GrayPill(on: car.acOn == true)).disabled(state.busy)
+                Button(car.windowOpen == true ? "关窗" : "一键降窗") {
+                    Task { await state.operate(.window(open: !(car.windowOpen ?? false))) }
+                }.buttonStyle(GrayPill(on: car.windowOpen == true)).disabled(state.busy)
             }
         }
-        .card()
+        .solidCard()
     }
 
     private var liveUpdatedText: String {
@@ -1152,7 +1149,7 @@ struct AcPage: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.top, 4)
             }
-        }.card()
+        }.solidCard()
     }
 
     /// 当前侧的加热/通风档位绑定，切换主副驾时读写对应一侧的状态
@@ -1172,7 +1169,10 @@ struct AcPage: View {
             seatButton(side: 2, title: "副驾", heat: state.seatHeatPassenger, vent: state.seatVentPassenger)
         }
         .padding(4)
-        .liquidGlass(cornerRadius: 24)
+        .background(Theme.tile)
+        .clipShape(RoundedRectangle(cornerRadius: 24))
+        .overlay(RoundedRectangle(cornerRadius: 24)
+            .stroke(Theme.stroke, lineWidth: 1))
         .padding(.top, 10)
         .padding(.bottom, 2)
     }
@@ -1217,8 +1217,9 @@ struct AcPage: View {
             Image(systemName: icon).font(.system(size: 16, weight: .semibold))
                 .frame(width: 54, height: 54)
                 .foregroundColor(Theme.ink)
+                .background(Theme.tile)
+                .clipShape(Circle())
                 .overlay(Circle().stroke(Theme.mint.opacity(0.65), lineWidth: 1.5))
-                .liquidGlassCircle()
         }
     }
 
@@ -1354,8 +1355,10 @@ struct GrayPill: ButtonStyle {
         configuration.label.font(.body.weight(.medium))
             .frame(maxWidth: .infinity).padding(.vertical, 14)
             .foregroundColor(on ? .white : Theme.ink)
-            .liquidGlass(cornerRadius: 16, tint: on ? Theme.mint : nil,
-                         interactive: true)
+            .background(on ? Theme.mint : Theme.tile)
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .overlay(RoundedRectangle(cornerRadius: 16)
+                .stroke(on ? Theme.mint : Theme.stroke, lineWidth: 1))
             .opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.5)
     }
 }
@@ -1780,6 +1783,15 @@ struct PrimaryButton: ButtonStyle {
 }
 
 extension View {
+    /// 实色卡（空调/充电页）：不用液态玻璃，实色底+细描边
+    func solidCard() -> some View {
+        self.frame(maxWidth: .infinity, alignment: .leading)
+            .padding(18)
+            .background(Theme.cardSolid)
+            .clipShape(RoundedRectangle(cornerRadius: 20))
+            .overlay(RoundedRectangle(cornerRadius: 20)
+                .stroke(Theme.stroke, lineWidth: 1))
+    }
     func card() -> some View {
         // 卡片走系统 Liquid Glass（iOS 26+），低版本回退普通材质；
         // 内容文字保持 ink 高对比，不堆叠玻璃
