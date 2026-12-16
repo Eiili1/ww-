@@ -607,6 +607,10 @@ struct VehiclePage: View {
     /// 胎压左下两列两行（标题在数据下方）+ 右下车小图（点进 3D）
     private func tireAndCar(_ car: CarState) -> some View {
         HStack(alignment: .bottom, spacing: 8) {
+            // 点主页胎压区进大胎压详情页（俯视车四角胎压，无底色框）
+            NavigationLink {
+                TireDetailPage()
+            } label: {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 26) {
                     tireCell(car.tiresKpa[0], "左前")
@@ -621,8 +625,15 @@ struct VehiclePage: View {
                         .font(.system(size: 15, weight: .light))
                         .foregroundColor(Theme.ink3)
                     Text("胎压卡片").font(.subheadline).foregroundColor(Theme.ink3)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(Theme.ink3)
                 }
             }
+            .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("胎压卡片，点击查看胎压详情")
             Spacer(minLength: 0)
             NavigationLink {
                 Car3DPage().car3DZoomDestination(car3DZoom)
