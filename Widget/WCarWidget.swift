@@ -215,13 +215,21 @@ struct WCarWidgetView: View {
         HStack(alignment: .center, spacing: 6) {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text(snap.soc.map { "\(Int($0.rounded()))%" } ?? "--%")
-                        .font(.system(size: isSmall ? 25 : (isMedium ? 30 : 34),
-                                      weight: .semibold, design: .rounded))
-                        .foregroundColor(ink)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
-                        .layoutPriority(1)
+                    // 百分号改小（跟主页 hero 一样）：数字大、% 小一号次级色，
+                    // 基线对齐。以前单个 Text 同字号，% 太大抢眼。
+                    HStack(alignment: .firstTextBaseline, spacing: 1) {
+                        Text(snap.soc.map { "\(Int($0.rounded()))" } ?? "--")
+                            .font(.system(size: isSmall ? 25 : (isMedium ? 30 : 34),
+                                          weight: .semibold, design: .rounded))
+                            .foregroundColor(ink)
+                        Text("%")
+                            .font(.system(size: isSmall ? 12 : (isMedium ? 14 : 16),
+                                          weight: .semibold, design: .rounded))
+                            .foregroundColor(ink2)
+                    }
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .layoutPriority(1)
                     // 闪电只表示充电中；未充电显示按电量分档的电池图标，
                     // 避免误以为正在充电
                     // 电池图标竖起来（尖端朝上）；闪电保持原样
