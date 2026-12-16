@@ -362,13 +362,25 @@ struct HomeCarRoadView: View {
                         ctx.stroke(dash, with: .color(Theme.mint.opacity(0.55)),
                                    style: StrokeStyle(lineWidth: 1 + 2.2 * p, lineCap: .round))
                     }
+                    // 轮胎接地处速度线：静态图轮毂转不了，用轮下流动短线模拟转动感
+                    for wx: CGFloat in [w * 0.30, w * 0.78] {
+                        for i in 0..<3 {
+                            let p = (CGFloat(i) + CGFloat(phase)) / 3
+                            let x = wx + 14 - p * 28
+                            var s = Path()
+                            s.move(to: CGPoint(x: x, y: h - 3))
+                            s.addLine(to: CGPoint(x: x - 7, y: h - 3))
+                            ctx.stroke(s, with: .color(Theme.ink3.opacity(0.45 * (1 - p) + 0.1)),
+                                       style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
+                        }
+                    }
                 }
                 .frame(width: 168, height: 18)
                 carImage(dark ? CarFront45Image.front45Dark
                               : CarFront45Image.front45, height: 64)
                     .frame(maxWidth: 168)
                     .opacity(0.92)
-                    .offset(y: -6 + sin(t * 2.2) * 1.2)   // 车身轻微浮动
+                    .offset(y: -6)   // 车身固定不动，只有车道线/轮下速度线流动
             }
             .frame(width: 168, height: 76)
         }
