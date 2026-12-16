@@ -149,7 +149,7 @@ struct WCarWidgetView: View {
             if transparent {
                 Color.clear
             } else if forceDark || scheme == .dark {
-                Color(red: 0.07, green: 0.10, blue: 0.16)
+                Color(red: 0.055, green: 0.078, blue: 0.106)   // 深蓝灰 #0E141B，与 App 深色底一致
             } else {
                 Color.white
             }

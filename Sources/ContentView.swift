@@ -17,24 +17,24 @@ enum Theme {
             return UIColor(red: c.0, green: c.1, blue: c.2, alpha: 1)
         })
     }
-    static let bg = dyn((1, 1, 1), (0.035, 0.082, 0.067))   // 浅色纯白，深色墨绿黑
-    static let surface = dyn((1, 1, 1), (0.063, 0.122, 0.102))
-    static let tile = dyn((0.945, 0.961, 0.953), (0.090, 0.157, 0.129))
-    static let ink = dyn((0.043, 0.043, 0.047), (0.949, 0.957, 0.953))
-    static let ink2 = dyn((0.329, 0.318, 0.329), (0.655, 0.690, 0.671))
-    static let ink3 = dyn((0.482, 0.478, 0.490), (0.494, 0.541, 0.522))
+    static let bg = dyn((1, 1, 1), (0.055, 0.078, 0.106))   // 浅色纯白，深色深蓝灰 #0E141B
+    static let surface = dyn((1, 1, 1), (0.086, 0.125, 0.165))   // 深色卡片 #16202A
+    static let tile = dyn((0.945, 0.961, 0.953), (0.110, 0.157, 0.200))   // 深色按钮底 #1C2833
+    static let ink = dyn((0.043, 0.043, 0.047), (0.949, 0.961, 0.973))
+    static let ink2 = dyn((0.329, 0.318, 0.329), (0.659, 0.706, 0.753))
+    static let ink3 = dyn((0.482, 0.478, 0.490), (0.494, 0.545, 0.596))
     static let mint = dyn((0.122, 0.659, 0.482), (0.169, 0.749, 0.561))
     static let mintSoft = dyn((0.561, 0.816, 0.698), (0.561, 0.816, 0.698))
     static let navy = Color(red: 0.078, green: 0.106, blue: 0.165)   // W 字标底
     static let socLow = Color(red: 0.910, green: 0.271, blue: 0.235)
     static let ok = dyn((0.059, 0.541, 0.302), (0.353, 0.820, 0.573))
-    static let stroke = dyn((0.910, 0.922, 0.933), (0.149, 0.173, 0.188))
-    static let track = dyn((0.902, 0.902, 0.925), (0.165, 0.192, 0.212))
+    static let stroke = dyn((0.910, 0.922, 0.933), (0.165, 0.216, 0.259))   // 深色描边 #2A3742
+    static let track = dyn((0.902, 0.902, 0.925), (0.180, 0.239, 0.290))   // 深色轨道 #2E3D4A
     // 顶部主卡：浅色模式浅卡深字，深色模式深卡浅字
-    static let heroBg = dyn((1, 1, 1), (0.071, 0.102, 0.141))
+    static let heroBg = dyn((1, 1, 1), (0.071, 0.110, 0.149))   // 深色 #121C26
     static let heroInk = dyn((0.043, 0.043, 0.047), (1, 1, 1))
     static let heroSub = dyn((0.329, 0.318, 0.329), (1, 1, 1))
-    static let heroChip = dyn((0.945, 0.961, 0.953), (0.149, 0.188, 0.251))
+    static let heroChip = dyn((0.945, 0.961, 0.953), (0.149, 0.208, 0.267))   // 深色 #263544
     static let heroTrack = dyn((0.902, 0.902, 0.925), (1, 1, 1))
 }
 
