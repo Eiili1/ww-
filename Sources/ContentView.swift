@@ -335,8 +335,8 @@ struct HomeCarRoadView: View {
     let dark: Bool
     var body: some View {
         carImage(dark ? CarFront45Image.front45Dark : CarFront45Image.front45,
-                 height: 76)
-            .frame(width: 168, height: 76)
+                 height: 68)
+            .frame(width: 150, height: 68)
     }
 }
 func tireBar(_ kpa: Double?) -> String {
@@ -369,6 +369,7 @@ struct PageHeader: View {
                     .foregroundColor(Theme.ink)
             }.disabled(state.busy)
         }
+        .frame(maxWidth: .infinity)
     }
     private var subtitle: String {
         var model = Prefs.modelName.isEmpty ? "阿尔法S5" : Prefs.modelName
@@ -523,8 +524,13 @@ struct VehiclePage: View {
                         emptyCard
                         Spacer(minLength: 0)
                     }
-                }.padding(.horizontal, 22).padding(.vertical, 8)
-                    .frame(minHeight: geo.size.height - 16)
+                }
+                // 整列宽度锁定为屏宽减左右边距，防止胎压+车图行
+                // 把列撑宽、右上角刷新钮被推出屏幕右边缘裁切；
+                // 左右各 22 与左侧图标边距对称
+                .frame(width: geo.size.width - 44, alignment: .leading)
+                .padding(.horizontal, 22).padding(.vertical, 8)
+                .frame(minHeight: geo.size.height - 16)
             }
             .refreshable { await state.refresh() }
             }
