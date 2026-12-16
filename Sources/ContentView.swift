@@ -115,6 +115,7 @@ extension View {
 
 struct ContentView: View {
     @EnvironmentObject var state: AppState
+    @StateObject private var updater = UpdateChecker()
     @AppStorage("disclaimerAcceptedV1") private var disclaimerAccepted = false
     var body: some View {
         ZStack {
@@ -135,9 +136,34 @@ struct ContentView: View {
             }
         }
         .foregroundColor(Theme.ink)
+        .environmentObject(updater)
         .sheet(isPresented: .constant(!disclaimerAccepted)) {
             DisclaimerPage(accepting: true) { disclaimerAccepted = true }
                 .interactiveDismissDisabled()
+        }
+        .task {
+            // 启动查云端更新（免责声明同意后才弹，避免与首启弹窗打架）
+            if disclaimerAccepted { await updater.checkOnLaunch() }
+        }
+        .onChange(of: disclaimerAccepted) { accepted in
+            if accepted { Task { await updater.checkOnLaunch() } }
+        }
+        .alert("发现新版本", isPresented: Binding(
+            get: { updater.available != nil },
+            set: { if !$0 { updater.dismissLater() } })) {
+            Button("立即更新") { updater.openDownload() }
+            Button("稍后", role: .cancel) { updater.dismissLater() }
+        } message: {
+            if let info = updater.available {
+                Text("v\(info.version)（\(info.build)）\n\(info.notes)")
+            }
+        }
+        .alert("检查更新", isPresented: Binding(
+            get: { updater.manualMessage != nil },
+            set: { if !$0 { updater.manualMessage = nil } })) {
+            Button("好", role: .cancel) { updater.manualMessage = nil }
+        } message: {
+            Text(updater.manualMessage ?? "")
         }
     }
     private var brandHeader: some View {
@@ -1431,6 +1457,7 @@ struct GrayPill: ButtonStyle {
 
 struct MorePage: View {
     @EnvironmentObject var state: AppState
+    @EnvironmentObject var updater: UpdateChecker
     @State private var confirmTrunk = false
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -1488,6 +1515,11 @@ struct MorePage: View {
                     MenuLink(icon: "doc.text.fill", title: "免责声明", note: "") {
                         DisclaimerPage(accepting: false) {}
                     }
+                    menuDivider()
+                    Button { Task { await updater.checkManually() } } label: {
+                        menuRow(icon: "arrow.down.circle.fill", title: "检查更新",
+                                note: updater.checking ? "检查中…" : updater.currentVersionText)
+                    }.disabled(updater.checking)
                 }.card()
                 Button(role: .destructive) { state.logout() } label: {
                     Text("退出登录").frame(maxWidth: .infinity).padding(.vertical, 14)
