@@ -1061,7 +1061,7 @@ struct AcPage: View {
                 }.buttonStyle(GrayPill(on: car.windowOpen == true)).disabled(state.busy)
             }
         }
-        .solidCard()
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var liveUpdatedText: String {
@@ -1116,7 +1116,7 @@ struct AcPage: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.top, 4)
             }
-        }.solidCard()
+        }.frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// 当前侧的加热/通风档位绑定，切换主副驾时读写对应一侧的状态
