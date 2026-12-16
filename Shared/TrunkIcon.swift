@@ -2,24 +2,37 @@ import SwiftUI
 import UIKit
 
 /// 后备箱 / 车窗状态图标（软件内与小组件共用）：
-/// - 后备箱：直接用 Yard 提供的原图裁切（关=灰蓝尾盖齐平，
-///   开=绿色尾盖上掀+箭头），只去深色背景、等比缩小，不重绘不改形；
+/// - 后备箱：直接用 Yard 提供的原图裁切（关=尾盖齐平，
+///   开=尾盖上掀+箭头），只去深色背景、等比缩小，不重绘不改形；
 ///   两图共同画布对齐，切换不跳位。生成脚本 trunk_icon_crop.py。
+///   颜色走模板染色：形状/镂空不变，关闭跟随调用方颜色
+///   （小组件浅色黑、深色白，与锁/空调/寻车钮一致），开启固定薄荷绿。
 /// - 车窗上升（薄荷绿）：车门窗框 + 内玻璃线 + 上箭头（= 车窗关闭）
 /// - 车窗下降（灰）：同窗框 + 下箭头（= 车窗打开）
 
 struct TrunkIcon: View {
     var open: Bool
-    /// 保留参数兼容调用方；原图自带颜色（关灰蓝/开绿），不染色
+    /// 关闭状态颜色（小组件传 ink：浅色黑/深色白；执行中传薄荷绿）。
+    /// 开启状态不看此参数，固定薄荷绿。
     var color: Color
     /// 整体缩放（小组件默认 1：原图等比 28×23.3，与 18pt 的锁/空调/寻车钮视觉一致）
     var scale: CGFloat = 1
+
+    /// 开启绿，与 Theme.mint / 小组件 mint 一致（深色略亮）
+    private static let mint = Color(uiColor: UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 0.169, green: 0.749, blue: 0.561, alpha: 1)
+            : UIColor(red: 0.122, green: 0.659, blue: 0.482, alpha: 1)
+    })
+
     var body: some View {
         Group {
             if let img = open ? Self.openImage : Self.closedImage {
                 Image(uiImage: img)
+                    .renderingMode(.template)
                     .resizable()
                     .scaledToFit()
+                    .foregroundStyle(open ? Self.mint : color)
             }
         }
         .frame(width: 28 * scale, height: 23.3 * scale)

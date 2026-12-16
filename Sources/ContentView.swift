@@ -1169,7 +1169,7 @@ struct MorePage: View {
                 VStack(spacing: 0) {
                     Button { confirmTrunk = true } label: {
                         HStack(spacing: 12) {
-                            TrunkIcon(open: false, color: Theme.ink2)
+                            TrunkIcon(open: false, color: Theme.mint)
                                 .scaleEffect(0.82)
                                 .frame(width: 36, height: 36)
                                 .background(Theme.tile).cornerRadius(10)
@@ -1344,7 +1344,7 @@ struct WidgetStatusPage: View {
                 ForEach(options, id: \.key) { opt in
                     HStack(spacing: 10) {
                         if opt.key == "trunk" {
-                            TrunkIcon(open: false, color: Theme.ink2)
+                            TrunkIcon(open: false, color: Theme.mint)
                                 .scaleEffect(0.7)
                                 .frame(width: 28, height: 24)
                         } else if opt.key == "window" {

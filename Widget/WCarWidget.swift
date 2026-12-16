@@ -345,7 +345,7 @@ struct WCarWidgetView: View {
                        active: snap.acOn == true || isPending("ac"),
                        intent: AcCarIntent(on: snap.acOn != true))
         case "trunk":
-            // 后备箱原图裁切图标：关=灰蓝尾盖齐平，开=绿色尾盖上掀+箭头
+            // 后备箱原图裁切图标：关=尾盖齐平跟随 ink（浅黑/深白），开=薄荷绿尾盖上掀+箭头
             // （Shared/TrunkIcon.swift，SF 图标太像普通车，模棱两可）
             trunkButton(open: snap.trunkOpen == true)
         case "find":
@@ -392,7 +392,8 @@ struct WCarWidgetView: View {
 
     private func trunkButton(open: Bool) -> some View {
         Button(intent: TrunkCarIntent(open: !open)) {
-            // 原图等比 28×23.3，与 18pt 的锁/空调/寻车钮视觉一致。
+            // 原图等比 28×23.3，与 18pt 的锁/空调/寻车钮视觉一致；
+            // 模板染色：关闭 ink 黑/白跟随其它钮，开启/执行中薄荷绿。
             // 开/关两图 id 不同，切换时淡入+微缩放过渡，只动后备箱钮；
             // 底色随状态平滑过渡。触发值只含后备箱状态与它的计数。
             TrunkIcon(open: open,
