@@ -329,58 +329,65 @@ func carImage(_ img: UIImage?, height: CGFloat) -> some View {
             .foregroundColor(Theme.ink3).frame(height: height)
     }
 }
-/// 主页车图跑动动画：车身不动、路面车道线向后流动（仿车机车模效果）
-/// 车身轻微上下浮动；页面不可见时停 TimelineView 省电
+/// 主页车图跑动动画：白车固定，车下方路面车道虚线沿车身轴线流动。
+/// 车图左前45°：车头在左、车尾在右，路面 markings 须从车头向车尾
+/// 移动（左→右，沿轮胎接地线微上斜），方向反了就不像车在往前跑。
+/// 60fps TimelineView，相位按时间连续推进，无跳帧；不可见暂停。
 struct HomeCarRoadView: View {
     let dark: Bool
     @State private var visible = false
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !visible)) { tl in
+        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !visible)) { tl in
             let t = tl.date.timeIntervalSinceReferenceDate
             ZStack(alignment: .bottom) {
                 Canvas { ctx, size in
-                    // 透视车道：两条边线 + 中间虚线，虚线段向近处流动
                     let w = size.width, h = size.height
-                    let phase = (t * 0.9).truncatingRemainder(dividingBy: 1)
-                    func pt(_ side: CGFloat, _ p: CGFloat) -> CGPoint {
-                        // p: 0 远处(上) → 1 近处(下)，透视展开
-                        let y = h - 2 - (1 - p) * 13
-                        let spread = 0.16 + 0.34 * p * p
-                        return CGPoint(x: w / 2 + side * w * spread, y: y)
-                    }
-                    for side: CGFloat in [-1, 1] {
-                        var line = Path()
-                        line.move(to: pt(side, 0)); line.addLine(to: pt(side, 1))
-                        ctx.stroke(line, with: .color(Theme.ink3.opacity(0.35)),
+                    // 路面：车底一条透视路面带，上沿沿车身轴线微上斜
+                    var road = Path()
+                    road.move(to: CGPoint(x: 0, y: h - 18))
+                    road.addLine(to: CGPoint(x: w, y: h - 28))
+                    road.addLine(to: CGPoint(x: w, y: h))
+                    road.addLine(to: CGPoint(x: 0, y: h))
+                    road.closeSubpath()
+                    ctx.fill(road, with: .color(dark
+                        ? Color(red: 0.15, green: 0.15, blue: 0.17)
+                        : Color(red: 0.89, green: 0.89, blue: 0.91)))
+                    ctx.clip(to: road)
+                    // 路面上下边线（沿轴线方向）
+                    for dy: CGFloat in [18, 2] {
+                        var edge = Path()
+                        edge.move(to: CGPoint(x: 0, y: h - dy))
+                        edge.addLine(to: CGPoint(x: w, y: h - dy - 10))
+                        ctx.stroke(edge, with: .color(Theme.ink3.opacity(0.55)),
                                    style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
                     }
-                    for i in 0..<4 {
-                        let p = (CGFloat(i) + CGFloat(phase)) / 4
-                        let p2 = min(p + 0.09, 1)
+                    // 车道虚线：粗长虚线沿轴线从车头(左)流向车尾(右)
+                    let period: CGFloat = 34      // 虚线长20 + 间隔14
+                    let dashLen: CGFloat = 20
+                    let speed: CGFloat = 68       // pt/s，连续相位
+                    let phase = CGFloat(t).truncatingRemainder(dividingBy: Double(period / speed)) * speed
+                    var x = -period + phase
+                    while x < w {
+                        let x2 = x + dashLen
+                        // 虚线 y 随 x 沿轴线上斜，与轮胎接地线平行
+                        let y1 = h - 10 - 10 * (x / w)
+                        let y2 = h - 10 - 10 * (x2 / w)
                         var dash = Path()
-                        dash.move(to: pt(0, p)); dash.addLine(to: pt(0, p2))
-                        ctx.stroke(dash, with: .color(Theme.mint.opacity(0.55)),
-                                   style: StrokeStyle(lineWidth: 1 + 2.2 * p, lineCap: .round))
-                    }
-                    // 轮胎接地处速度线：静态图轮毂转不了，用轮下流动短线模拟转动感
-                    for wx: CGFloat in [w * 0.30, w * 0.78] {
-                        for i in 0..<3 {
-                            let p = (CGFloat(i) + CGFloat(phase)) / 3
-                            let x = wx + 14 - p * 28
-                            var s = Path()
-                            s.move(to: CGPoint(x: x, y: h - 3))
-                            s.addLine(to: CGPoint(x: x - 7, y: h - 3))
-                            ctx.stroke(s, with: .color(Theme.ink3.opacity(0.45 * (1 - p) + 0.1)),
-                                       style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
-                        }
+                        dash.move(to: CGPoint(x: x, y: y1))
+                        dash.addLine(to: CGPoint(x: x2, y: y2))
+                        ctx.stroke(dash, with: .color(dark
+                            ? Color.white.opacity(0.85)
+                            : Color(red: 0.45, green: 0.45, blue: 0.48).opacity(0.8)),
+                            style: StrokeStyle(lineWidth: 3.6, lineCap: .butt))
+                        x += period
                     }
                 }
-                .frame(width: 168, height: 18)
+                .frame(width: 168, height: 76)
                 carImage(dark ? CarFront45Image.front45Dark
                               : CarFront45Image.front45, height: 64)
                     .frame(maxWidth: 168)
                     .opacity(0.92)
-                    .offset(y: -6)   // 车身固定不动，只有车道线/轮下速度线流动
+                    .offset(y: -6)   // 车身固定不动，只有车道线流动
             }
             .frame(width: 168, height: 76)
         }
