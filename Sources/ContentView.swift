@@ -329,58 +329,16 @@ func carImage(_ img: UIImage?, height: CGFloat) -> some View {
             .foregroundColor(Theme.ink3).frame(height: height)
     }
 }
-/// 主页车图跑动动画：白车固定，车下方路面车道虚线沿车身轴线流动。
-/// 车图左前45°：车头在左、车尾在右，路面 markings 须从车头向车尾
-/// 移动（左→右，沿轮胎接地线微上斜），方向反了就不像车在往前跑。
-/// 60fps TimelineView，相位按时间连续推进，无跳帧；不可见暂停。
+/// 主页车模跑动：3D 车模（HomeCar3D.swift），车轮真转、车道线在
+/// 3D 地面流动。不可见暂停渲染省电；点按进 3D 页（外层链接不变）。
 struct HomeCarRoadView: View {
     let dark: Bool
     @State private var visible = false
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !visible)) { tl in
-            let t = tl.date.timeIntervalSinceReferenceDate
-            ZStack(alignment: .bottom) {
-                Canvas { ctx, size in
-                    let w = size.width, h = size.height
-                    // 按车机视频：路面融入背景无色块，只留两条透视车道线。
-                    // 远线在车身后方、近线在轮胎下方，均沿车身轴线微上斜，
-                    // 向车头(左)收窄；虚线细长(约车身1/3)、间距大、快速流向车尾。
-                    let period: CGFloat = 96      // 虚线54 + 间隔42
-                    let dashLen: CGFloat = 54
-                    let speed: CGFloat = 150      // pt/s，快速流动
-                    let phase = CGFloat(t).truncatingRemainder(dividingBy: Double(period / speed)) * speed
-                    let lineColor = dark ? Color.white.opacity(0.9)
-                                         : Color(red: 0.35, green: 0.35, blue: 0.38).opacity(0.85)
-                    // (左端y, 右端y, 基础线宽)：远线细、近线略粗
-                    for (yL, yR, baseW) in [(h - 34, h - 44, CGFloat(1.4)),
-                                            (h - 2, h - 12, CGFloat(2.2))] {
-                        var x = -period + phase
-                        while x < w {
-                            let x2 = x + dashLen
-                            let y1 = yL + (yR - yL) * (x / w)
-                            let y2 = yL + (yR - yL) * (x2 / w)
-                            // 透视收窄：线宽随 x 增大(近车尾/近端粗、车头远端细)
-                            let wdt = baseW * (0.55 + 0.45 * max(0, min(1, x2 / w)))
-                            var dash = Path()
-                            dash.move(to: CGPoint(x: x, y: y1))
-                            dash.addLine(to: CGPoint(x: x2, y: y2))
-                            ctx.stroke(dash, with: .color(lineColor),
-                                       style: StrokeStyle(lineWidth: wdt, lineCap: .round))
-                            x += period
-                        }
-                    }
-                }
-                .frame(width: 168, height: 76)
-                carImage(dark ? CarFront45Image.front45Dark
-                              : CarFront45Image.front45, height: 64)
-                    .frame(maxWidth: 168)
-                    .opacity(0.92)
-                    .offset(y: -6)   // 车身固定不动，只有车道线流动
-            }
+        HomeCar3DView(dark: dark, playing: visible)
             .frame(width: 168, height: 76)
-        }
-        .onAppear { visible = true }
-        .onDisappear { visible = false }
+            .onAppear { visible = true }
+            .onDisappear { visible = false }
     }
 }
 func tireBar(_ kpa: Double?) -> String {
