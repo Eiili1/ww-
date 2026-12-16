@@ -455,7 +455,7 @@ struct CarSceneView: UIViewRepresentable {
 }
 
 /// 3D 场景缓存：同一 SCNView/coordinator/scene 全进程复用一份。
-/// 以前每次进页 makeUIView 同步 setup/buildCar（解码 Pocket 模型/贴图、
+/// 以前每次进页 makeUIView 同步 setup/buildCar（解码混元多视角模型/贴图、
 /// 内饰、热区、涂鸦、渐变图），首次渲染还要编译 shader/阴影/反射/MSAA，
 /// 所以进入明显卡一下、退出不建场景不卡。现在主页停留约 1 秒后
 /// 空闲预热并预渲染一帧，进页只 apply 当前车漆/背景/锁状态并重置相机。
@@ -579,13 +579,13 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         let ambient = SCNNode()
         ambient.light = SCNLight()
         ambient.light?.type = .ambient
-        ambient.light?.intensity = 260
+        ambient.light?.intensity = 300
         scene.rootNode.addChildNode(ambient)
 
         let sun = SCNNode()
         sun.light = SCNLight()
         sun.light?.type = .directional
-        sun.light?.intensity = 520
+        sun.light?.intensity = 470
         sun.light?.castsShadow = false // 自阴影把整车压黑，改假阴影
         sun.light?.shadowRadius = 6
         sun.light?.shadowSampleCount = 16
@@ -826,6 +826,23 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         shadow.position = SCNVector3(0, 0.006, 0)
         shadow.scale = SCNVector3(2.55, 1, 1.12)
         scene.rootNode.addChildNode(shadow)
+        // 停车位线（参考车机原厂场景）：两条纵线 + 车尾横线，贴地薄盒
+        let lineMat = SCNMaterial()
+        lineMat.lightingModel = .constant
+        lineMat.diffuse.contents = UIColor.white.withAlphaComponent(0.55)
+        lineMat.isDoubleSided = true
+        func parkingLine(_ w: CGFloat, _ l: CGFloat, _ pos: SCNVector3) {
+            let g = SCNBox(width: w, height: 0.004, length: l,
+                           chamferRadius: 0)
+            g.materials = [lineMat]
+            let n = SCNNode(geometry: g)
+            n.name = "ground"
+            n.position = pos
+            scene.rootNode.addChildNode(n)
+        }
+        parkingLine(5.9, 0.10, SCNVector3(0, 0.012, 1.35))
+        parkingLine(5.9, 0.10, SCNVector3(0, 0.012, -1.35))
+        parkingLine(0.10, 2.80, SCNVector3(-2.95, 0.012, 0))
     }
 
     // MARK: 材质
@@ -1018,7 +1035,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
 
     private func buildCar() {
         // AI 图生3D 车模（CarModelData 内嵌，UV 贴图外观，极狐白不乘色）
-        bodyMaterial = pbr(UIColor.white, roughness: 0.34, metalness: 0.0)
+        bodyMaterial = pbr(UIColor.white, roughness: 0.42, metalness: 0.0)
         if Self.cachedTexture == nil {
             Self.cachedTexture = CarModelData.makeTexture()
         }
@@ -1028,16 +1045,16 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             bodyMaterial.diffuse.minificationFilter = .linear
             bodyMaterial.diffuse.magnificationFilter = .linear
         }
-        bodyMaterial.clearCoat.contents = 0.55
-        bodyMaterial.clearCoatRoughness.contents = 0.18
+        bodyMaterial.clearCoat.contents = 0.35
+        bodyMaterial.clearCoatRoughness.contents = 0.28
         bodyMaterial.isDoubleSided = true
         // 玻璃独立透明材质(几何第2元素, 模型自身玻璃面分类):
-        // 浅灰绿半透明(不透明度0.42), 透见内饰座椅/方向盘, 黑顶/柱仍不透明
+        // 深灰半透明(不透明度0.38), 前挡/侧窗/全景天幕透见白座椅/方向盘, 黑顶侧围/柱仍不透明
         let glassMaterial = SCNMaterial()
         glassMaterial.lightingModel = .physicallyBased
-        glassMaterial.diffuse.contents = UIColor(red: 0.32, green: 0.37, blue: 0.40, alpha: 1)
-        glassMaterial.transparency = 0.45
-        glassMaterial.roughness.contents = 0.30
+        glassMaterial.diffuse.contents = UIColor(red: 0.18, green: 0.22, blue: 0.25, alpha: 1)
+        glassMaterial.transparency = 0.38
+        glassMaterial.roughness.contents = 0.18
         glassMaterial.metalness.contents = 0.0
         glassMaterial.clearCoat.contents = 0.25
         glassMaterial.clearCoatRoughness.contents = 0.25
@@ -1098,9 +1115,9 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     /// 中央扶手、门内板、A/B/C 柱。尺寸按座舱实测轮廓内收，不穿玻璃/车顶。
     /// 节点名 interior：点选/涂鸦命中检测跳过它，仍落到玻璃/车身。
     private func buildInterior() {
-        let seatMat = pbr(UIColor(red: 0.73, green: 0.71, blue: 0.66, alpha: 1),
+        let seatMat = pbr(UIColor(red: 0.90, green: 0.89, blue: 0.86, alpha: 1),
                           roughness: 0.85)
-        let seat2Mat = pbr(UIColor(red: 0.63, green: 0.60, blue: 0.56, alpha: 1),
+        let seat2Mat = pbr(UIColor(red: 0.80, green: 0.78, blue: 0.74, alpha: 1),
                            roughness: 0.85)
         let darkMat = pbr(UIColor(red: 0.15, green: 0.16, blue: 0.18, alpha: 1),
                           roughness: 0.8)
