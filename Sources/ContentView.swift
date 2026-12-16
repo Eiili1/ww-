@@ -369,28 +369,6 @@ struct PageHeader: View {
     }
 }
 
-// 二级页标题：顶部正中间只显示页面名（无图标无副题），刷新保留右上
-struct CenterTitleHeader: View {
-    @EnvironmentObject var state: AppState
-    var title: String
-    var body: some View {
-        ZStack {
-            Text(title).font(.system(size: 18, weight: .bold))
-            HStack {
-                Spacer()
-                Button { Task { await state.refresh() } } label: {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 15, weight: .semibold))
-                        .frame(width: 40, height: 40)
-                        .liquidGlassCircle()
-                        .foregroundColor(Theme.ink)
-                }.disabled(state.busy)
-            }
-        }
-        .frame(height: 40)
-    }
-}
-
 func sectionTitle(_ text: String) -> some View {
     HStack(spacing: 8) {
         Rectangle().fill(Theme.mint).frame(width: 3, height: 15)
@@ -827,7 +805,6 @@ struct ChargePage: View {
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 16) {
-                CenterTitleHeader(title: "充电")
                 if let car = state.car {
                     ChargeContentView(car: car)
                 } else {
@@ -837,6 +814,17 @@ struct ChargePage: View {
         }
         .background(Theme.bg.ignoresSafeArea())
         .refreshable { await state.refresh() }
+        // 系统导航栏 inline 标题：与返回按钮、右侧刷新同一行，不再占第二行往下压
+        .navigationTitle("充电")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { Task { await state.refresh() } } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 15, weight: .semibold))
+                }.disabled(state.busy)
+            }
+        }
     }
 }
 
@@ -993,10 +981,10 @@ struct AcPage: View {
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 14) {
-                CenterTitleHeader(title: "空调")
                 if let car = state.car {
                     tempCard(car)
-                    comfortCard()
+                    // 两模块（空调设置 / 方向盘与座椅）中间留间隔：14+14=28
+                    comfortCard().padding(.top, 14)
                 } else {
                     Text("暂无数据，下拉刷新。").foregroundColor(Theme.ink3).padding(.top, 40)
                 }
@@ -1004,6 +992,17 @@ struct AcPage: View {
         }
         .background(Theme.bg.ignoresSafeArea())
         .refreshable { await state.refresh() }
+        // 系统导航栏 inline 标题：与返回按钮、右侧刷新同一行，不再占第二行往下压
+        .navigationTitle("空调")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { Task { await state.refresh() } } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 15, weight: .semibold))
+                }.disabled(state.busy)
+            }
+        }
         .onAppear { startLiveRefresh() }
         .onDisappear {
             liveTask?.cancel(); liveTask = nil
