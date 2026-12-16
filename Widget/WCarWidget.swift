@@ -97,14 +97,19 @@ struct WCarWidgetView: View {
                 .frame(height: isSmall ? 44 : (isMedium ? 52 : 58))
             progressBar
                 .frame(height: isMedium ? 4 : 5)
-            Text(statusText)
-                .font(isSmall ? .caption2 : .caption)
-                .minimumScaleFactor(0.8)
-                .foregroundColor(ink2)
-                .lineLimit(1)
-                .frame(height: isMedium ? 14 : 16, alignment: .leading)
             if isMedium {
-                addressRow
+                // 胎压与左侧两行同排对齐：第一行对「已驻车」行，
+                // 第二行对地址行（行高/间距与左侧一致，不再靠叠加偏移猜）
+                HStack(alignment: .top, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        statusRow
+                        addressRow
+                    }
+                    Spacer(minLength: 0)
+                    tireTempInfo
+                }
+            } else {
+                statusRow
             }
             if family == .systemLarge {
                 addressRow
@@ -137,10 +142,6 @@ struct WCarWidgetView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, isMedium ? 8 : 10)
-        // 中号车图下方右侧空白：叠加胎压，不占行高、不挤按钮
-        .overlay(alignment: .topTrailing) {
-            if isMedium { tireTempInfo.offset(x: -14, y: 66) }
-        }
         // 透明外观只在深色（白字）时加阴影托字，浅色深字不加
         .shadow(color: (transparent && darkBg) ? .black.opacity(0.45) : .clear,
                 radius: (transparent && darkBg) ? 3 : 0, y: 1)
@@ -155,7 +156,18 @@ struct WCarWidgetView: View {
         }
     }
 
+    /// 状态行（已驻车/已锁车/更新于）：中号与胎压第一行对齐
+    private var statusRow: some View {
+        Text(statusText)
+            .font(isSmall ? .caption2 : .caption)
+            .minimumScaleFactor(0.8)
+            .foregroundColor(ink2)
+            .lineLimit(1)
+            .frame(height: isMedium ? 14 : 16, alignment: .leading)
+    }
+
     /// 中号车图下空白：四轮胎压（bar，异常红字）。
+    /// 两行行高 14 + 间距 4，与左侧状态行/地址行逐行对齐。
     /// 车内/车外温度不显示（Yard 2026-12-16：不用显示，占地方）
     private var tireTempInfo: some View {
         let tires = snap.tiresKpa ?? []
@@ -167,17 +179,19 @@ struct WCarWidgetView: View {
             guard i < tires.count, let v = tires[i] else { return false }
             return v < 200 || v > 285
         }
-        return VStack(alignment: .trailing, spacing: 1) {
+        return VStack(alignment: .trailing, spacing: 4) {
             HStack(spacing: 6) {
                 Text("胎压").foregroundColor(ink2)
                 Text(bar(0)).foregroundColor(warn(0) ? red : ink)
                 Text(bar(1)).foregroundColor(warn(1) ? red : ink)
             }
+            .frame(height: 14, alignment: .trailing)
             HStack(spacing: 6) {
                 Text("bar").foregroundColor(ink2)
                 Text(bar(2)).foregroundColor(warn(2) ? red : ink)
                 Text(bar(3)).foregroundColor(warn(3) ? red : ink)
             }
+            .frame(height: 14, alignment: .trailing)
         }
         .font(.system(size: 11, weight: .medium, design: .rounded))
         .lineLimit(1)
