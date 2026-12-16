@@ -653,15 +653,19 @@ struct VehiclePage: View {
                     tireCell(car.tiresKpa[2])
                     tireCell(car.tiresKpa[3])
                 }
-                HStack(spacing: 6) {
+                // 标题行左移 40：图标与上方电量/续航/里程图标列对齐，
+                // 「胎压卡片」文字与胎压数值左边缘对齐（数值块不动）
+                HStack(spacing: 12) {
                     Image(systemName: "circle.circle")
                         .font(.system(size: 15, weight: .light))
                         .foregroundColor(Theme.mint)
+                        .frame(width: 28)
                     Text("胎压卡片").font(.footnote).foregroundColor(Theme.ink3)
                     Image(systemName: "chevron.right")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundColor(Theme.ink3)
                 }
+                .offset(x: -40)
             }
             // 与上方大数字/说明文字左边缘对齐：图标列 28 + 间距 12
             .padding(.leading, 40)
