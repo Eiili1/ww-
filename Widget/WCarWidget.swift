@@ -230,15 +230,13 @@ struct WCarWidgetView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
                     .layoutPriority(1)
-                    // 闪电只表示充电中；未充电显示按电量分档的电池图标，
-                    // 避免误以为正在充电
-                    // 电池图标竖起来（尖端朝上）；闪电保持原样
-                    Image(systemName: socIcon)
-                        .font(.system(size: isSmall ? 8 : 9, weight: .regular))
-                        .foregroundColor(socIconColor)
-                        .rotationEffect(.degrees(snap.charging == true ? 0 : -90))
-                        .frame(width: isSmall ? 8 : 9,
-                               height: isSmall ? 11 : 13)
+                    // 电池符号去掉（Yard 2026-12-16）；只保留充电中闪电，
+                    // 未充电不留空位，布局自然收紧
+                    if snap.charging == true {
+                        Image(systemName: "bolt.fill")
+                            .font(.system(size: isSmall ? 10 : 11, weight: .semibold))
+                            .foregroundColor(mint)
+                    }
                 }
                 Text(snap.rangeKm.map { "\(Int($0.rounded())) km" } ?? "-- km")
                     .font(.system(size: isSmall ? 13 : 15, weight: .medium, design: .rounded))
@@ -258,22 +256,6 @@ struct WCarWidgetView: View {
                     .offset(y: isSmall ? 3 : (isMedium ? 4 : 5))
             }
         }
-    }
-
-    /// 电量图标：充电中才闪电，未充电按电量分档显示电池
-    private var socIcon: String {
-        if snap.charging == true { return "bolt.fill" }
-        switch snap.soc ?? 0 {
-        case 88...: return "battery.100"
-        case 63...: return "battery.75"
-        case 38...: return "battery.50"
-        case 13...: return "battery.25"
-        default: return "battery.0"
-        }
-    }
-    private var socIconColor: Color {
-        if snap.charging == true { return mint }
-        return (snap.soc ?? 0) <= 20 ? red : ink2
     }
 
     /// 固定宽度进度条（不用 GeometryReader，避免归档渲染问题）
