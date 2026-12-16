@@ -147,6 +147,19 @@ struct Car3DPage: View {
     private var background: Car3DBackground {
         Car3DBackground(rawValue: backgroundIndex) ?? .auto
     }
+    /// 悬浮控件前景跟随当前 3D 背景明暗（浅色展厅深字、夜景白字），
+    /// 不能写死白字：浅色背景下返回/模式/芯片全看不见（实测）。
+    private var bgDark: Bool {
+        background.palette(systemDark: scheme == .dark).dark
+    }
+    private var overlayInk: Color {
+        bgDark ? .white.opacity(0.92)
+               : Color(red: 0.07, green: 0.10, blue: 0.13)
+    }
+    private var overlaySub: Color {
+        bgDark ? .white.opacity(0.68)
+               : Color(red: 0.07, green: 0.10, blue: 0.13).opacity(0.62)
+    }
 
     // 整页沉浸：车模全屏铺满（背景展台全屏），隐藏导航栏与底部标签栏，
     // 返回 / 模式 / 颜色 / 状态芯片全部液态玻璃悬浮在车模上。
@@ -178,6 +191,7 @@ struct Car3DPage: View {
             .padding(.top, 8)
             .padding(.bottom, 12)
         }
+        .preferredColorScheme(bgDark ? .dark : .light)
         .toolbar(.hidden, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
         .navigationBarBackButtonHidden(true)
@@ -196,7 +210,7 @@ struct Car3DPage: View {
             Button { dismiss() } label: {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 15, weight: .semibold))
-                    .foregroundColor(.white.opacity(0.9))
+                    .foregroundColor(overlayInk)
                     .frame(width: 38, height: 38)
                     .liquidGlassCircle()
             }
@@ -208,7 +222,7 @@ struct Car3DPage: View {
             } label: {
                 Image(systemName: background.icon)
                     .font(.system(size: 15, weight: .semibold))
-                    .foregroundColor(.white.opacity(0.9))
+                    .foregroundColor(overlayInk)
                     .frame(width: 38, height: 38)
                     .liquidGlassCircle()
             }
@@ -224,7 +238,7 @@ struct Car3DPage: View {
                     Button { mode = m } label: {
                         Text(m.title)
                             .font(.footnote.weight(mode == m ? .semibold : .regular))
-                            .foregroundColor(mode == m ? .white : .white.opacity(0.75))
+                            .foregroundColor(mode == m ? .white : overlayInk)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 7)
                             .liquidGlass(cornerRadius: 16,
@@ -254,7 +268,7 @@ struct Car3DPage: View {
                 brushControls
             } else if mode == .control {
                 Text("点车门锁/解锁 · 点玻璃升降车窗 · 点车尾开后备箱")
-                    .font(.caption2).foregroundColor(.white.opacity(0.65))
+                    .font(.caption2).foregroundColor(overlaySub)
                     .frame(maxWidth: .infinity, alignment: .center)
             }
         }
@@ -271,10 +285,10 @@ struct Car3DPage: View {
                         Circle().fill(p.color)
                             .frame(width: 28, height: 28)
                             .overlay(Circle().stroke(
-                                paintIndex == p.id ? Theme.mint : Theme.stroke,
+                                paintIndex == p.id ? Theme.mint : overlaySub.opacity(0.55),
                                 lineWidth: paintIndex == p.id ? 2.5 : 1))
                         Text(p.name).font(.caption2)
-                            .foregroundColor(paintIndex == p.id ? Theme.ink : Theme.ink3)
+                            .foregroundColor(paintIndex == p.id ? overlayInk : overlaySub)
                     }
                 }
             }
@@ -290,7 +304,7 @@ struct Car3DPage: View {
                         Circle().fill(c.color)
                             .frame(width: 30, height: 30)
                             .overlay(Circle().stroke(
-                                brushIndex == i ? Theme.mint : Theme.stroke,
+                                brushIndex == i ? Theme.mint : overlaySub.opacity(0.55),
                                 lineWidth: brushIndex == i ? 2.5 : 1))
                     }
                 }
@@ -303,18 +317,18 @@ struct Car3DPage: View {
                 }
             }
             HStack(spacing: 10) {
-                Text("画笔").font(.caption).foregroundColor(Theme.ink3)
+                Text("画笔").font(.caption).foregroundColor(overlaySub)
                 Slider(value: $brushSize, in: 3...24).tint(Theme.mint)
-                Text("\(Int(brushSize))").font(.caption).frame(width: 26)
+                Text("\(Int(brushSize))").font(.caption).foregroundColor(overlayInk).frame(width: 26)
             }
             HStack(spacing: 10) {
-                Text("贴纸").font(.caption).foregroundColor(Theme.ink3)
+                Text("贴纸").font(.caption).foregroundColor(overlaySub)
                 ForEach(stickerOptions, id: \.self) { st in
                     Button { sticker = (sticker == st ? nil : st) } label: {
                         Text(st).font(.system(size: 20, weight: .bold))
                             .frame(width: 38, height: 34)
-                            .foregroundColor(sticker == st ? .white : Theme.ink)
-                            .background(sticker == st ? Theme.mint : Theme.tile)
+                            .foregroundColor(sticker == st ? .white : overlayInk)
+                            .background(sticker == st ? Theme.mint : overlayInk.opacity(0.08))
                             .cornerRadius(10)
                     }
                 }
@@ -328,10 +342,10 @@ struct Car3DPage: View {
 
     private var windowChip: some View {
         HStack(spacing: 4) {
-            WindowIcon(up: false, color: .white.opacity(0.85))
+            WindowIcon(up: false, color: overlayInk)
                 .scaleEffect(0.55)
                 .frame(width: 20, height: 16)
-            Text("车窗开").font(.caption)
+            Text("车窗开").font(.caption).foregroundColor(overlayInk)
         }
         .padding(.horizontal, 9).padding(.vertical, 5)
         .liquidGlass(cornerRadius: 20)
@@ -339,8 +353,8 @@ struct Car3DPage: View {
 
     private func chip(_ text: String, icon: String) -> some View {
         HStack(spacing: 4) {
-            Image(systemName: icon).font(.caption2)
-            Text(text).font(.caption)
+            Image(systemName: icon).font(.caption2).foregroundColor(overlayInk)
+            Text(text).font(.caption).foregroundColor(overlayInk)
         }
         .padding(.horizontal, 9).padding(.vertical, 5)
         .liquidGlass(cornerRadius: 20)
