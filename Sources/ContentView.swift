@@ -966,23 +966,28 @@ struct AcPage: View {
         }
     }
 
-    /// 温度区：大数字居中 + 两侧步进（新语言），车内温度小字在下
+    /// 温度卡（保留之前样式）：设定温度小字、27℃ 大数字左、-/+ 圆钮右、
+    /// 车内/车外、实时刷新绿点、开空调/一键降窗双钮并排；质感走液体玻璃
     private func tempCard(_ car: CarState) -> some View {
-        VStack(spacing: 14) {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("设定温度").font(.subheadline).foregroundColor(Theme.ink3)
             HStack(alignment: .center, spacing: 12) {
-                roundStep("minus") { adjustTemp(-1) }
-                Spacer()
                 HStack(alignment: .firstTextBaseline, spacing: 3) {
                     Text("\(state.acTemp)")
-                        .font(.system(size: 72, weight: .bold))
+                        .font(.system(size: 64, weight: .bold))
                         .foregroundColor(Theme.ink)
                         .contentTransition(.numericText())
                     Text("°C").font(.title2.weight(.semibold)).foregroundColor(Theme.ink3)
                 }
                 Spacer()
-                roundStep("plus") { adjustTemp(1) }
+                GlassGroup {
+                    HStack(spacing: 12) {
+                        roundStep("minus") { adjustTemp(-1) }
+                        roundStep("plus") { adjustTemp(1) }
+                    }
+                }
             }
-            Text("设定温度 · 车内 \(tempText(car.insideTemp)) · 车外 \(tempText(car.outsideTemp))")
+            Text("车内 \(tempText(car.insideTemp)) · 车外 \(tempText(car.outsideTemp))")
                 .font(.subheadline).foregroundColor(Theme.ink3)
             HStack(spacing: 5) {
                 Circle().fill(state.acLiveError.isEmpty
@@ -1000,19 +1005,16 @@ struct AcPage: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            Button(car.acOn == true ? "关空调" : "开空调") {
-                Task { await state.operate(.ac(on: !(car.acOn ?? false), temp: state.acTemp)) }
+            GlassGroup {
+                HStack(spacing: 12) {
+                    Button(car.acOn == true ? "关空调" : "开空调") {
+                        Task { await state.operate(.ac(on: !(car.acOn ?? false), temp: state.acTemp)) }
+                    }.buttonStyle(GrayPill(on: car.acOn == true)).disabled(state.busy)
+                    Button(car.windowOpen == true ? "关窗" : "一键降窗") {
+                        Task { await state.operate(.window(open: !(car.windowOpen ?? false))) }
+                    }.buttonStyle(GrayPill(on: car.windowOpen == true)).disabled(state.busy)
+                }
             }
-            .font(.body.weight(.semibold))
-            .frame(maxWidth: .infinity).padding(.vertical, 15)
-            .foregroundColor(car.acOn == true ? .white : Theme.ink)
-            .liquidGlass(cornerRadius: 28,
-                         tint: car.acOn == true ? Theme.mint : Theme.mintSoft.opacity(0.55),
-                         interactive: true)
-            .disabled(state.busy)
-            Button(car.windowOpen == true ? "关窗" : "一键降窗") {
-                Task { await state.operate(.window(open: !(car.windowOpen ?? false))) }
-            }.buttonStyle(GrayPill(on: car.windowOpen == true)).disabled(state.busy)
         }
         .card()
     }
@@ -1089,9 +1091,7 @@ struct AcPage: View {
             seatButton(side: 2, title: "副驾", heat: state.seatHeatPassenger, vent: state.seatVentPassenger)
         }
         .padding(4)
-        .background(Theme.tile)
-        .clipShape(Capsule())
-        .overlay(Capsule().stroke(Theme.stroke, lineWidth: 1))
+        .liquidGlass(cornerRadius: 24)
         .padding(.top, 10)
         .padding(.bottom, 2)
     }
@@ -1134,7 +1134,7 @@ struct AcPage: View {
     private func roundStep(_ icon: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: icon).font(.system(size: 16, weight: .semibold))
-                .frame(width: 46, height: 46)
+                .frame(width: 54, height: 54)
                 .foregroundColor(Theme.ink)
                 .overlay(Circle().stroke(Theme.mint.opacity(0.65), lineWidth: 1.5))
                 .liquidGlassCircle()
