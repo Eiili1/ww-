@@ -30,6 +30,19 @@ enum WidgetControl {
         }
     }
 
+    /// 控车保护 key/目标值（与 App 共用快照里的保护表）：
+    /// 小组件下发后 App 刷新拿到云端旧值也不得打回旧状态
+    private static func guardEntry(_ control: ArcApi.Control)
+        -> (key: String, value: Bool)? {
+        switch control {
+        case .lock(let l): return ("lock", l)
+        case .ac(let on, _): return ("ac", on)
+        case .window(let o): return ("window", o)
+        case .trunk(let o): return ("trunk", o)
+        default: return nil
+        }
+    }
+
     static func run(_ control: ArcApi.Control) async throws {
         lightHaptic()
         let vin = Prefs.vin
@@ -63,8 +76,17 @@ enum WidgetControl {
         case .trunk(let o): snap.trunkOpen = o
         default: break
         }
+        if let g = guardEntry(control) {
+            var values = snap.controlGuardValues ?? [:]
+            var untils = snap.controlGuardUntil ?? [:]
+            values[g.key] = g.value
+            untils[g.key] = Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970) + 90)
+            snap.controlGuardValues = values
+            snap.controlGuardUntil = untils
+        }
         snap.lastAction = "\(control.name)：已发送，执行中…"
         snap.lastActionAt = Date()
+        snap.updatedAt = Date()
         snap.save()
         WidgetCenter.shared.reloadTimelines(ofKind: "WCarWidget")
         do {
@@ -97,8 +119,22 @@ enum WidgetControl {
             default: break
             }
         }
+        if let g = guardEntry(control) {
+            var values = snap.controlGuardValues ?? [:]
+            var untils = snap.controlGuardUntil ?? [:]
+            if ok {
+                values[g.key] = g.value
+                untils[g.key] = Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970) + 90)
+            } else {
+                values.removeValue(forKey: g.key)
+                untils.removeValue(forKey: g.key)
+            }
+            snap.controlGuardValues = values.isEmpty ? nil : values
+            snap.controlGuardUntil = untils.isEmpty ? nil : untils
+        }
+        snap.updatedAt = Date()
         if ok {
-            // 乐观更新锁车/空调状态，下次 App 刷新会纠正
+            // 乐观更新锁车/空调状态，保护期内 App 刷新旧值不打回
             switch control {
             case .lock(let l): snap.locked = l
             case .ac(let on, _): snap.acOn = on

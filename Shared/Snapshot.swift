@@ -1,7 +1,7 @@
 import Foundation
 
 /// App 与小组件共享的车况快照（App Group）
-struct CarSnapshot: Codable {
+struct CarSnapshot: Codable, Equatable {
     var soc: Double?
     var rangeKm: Double?
     var odoKm: Double?
@@ -42,6 +42,12 @@ struct CarSnapshot: Codable {
     /// 只递增被点的那个钮，视图拿它当单钮动画触发值：
     /// 其它钮计数不变，timeline 刷新时不会跟着一起动（防串钮动画）。
     var widgetTapCounts: [String: Int]?
+    /// 刚下发控车指令的短期保护（lock/ac/window/trunk -> 目标值/到期时间）。
+    /// 云端车况上报常慢半拍：保护期内刷新拿到旧值不得覆盖界面/小组件
+    /// 的下发值，否则软件里解锁了、退回主页小组件还显示上锁。
+    /// App 与小组件共用同一份保护，谁下发谁写、失败谁清。
+    var controlGuardValues: [String: Bool]?
+    var controlGuardUntil: [String: Date]?
 
     /// 真实组名运行时解析（AltStore/SideStore 重签会改名，见 SharedStore）
     static var suiteName: String { SharedStore.suiteName }
@@ -91,8 +97,10 @@ struct CarSnapshot: Codable {
         // rev 在现有最大值上 +1，保证这次写入在所有共享区里都是最新
         copy.rev = max(copy.rev ?? 0, CarSnapshot.load().rev ?? 0) + 1
         guard let d = try? JSONEncoder().encode(copy) else { return }
-        // 写进全部有 entitlement 的候选组，小组件无论解析出哪个组名都能读到
-        SharedStore.allSuites.forEach { $0.set(d, forKey: Self.key) }
+        // 写进全部有 entitlement 的候选组，小组件无论解析出哪个组名都能读到；
+        // synchronize 落盘：退回主页立刻看小组件时不能还读到旧快照
+        SharedStore.allSuites.forEach { $0.set(d, forKey: Self.key); $0.synchronize() }
         UserDefaults.standard.set(d, forKey: Self.key)
+        UserDefaults.standard.synchronize()
     }
 }

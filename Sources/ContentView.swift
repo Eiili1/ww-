@@ -258,9 +258,22 @@ struct MainTabView: View {
             await state.refreshOnColdStart()
             await loadAddress()
         }
+        .task {
+            // 主页停留约 1 秒后空闲预热 3D 场景（建模/贴图/shader 编译
+            // 提前做完并缓存），进 3D 页直接复用，不再卡一下。
+            // 独立任务不阻塞冷启动刷新；立刻进 3D 则现场建并缓存后续复用。
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            guard !Task.isCancelled else { return }
+            CarSceneCache.prewarm()
+        }
         .onChange(of: scenePhase) { phase in
             // 回前台只预热连接（控车省握手），不刷新车况
             if phase == .active { ArcApi.prewarm() }
+            // 切后台/退回主页前强制把当前状态（含刚下发的乐观状态）
+            // 写进小组件快照并 reload，桌面小组件按钮立刻最新
+            if phase == .inactive || phase == .background {
+                state.syncWidgetOnBackground()
+            }
         }
         .onChange(of: state.car?.latitude) { _ in Task { await loadAddress() } }
         .confirmationDialog(confirm.map { "确认\($0.name)？" } ?? "",
@@ -1464,7 +1477,7 @@ struct WidgetStatusPage: View {
         snap.widgetButtons = buttons
         snap.widgetStyle = style
         snap.save()
-        WidgetCenter.shared.reloadAllTimelines()
+        WidgetCenter.shared.reloadTimelines(ofKind: "WCarWidget")
     }
 }
 

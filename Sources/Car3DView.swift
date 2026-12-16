@@ -430,20 +430,84 @@ struct CarSceneView: UIViewRepresentable {
     var onWindowSwipe: (Bool) -> Void
     var onGraffitiSaved: () -> Void
 
-    func makeCoordinator() -> CarSceneCoordinator { CarSceneCoordinator() }
+    func makeCoordinator() -> CarSceneCoordinator {
+        // 复用缓存的 coordinator/scene：主页空闲时已预热建好，
+        // 进页不再同步解码模型/编译 shader 卡一下
+        CarSceneCache.obtain().coordinator
+    }
 
     func makeUIView(context: Context) -> SCNView {
-        let v = SCNView()
-        v.antialiasingMode = .multisampling4X
-        v.preferredFramesPerSecond = 60
-        v.allowsCameraControl = false
-        context.coordinator.setup(view: v)
-        context.coordinator.apply(self)
-        return v
+        let cached = CarSceneCache.obtain()
+        cached.coordinator.attach(view: cached.view, clearToken: clearToken)
+        cached.coordinator.apply(self)
+        return cached.view
     }
 
     func updateUIView(_ uiView: SCNView, context: Context) {
         context.coordinator.apply(self)
+    }
+
+    static func dismantleUIView(_ uiView: SCNView,
+                                coordinator: CarSceneCoordinator) {
+        // 退出只摘 view、停惯性，场景留在缓存里下次进页直接复用
+        coordinator.detach(view: uiView)
+    }
+}
+
+/// 3D 场景缓存：同一 SCNView/coordinator/scene 全进程复用一份。
+/// 以前每次进页 makeUIView 同步 setup/buildCar（解码 Pocket 模型/贴图、
+/// 内饰、热区、涂鸦、渐变图），首次渲染还要编译 shader/阴影/反射/MSAA，
+/// 所以进入明显卡一下、退出不建场景不卡。现在主页停留约 1 秒后
+/// 空闲预热并预渲染一帧，进页只 apply 当前车漆/背景/锁状态并重置相机。
+/// 用户立刻进 3D（预热还没跑）则现场建一次，之后同样缓存复用。
+enum CarSceneCache {
+    private static var cachedView: SCNView?
+    private static var cachedCoordinator: CarSceneCoordinator?
+
+    static func obtain() -> (view: SCNView, coordinator: CarSceneCoordinator) {
+        if let v = cachedView, let c = cachedCoordinator {
+            v.removeFromSuperview()
+            return (v, c)
+        }
+        let v = SCNView()
+        v.antialiasingMode = .multisampling4X
+        v.preferredFramesPerSecond = 60
+        v.allowsCameraControl = false
+        let c = CarSceneCoordinator()
+        c.setup(view: v)
+        cachedView = v
+        cachedCoordinator = c
+        return (v, c)
+    }
+
+    /// 空闲预热：按用户记住的车漆/背景建场景并预渲染一帧，
+    /// 触发贴图上传与 shader/阴影/反射编译。已建好（用户已进过
+    /// 3D）直接返回，绝不覆盖正在用的场景状态。
+    static func prewarm() {
+        guard cachedView == nil else { return }
+        let defaults = UserDefaults.standard
+        let paintIndex = defaults.object(forKey: "car3d.paint") as? Int ?? 1
+        let paint = carPaints[min(max(paintIndex, 0), carPaints.count - 1)]
+        let bgIndex = defaults.object(forKey: "car3d.background.v2") as? Int
+            ?? Car3DBackground.deepSpace.rawValue
+        let background = Car3DBackground(rawValue: bgIndex) ?? .deepSpace
+        let systemDark = UITraitCollection.current.userInterfaceStyle == .dark
+        let cached = obtain()
+        cached.view.frame = UIScreen.main.bounds
+        cached.coordinator.attach(view: cached.view, clearToken: 0)
+        cached.coordinator.apply(CarSceneView(
+            paint: paint.ui, background: background, systemDark: systemDark,
+            mode: .rotate, brushIndex: 0, brushSize: 8, sticker: nil,
+            locked: true, windowOpen: false, charging: false, clearToken: 0,
+            onPartTap: { _ in }, onWindowSwipe: { _ in },
+            onGraffitiSaved: {}))
+        // 预渲染一帧：prepare 预编译 shader/上传贴图，snapshot 走完整
+        // 渲染管线（含阴影/反射/MSAA），进页第一帧不再现编译
+        if let scene = cached.view.scene {
+            _ = cached.view.prepare(scene, shouldAbortBlock: nil)
+        }
+        _ = cached.view.snapshot()
+        cached.coordinator.detach(view: cached.view)
     }
 }
 
@@ -477,6 +541,16 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
 
     private var props: CarSceneView?
     private var lastClearToken = 0
+    /// 已应用的背景档位/车漆：apply 每次 SwiftUI 更新都会被调用，
+    /// 背景/车漆没变就不能重生成渐变图、重设场景背景（以前每帧都生成
+    /// 2 张 512x256 渐变图，是进页卡顿的一部分）
+    private var appliedStyle: Car3DBackground?
+    private var appliedPaintKey: String?
+    /// 渐变图按档位缓存（深/浅各一份），全进程只生成一次
+    private static var gradientCache: [String: UIImage] = [:]
+    /// 模型几何/贴图缓存：解码只做一次
+    private static var cachedGeometry: SCNGeometry?
+    private static var cachedTexture: UIImage?
     private var graffiti: [GraffitiPoint3D] = []
 
     // MARK: 建场景
@@ -485,8 +559,8 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         self.view = view
         view.scene = scene
         view.backgroundColor = .clear
-        scene.background.contents = gradientImage(Car3DBackground.deepSpace.palette(systemDark: true), style: .deepSpace)
-        scene.lightingEnvironment.contents = gradientImage(Car3DBackground.deepSpace.palette(systemDark: true), style: .deepSpace)
+        // 背景/环境图由紧接着的 apply 按当前档位设置（渐变图有缓存），
+        // setup 不再预先生成两张深空渐变图白白耗时
         scene.lightingEnvironment.intensity = 0.8
 
         let cam = SCNCamera()
@@ -541,21 +615,57 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         view.addGestureRecognizer(doubleTap)
     }
 
+    /// 进页挂载：换成本次页面的 props 回调（apply 时写入）、重置相机、
+    /// 并把 clearToken 基线对齐到新页面。新页面 clearToken 从 0 开始，
+    /// 不能拿旧页面的 token 比较，否则会误清已有涂鸦。
+    func attach(view: SCNView, clearToken: Int) {
+        self.view = view
+        if view.scene !== scene { view.scene = scene }
+        stopInertia()
+        velYaw = 0; velPitch = 0
+        yaw = Self.homeYaw; pitch = Self.homePitch
+        distance = Self.homeDistance
+        drawing = false
+        lastDrawPoint = nil
+        props = nil
+        lastClearToken = clearToken
+        updateCamera()
+    }
+
+    /// 退页摘下：停惯性、清本次回调，场景留缓存复用
+    func detach(view: SCNView) {
+        stopInertia()
+        velYaw = 0; velPitch = 0
+        drawing = false
+        props = nil
+        view.removeFromSuperview()
+    }
+
     func apply(_ p: CarSceneView) {
         let first = props == nil
         props = p
-        // AI 车模 UV 贴图乘车漆色：与白各半混合，玻璃/轮毂不被压黑
+        // AI 车模 UV 贴图乘车漆色：与白各半混合，玻璃/轮毂不被压黑。
+        // 车漆没变不重设材质（apply 每次 SwiftUI 更新都会进来）
         var r: CGFloat = 1, g: CGFloat = 1, b: CGFloat = 1, a: CGFloat = 1
         p.paint.getRed(&r, green: &g, blue: &b, alpha: &a)
-        bodyMaterial.multiply.contents = UIColor(
-            red: 0.45 + 0.55 * r, green: 0.45 + 0.55 * g,
-            blue: 0.45 + 0.55 * b, alpha: 1)
-        let palette = p.background.palette(systemDark: p.systemDark)
+        let paintKey = "\(r)-\(g)-\(b)"
+        if appliedPaintKey != paintKey {
+            appliedPaintKey = paintKey
+            bodyMaterial.multiply.contents = UIColor(
+                red: 0.45 + 0.55 * r, green: 0.45 + 0.55 * g,
+                blue: 0.45 + 0.55 * b, alpha: 1)
+        }
+        // 背景档位没变不重生成/重设渐变图与地面色
         let style = p.background.resolved(systemDark: p.systemDark)
-        scene.background.contents = gradientImage(palette, style: style)
-        scene.lightingEnvironment.contents = gradientImage(palette, style: style)
-        // 反射地面颜色跟随背景档位，与渐变下部融合
-        floorMaterial.diffuse.contents = palette.floor
+        if appliedStyle != style {
+            appliedStyle = style
+            let palette = p.background.palette(systemDark: p.systemDark)
+            let img = gradientImage(palette, style: style)
+            scene.background.contents = img
+            scene.lightingEnvironment.contents = img
+            // 反射地面颜色跟随背景档位，与渐变下部融合
+            floorMaterial.diffuse.contents = palette.floor
+        }
         // 锁车折叠后视镜 / 解锁展开
         let fold: Float = p.locked ? 0.55 : 0.0
         mirrorL?.eulerAngles.y = fold
@@ -572,6 +682,17 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     }
 
     private func gradientImage(
+        _ palette: (top: UIColor, mid: UIColor, bot: UIColor,
+                    floor: UIColor, dark: Bool),
+        style: Car3DBackground) -> UIImage {
+        let key = "\(style.rawValue)-\(palette.dark)"
+        if let cached = Self.gradientCache[key] { return cached }
+        let img = renderGradientImage(palette, style: style)
+        Self.gradientCache[key] = img
+        return img
+    }
+
+    private func renderGradientImage(
         _ palette: (top: UIColor, mid: UIColor, bot: UIColor,
                     floor: UIColor, dark: Bool),
         style: Car3DBackground) -> UIImage {
@@ -874,7 +995,10 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     private func buildCar() {
         // AI 图生3D 车模（CarModelData 内嵌，UV 贴图外观，极狐白不乘色）
         bodyMaterial = pbr(UIColor.white, roughness: 0.30, metalness: 0.0)
-        if let tex = CarModelData.makeTexture() {
+        if Self.cachedTexture == nil {
+            Self.cachedTexture = CarModelData.makeTexture()
+        }
+        if let tex = Self.cachedTexture {
             bodyMaterial.diffuse.contents = tex
             bodyMaterial.diffuse.mipFilter = .linear
             bodyMaterial.diffuse.minificationFilter = .linear
@@ -895,7 +1019,10 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         glassMaterial.clearCoatRoughness.contents = 0.08
         glassMaterial.isDoubleSided = true
         glassMaterial.writesToDepthBuffer = false
-        if let geo = CarModelData.makeGeometry() {
+        if Self.cachedGeometry == nil {
+            Self.cachedGeometry = CarModelData.makeGeometry()
+        }
+        if let geo = Self.cachedGeometry {
             geo.materials = [bodyMaterial, glassMaterial]
             let node = SCNNode(geometry: geo)
             node.name = "body"

@@ -65,6 +65,20 @@ final class AppState: ObservableObject {
     @Published var acLiveError = ""      // 空调页实时刷新失败小字提示
     private var refreshing = false
     private var statusHideTask: Task<Void, Never>?
+    /// 刚下发控车指令的短期保护：key=lock/ac/window/trunk。
+    /// 云端车况上报慢半拍，保护期内刷新/空调轮询拿到的旧值
+    /// 不得覆盖界面与小组件的下发值（实测：软件解锁后退回主页，
+    /// 小组件还显示上锁）。真值追上（且已过最初几秒）或 90 秒
+    /// 过期后恢复以真值为准；下发失败立即清保护并回滚。
+    private struct ControlGuard { var value: Bool; var until: Date }
+    private var controlGuards: [String: ControlGuard] = [:]
+    /// 小组件 reload 节流：WidgetKit 有系统预算，以前每次同步都
+    /// reloadAllTimelines、空调页每 5 秒轮询也 reload，预算耗尽后
+    /// 退回主页系统不再及时刷新。重要变化立即 reload，普通变化合并延迟。
+    private var lastWidgetReloadAt: Date?
+    private var pendingWidgetReloadTask: Task<Void, Never>?
+    /// App Group 探针结果缓存：探针每次写共享区，不能每次同步都写
+    private var cachedGroupWritable: Bool?
 
     /// 刷新成功提示只显示 3 秒就消失（冷启动自动刷新/手动刷新），
     /// 不常显在顶部——从 3D 页返回时不再弹旧提示显得动画不流畅。
@@ -108,48 +122,223 @@ final class AppState: ObservableObject {
         await refresh()
     }
 
-    /// 把登录态/车况写进 App Group 共享区供小组件读取，并生成诊断文案。
-    /// car 为 nil 时只更新 ready 标记、保留已有车况快照。
-    func syncWidgetSnapshot(car state: CarState?) {
-        var snap = CarSnapshot.load()
-        if let state {
-            snap.soc = state.soc; snap.rangeKm = state.rangeKm
-            snap.odoKm = state.odoKm; snap.locked = state.locked
-            snap.acOn = state.acOn; snap.windowOpen = state.windowOpen
-            snap.charging = state.charging; snap.speedKmh = state.speedKmh
-            snap.tiresKpa = state.tiresKpa
-            snap.insideTemp = state.insideTemp
-            snap.outsideTemp = state.outsideTemp
-            snap.updatedAt = Date()
+    // MARK: 小组件同步（节流 + 控车保护）
+
+    /// 指令对应的小组件钮 key（与小组件视图 buttonKeys 一致）
+    private func widgetButtonKey(_ control: ArcApi.Control) -> String? {
+        switch control {
+        case .lock: return "lock"
+        case .ac: return "ac"
+        case .window: return "window"
+        case .trunk: return "trunk"
+        case .find: return "find"
+        case .seatHeat, .seatVent, .wheelHeat: return nil
         }
-        snap.modelName = Prefs.modelName.isEmpty ? snap.modelName : Prefs.modelName
-        snap.ready = !Keychain.get("mainToken").isEmpty && !Prefs.vin.isEmpty
-        snap.save()
-        WidgetCenter.shared.reloadAllTimelines()
-        let groupOK = CarSnapshot.groupWritable
-        let readBack = CarSnapshot.load()
-        if !groupOK {
+    }
+
+    /// 把快照里（小组件下发的）保护并进本机保护表，取到期更晚的一份
+    private func importControlGuards(from snap: CarSnapshot) {
+        guard let values = snap.controlGuardValues,
+              let untils = snap.controlGuardUntil else { return }
+        for (key, value) in values {
+            guard let until = untils[key], until > Date() else { continue }
+            if let mine = controlGuards[key], mine.until >= until { continue }
+            controlGuards[key] = ControlGuard(value: value, until: until)
+        }
+    }
+
+    /// 把本机保护表写回快照（过期项清掉）
+    private func exportControlGuards(to snap: inout CarSnapshot) {
+        let now = Date()
+        controlGuards = controlGuards.filter { $0.value.until > now }
+        snap.controlGuardValues = controlGuards.isEmpty
+            ? nil : controlGuards.mapValues { $0.value }
+        snap.controlGuardUntil = controlGuards.isEmpty
+            ? nil : controlGuards.mapValues {
+                Date(timeIntervalSince1970: floor($0.until.timeIntervalSince1970))
+            }
+    }
+
+    /// 刷新拿到的车况先过保护：保护期内旧值不覆盖下发值。
+    /// 真值已追上下发值且下发超过 15 秒，认为云端已稳定，提前解除保护，
+    /// 之后车机手动改状态能正常同步进来。
+    private func applyControlGuards(to state: inout CarState) {
+        importControlGuards(from: CarSnapshot.load())
+        let now = Date()
+        func guardValue(_ key: String, cloud: Bool?) -> Bool? {
+            guard let g = controlGuards[key] else { return cloud }
+            if g.until <= now {
+                controlGuards.removeValue(forKey: key)
+                return cloud
+            }
+            if cloud == g.value, g.until.timeIntervalSince(now) < 75 {
+                controlGuards.removeValue(forKey: key)
+                return cloud
+            }
+            return g.value
+        }
+        state.locked = guardValue("lock", cloud: state.locked)
+        state.acOn = guardValue("ac", cloud: state.acOn)
+        state.windowOpen = guardValue("window", cloud: state.windowOpen)
+    }
+
+    /// 快照比较时忽略不影响小组件显示的字段：rev/updatedAt 每次都变，
+    /// 车内/车外温度小组件已不显示——空调页 5 秒轮询只变温度时
+    /// 不能触发保存/reload 把 WidgetKit 预算耗光。
+    private func normalizedForSave(_ snap: CarSnapshot) -> CarSnapshot {
+        var c = snap
+        c.rev = nil; c.updatedAt = nil
+        c.insideTemp = nil; c.outsideTemp = nil
+        return c
+    }
+    private func normalizedForDisplay(_ snap: CarSnapshot) -> CarSnapshot {
+        var c = normalizedForSave(snap)
+        c.controlGuardValues = nil; c.controlGuardUntil = nil
+        return c
+    }
+
+    private func reloadWidgetNow() {
+        pendingWidgetReloadTask?.cancel()
+        pendingWidgetReloadTask = nil
+        lastWidgetReloadAt = Date()
+        WidgetCenter.shared.reloadTimelines(ofKind: "WCarWidget")
+    }
+
+    /// 普通变化（电量/续航/胎压等）合并节流：60 秒内只安排一次延迟
+    /// reload，不丢更新；期间有重要变化或切后台会立即 reload 并取消它。
+    private func scheduleWidgetReload() {
+        guard pendingWidgetReloadTask == nil else { return }
+        pendingWidgetReloadTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 60_000_000_000)
+            guard !Task.isCancelled else { return }
+            self?.pendingWidgetReloadTask = nil
+            self?.reloadWidgetNow()
+        }
+    }
+
+    /// 保存快照并按重要性决定 reload：显示没变不保存不 reload；
+    /// 只有保护表变了就静默保存；重要字段变了立即 reload；
+    /// 普通字段变了延迟合并 reload。force=切后台强制同步。
+    private func persistWidgetSnapshot(_ snap: CarSnapshot,
+                                       previous: CarSnapshot,
+                                       important: Bool = false,
+                                       force: Bool = false) {
+        let displayChanged = normalizedForDisplay(snap)
+            != normalizedForDisplay(previous)
+        let saveChanged = normalizedForSave(snap)
+            != normalizedForSave(previous)
+        if saveChanged || force { snap.save() }
+        updateWidgetSyncText(snap)
+        if important && displayChanged {
+            reloadWidgetNow()
+        } else if force {
+            // 切后台：刚 reload 过且显示没变就跳过，省预算；
+            // 显示变了、或距上次 reload 已久，强制 reload 一次，
+            // 保证退回主页看到最新按钮状态
+            let recent = lastWidgetReloadAt.map {
+                Date().timeIntervalSince($0) < 30
+            } ?? false
+            if displayChanged || !recent { reloadWidgetNow() }
+        } else if displayChanged {
+            scheduleWidgetReload()
+        }
+    }
+
+    private func updateWidgetSyncText(_ snap: CarSnapshot) {
+        if cachedGroupWritable == nil {
+            cachedGroupWritable = CarSnapshot.groupWritable
+        }
+        if cachedGroupWritable != true {
             widgetSyncText = "App Group 共享区不可用（当前组名 \(SharedStore.suiteName)）：签名没给共享权限，小组件读不到数据。覆盖安装新版、删掉小组件重新添加再试。"
         } else if snap.ready != true {
             widgetSyncText = "共享区可写，但还没登录/没拿到 VIN，小组件暂不能控车。登录并刷新一次车况后自动同步。"
-        } else if readBack.ready == true, readBack.soc != nil {
-            let t = readBack.updatedAt.map {
+        } else if snap.soc != nil {
+            let t = snap.updatedAt.map {
                 DateFormatter.localizedString(from: $0, dateStyle: .none, timeStyle: .short)
             } ?? "-"
-            widgetSyncText = "已同步：共享区 \(SharedStore.suiteName) 可写，电量 \(Int((readBack.soc ?? 0).rounded()))%、续航 \(Int((readBack.rangeKm ?? 0).rounded())) km（\(t) 更新）。小组件若还显示 --%，长按删掉小组件重新添加。"
+            widgetSyncText = "已同步：共享区 \(SharedStore.suiteName) 可写，电量 \(Int((snap.soc ?? 0).rounded()))%、续航 \(Int((snap.rangeKm ?? 0).rounded())) km（\(t) 更新）。小组件若还显示 --%，长按删掉小组件重新添加。"
         } else {
             widgetSyncText = "共享区可写、已登录，但车况快照还没写进去。点右上角刷新一次车况。"
         }
     }
 
-    /// 逆地理编码地址写进小组件快照（小组件位置行显示）
+    /// 以当前车况为底生成小组件快照（保留后备箱/按钮/外观/地址等
+    /// 车况里没有的字段），控车保护覆盖锁/空调/车窗/后备箱。
+    private func widgetSnapshot(car state: CarState?) -> CarSnapshot {
+        var snap = CarSnapshot.load()
+        importControlGuards(from: snap)
+        if let state {
+            // 数值按小组件显示精度取整：云端小数抖动不算显示变化，
+            // 免得空调页 5 秒轮询每次都保存/安排 reload
+            snap.soc = state.soc.map { $0.rounded() }
+            snap.rangeKm = state.rangeKm.map { $0.rounded() }
+            snap.odoKm = state.odoKm.map { $0.rounded() }
+            snap.locked = state.locked
+            snap.acOn = state.acOn; snap.windowOpen = state.windowOpen
+            snap.charging = state.charging
+            snap.speedKmh = state.speedKmh.map { $0.rounded() }
+            snap.tiresKpa = state.tiresKpa.map { $0.map { $0.rounded() } }
+            snap.insideTemp = state.insideTemp
+            snap.outsideTemp = state.outsideTemp
+        }
+        // 保护期内下发值优先（后备箱车况里根本没有，只靠保护/乐观值）
+        let now = Date()
+        for (key, g) in controlGuards where g.until > now {
+            switch key {
+            case "lock": snap.locked = g.value
+            case "ac": snap.acOn = g.value
+            case "window": snap.windowOpen = g.value
+            case "trunk": snap.trunkOpen = g.value
+            default: break
+            }
+        }
+        exportControlGuards(to: &snap)
+        snap.modelName = Prefs.modelName.isEmpty ? snap.modelName : Prefs.modelName
+        snap.ready = !Keychain.get("mainToken").isEmpty && !Prefs.vin.isEmpty
+        return snap
+    }
+
+    /// 把登录态/车况写进 App Group 共享区供小组件读取。
+    /// car 为 nil 时只更新 ready 标记、保留已有车况快照。
+    /// reloadNow：手动/冷启动刷新立即 reload；静默刷新与空调页
+    /// 5 秒轮询只在重要字段变化时立即 reload，普通变化延迟合并。
+    func syncWidgetSnapshot(car state: CarState?, reloadNow: Bool = false,
+                            force: Bool = false) {
+        let previous = CarSnapshot.load()
+        var snap = widgetSnapshot(car: state)
+        let displayChanged = normalizedForDisplay(snap)
+            != normalizedForDisplay(previous)
+        if displayChanged && state != nil { snap.updatedAt = Date() }
+        let importantChanged = snap.locked != previous.locked
+            || snap.acOn != previous.acOn
+            || snap.windowOpen != previous.windowOpen
+            || snap.trunkOpen != previous.trunkOpen
+            || snap.charging != previous.charging
+            || snap.ready != previous.ready
+        persistWidgetSnapshot(snap, previous: previous,
+                              important: reloadNow || importantChanged,
+                              force: force)
+    }
+
+    /// App 切到 inactive/background 时强制同步一次：
+    /// 当前车况（含刚下发的乐观状态）落盘 + reload，
+    /// 退回主页小组件按钮立刻是最新状态。
+    func syncWidgetOnBackground() {
+        syncWidgetSnapshot(car: car, force: true)
+    }
+
+    /// 逆地理编码地址写进小组件快照（小组件位置行显示）。
+    /// 地址变化不频繁，但刚 reload 过就延迟合并，省预算。
     func updateWidgetAddress(_ address: String) {
         guard !address.isEmpty else { return }
-        var snap = CarSnapshot.load()
-        guard snap.address != address else { return }
+        let previous = CarSnapshot.load()
+        guard previous.address != address else { return }
+        var snap = previous
         snap.address = address
-        snap.save()
-        WidgetCenter.shared.reloadAllTimelines()
+        let recent = lastWidgetReloadAt.map {
+            Date().timeIntervalSince($0) < 10
+        } ?? false
+        persistWidgetSnapshot(snap, previous: previous, important: !recent)
     }
 
     /// 是否任务取消（下拉刷新松手/切页/回后台都会取消请求，不是真错误）
@@ -342,7 +531,10 @@ final class AppState: ObservableObject {
                 // 人话提示：说清现在显示的是旧数据、接下来怎么办
                 throw ApiError("车况没刷出来（\(r.errorMessage)），先显示上次的数据。等会儿点右上角刷新再试；一直刷不出来，再退出重新登录")
             }
-            let state = CarState.parse(r.json)
+            var state = CarState.parse(r.json)
+            // 刚下发的锁/空调/车窗受短期保护：云端旧值不覆盖下发值，
+            // 界面与小组件保持一致（空调页 5 秒轮询同样受保护）
+            applyControlGuards(to: &state)
             car = state
             syncComfort(from: state)
             if let d = try? JSONEncoder().encode(state) {
@@ -354,7 +546,9 @@ final class AppState: ObservableObject {
                                         estimated: state.powerEstimated)
                 chargeSamples = ChargeCurveStore.load()
             }
-            syncWidgetSnapshot(car: state)
+            // 手动/冷启动刷新立即同步小组件；静默刷新（控车后纠正、
+            // 空调页轮询）只在重要字段真变化时 reload，普通变化节流
+            syncWidgetSnapshot(car: state, reloadNow: !silent)
             lastRefreshAt = Date()
             // 刷新提示只在冷启动自动刷新/手动刷新后显示 3 秒；
             // 静默刷新（控车后纠正状态）不弹提示，主页「已刷新」时间照常更新。
@@ -396,9 +590,30 @@ final class AppState: ObservableObject {
         // （以前 busy=true 会把全部控车钮禁用到回执回来，连锁带解锁要等好几秒）
         let prevComfort = (wheelHeatLevel, seatHeatDriver, seatHeatPassenger,
                            seatVentDriver, seatVentPassenger)
+        let prevCar = car
+        let prevSnap = CarSnapshot.load()
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         errorText = ""
         statusText = "\(control.name)：已发送，执行中…"
+
+        // 锁/空调/车窗/后备箱下发即建 90 秒保护：之后后台静默刷新/
+        // 空调轮询拿到云端旧值，不得把界面与小组件打回旧状态。
+        // 以前没保护，解锁成功后静默刷新拿到旧的「已锁」覆盖快照，
+        // 退回主页小组件还是上锁图标（实测）。
+        let guardKey: String?
+        let guardValue: Bool?
+        switch control {
+        case .lock(let l): guardKey = "lock"; guardValue = l
+        case .ac(let on, _): guardKey = "ac"; guardValue = on
+        case .window(let o): guardKey = "window"; guardValue = o
+        case .trunk(let o): guardKey = "trunk"; guardValue = o
+        case .find, .seatHeat, .seatVent, .wheelHeat:
+            guardKey = nil; guardValue = nil
+        }
+        if let guardKey, let guardValue {
+            controlGuards[guardKey] = ControlGuard(
+                value: guardValue, until: Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970) + 90))
+        }
         if var c = car {
             switch control {
             case .ac(let on, _): c.acOn = on
@@ -408,7 +623,28 @@ final class AppState: ObservableObject {
             case .seatHeat, .seatVent, .wheelHeat: break
             }
             car = c
-            syncWidgetSnapshot(car: c)
+        }
+        // 小组件同步（锁/空调/车窗/后备箱/寻车）：状态、lastAction、
+        // pending、只递增被点钮的 tapCount，一起落盘并立即 reload。
+        // 以前后备箱根本没写 trunkOpen，软件里开后备箱小组件纹丝不动。
+        if let buttonKey = widgetButtonKey(control) {
+            var snap = widgetSnapshot(car: car)
+            switch control {
+            case .lock(let l): snap.locked = l
+            case .ac(let on, _): snap.acOn = on
+            case .window(let o): snap.windowOpen = o
+            case .trunk(let o): snap.trunkOpen = o
+            default: break
+            }
+            snap.pendingKey = control.key
+            snap.pendingUntil = Date().addingTimeInterval(25)
+            var counts = snap.widgetTapCounts ?? [:]
+            counts[buttonKey, default: 0] += 1
+            snap.widgetTapCounts = counts
+            snap.lastAction = "\(control.name)：已发送，执行中…"
+            snap.lastActionAt = Date()
+            snap.updatedAt = Date()
+            persistWidgetSnapshot(snap, previous: prevSnap, important: true)
         }
         // 舒适档位乐观更新并持久化：点了立刻显示新档位，重开软件不丢
         switch control {
@@ -425,16 +661,80 @@ final class AppState: ObservableObject {
             }
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             statusText = msg
-            // 后台静默刷新纠正状态，不阻塞界面、不锁按钮
+            // 成功后保护从现在起再续 90 秒，并把终态再同步一次小组件
+            if let guardKey, let guardValue {
+                controlGuards[guardKey] = ControlGuard(
+                    value: guardValue, until: Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970) + 90))
+            }
+            if widgetButtonKey(control) != nil {
+                let before = CarSnapshot.load()
+                var snap = widgetSnapshot(car: car)
+                switch control {
+                case .lock(let l): snap.locked = l
+                case .ac(let on, _): snap.acOn = on
+                case .window(let o): snap.windowOpen = o
+                case .trunk(let o): snap.trunkOpen = o
+                default: break
+                }
+                snap.pendingKey = nil
+                snap.pendingUntil = nil
+                snap.lastAction = msg
+                snap.lastActionAt = Date()
+                snap.updatedAt = Date()
+                persistWidgetSnapshot(snap, previous: before, important: true)
+            }
+            // 后台静默刷新纠正状态，不阻塞界面、不锁按钮；
+            // 保护期内云端旧值不会覆盖刚下发的状态
             Task { [weak self] in
                 await self?.refresh(silent: true)
                 if self?.errorText.isEmpty == true { self?.statusText = msg }
             }
         } catch {
             UINotificationFeedbackGenerator().notificationOccurred(.error)
-            // 下发失败把档位回滚到操作前，随后后台刷新再以车辆真值纠正
+            // 失败：清保护、档位与锁/空调/车窗回滚到操作前，
+            // 小组件同步回滚（后备箱恢复操作前值），不误导
+            if let guardKey {
+                controlGuards.removeValue(forKey: guardKey)
+                // 快照里的保护也要清掉，否则下面 widgetSnapshot 会
+                // 把它重新导入、回滚被保护值盖回去
+                var stored = CarSnapshot.load()
+                stored.controlGuardValues?.removeValue(forKey: guardKey)
+                stored.controlGuardUntil?.removeValue(forKey: guardKey)
+                if stored.controlGuardValues?.isEmpty == true {
+                    stored.controlGuardValues = nil
+                    stored.controlGuardUntil = nil
+                }
+                stored.save()
+            }
             (wheelHeatLevel, seatHeatDriver, seatHeatPassenger,
              seatVentDriver, seatVentPassenger) = prevComfort
+            if var c = car {
+                switch control {
+                case .ac: c.acOn = prevCar?.acOn
+                case .lock: c.locked = prevCar?.locked
+                case .window: c.windowOpen = prevCar?.windowOpen
+                default: break
+                }
+                car = c
+            }
+            if widgetButtonKey(control) != nil {
+                let before = CarSnapshot.load()
+                var snap = widgetSnapshot(car: car)
+                switch control {
+                case .lock: snap.locked = prevSnap.locked
+                case .ac: snap.acOn = prevSnap.acOn
+                case .window: snap.windowOpen = prevSnap.windowOpen
+                case .trunk: snap.trunkOpen = prevSnap.trunkOpen
+                default: break
+                }
+                snap.pendingKey = nil
+                snap.pendingUntil = nil
+                snap.lastAction = (error as? ApiError)?.message
+                    ?? error.localizedDescription
+                snap.lastActionAt = Date()
+                snap.updatedAt = Date()
+                persistWidgetSnapshot(snap, previous: before, important: true)
+            }
             fail(error)
             // 失败后后台刷新，把乐观更新纠正回真实状态
             Task { [weak self] in await self?.refresh(silent: true) }
@@ -443,10 +743,13 @@ final class AppState: ObservableObject {
 
     func logout() {
         Keychain.clearAll()
+        controlGuards = [:]
         var snap = CarSnapshot.load()
         snap.ready = false; snap.lastAction = nil; snap.lastActionAt = nil
+        snap.pendingKey = nil; snap.pendingUntil = nil
+        snap.controlGuardValues = nil; snap.controlGuardUntil = nil
         snap.save()
-        WidgetCenter.shared.reloadAllTimelines()
+        reloadWidgetNow()
         Prefs.clearVehicle()
         car = nil
         phase = .loggedOut
