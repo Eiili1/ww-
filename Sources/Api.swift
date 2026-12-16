@@ -25,11 +25,21 @@ struct ApiResult {
     var errorMessage: String {
         if let j = json {
             for k in ["msg", "message", "errorMsg", "error"] {
-                if let s = j[k] as? String, !s.isEmpty { return "HTTP \(httpCode) · \(s)" }
+                if let s = j[k] as? String, !s.isEmpty {
+                    // 服务端技术话术翻成人话，不把 HTTP 码/数据库异常甩给用户
+                    if s.contains("数据库") { return "服务器暂时查不到数据，稍后再试" }
+                    if s.contains("token") || s.contains("Token") || s.contains("未授权")
+                        || s.contains("登录失效") || s.contains("过期") {
+                        return "登录过期了，退出重新登录一次"
+                    }
+                    return s
+                }
             }
         }
+        if httpCode == 401 || httpCode == 403 { return "登录过期了，退出重新登录一次" }
+        if httpCode >= 500 { return "服务器忙，稍后再试" }
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        return "HTTP \(httpCode)" + (t.isEmpty ? "" : " · \(String(t.prefix(200)))")
+        return t.isEmpty ? "没连上服务器，检查一下网络" : String(t.prefix(200))
     }
 
     /// data 字段（字典形态）
@@ -243,18 +253,35 @@ enum ArcApi {
     }
 
     // MARK: 车况
-    static let stateKeys = "gps,kmTotal,limitedDriving,current,chargingleft,soc,insideTemperature,outsideTemperature,chrgDchaPwrDisp,chrgDmPwr,chargingPower,batteryVoltage,packVoltage,totalVoltage,hvVoltage,battVolt,chrgVoltage,voltage,minBatteryTemp,battTemp,vehSpd,acSetTemp,targetTemperature,setTemperature,airConditionTemp,hvacTemp,seatHeatDriver,seatHeatPassenger,seatVentDriver,seatVentPassenger,wheelHeat,steeringWheelHeat,status,status.S3,status.S4,status.S47,status.S49,status.S50,status.S51,status.S52,status.S67,status.S75,status.S76,status.S77,status.S80,status.S89,status.S105,status.S109,status.S112,status.S116,status.S128,status.statusDataSendTime"
+    // queryKeys 只放服务端认的键。2026-12-16 实测：混入臆测的舒适键名
+    // （acSetTemp/seatHeatDriver/wheelHeat 等）和裸 "status" 整树，
+    // 服务端直接回「数据库异常」、整包车况查不到。舒适档位服务端不按
+    // 这些名字上报，靠 AppState 本地持久化，不要再往这里加没验证过的键。
+    static let stateKeys = "gps,kmTotal,limitedDriving,current,chargingleft,soc,insideTemperature,outsideTemperature,chrgDchaPwrDisp,chrgDmPwr,chargingPower,batteryVoltage,packVoltage,totalVoltage,hvVoltage,battVolt,chrgVoltage,voltage,minBatteryTemp,battTemp,vehSpd,status.S3,status.S4,status.S47,status.S49,status.S50,status.S51,status.S52,status.S67,status.S75,status.S76,status.S77,status.S80,status.S89,status.S105,status.S109,status.S112,status.S116,status.S128,status.statusDataSendTime"
+
+    /// 兜底核心键：旧代码/安卓版同款、长期验证可用。完整键被服务端
+    /// 拒绝时退到这套，至少电量/续航/锁车/位置能刷出来。
+    static let coreStateKeys = "gps,kmTotal,limitedDriving,current,chargingleft,soc,insideTemperature,outsideTemperature,chrgDchaPwrDisp,chrgDmPwr,vehSpd,status.S3,status.S4,status.S47,status.S49,status.S50,status.S51,status.S52,status.S67,status.S80,status.S89,status.S105,status.S109,status.S112,status.S116,status.S128,status.statusDataSendTime"
 
     static func carState(vin: String, token: String) async throws -> ApiResult {
         var tk = token
         if tk.lowercased().hasPrefix("bearer ") { tk = String(tk.dropFirst(7)) }
-        let t = Int(Date().timeIntervalSince1970 * 1000)
-        let path = "rc/bctp/carState/query/\(vin.uppercased())?queryKeys=\(stateKeys)&_t=\(t)"
-        return try await request("https://sdkserver-n5.bjev.com.cn/api/" + path,
-                                 method: "GET", body: nil,
-                                 headers: ["User-Agent": ApiConfig.ua,
-                                           "Accept": "application/json",
-                                           "Authorization": "Bearer " + tk])
+        func fetch(_ keys: String) async throws -> ApiResult {
+            let t = Int(Date().timeIntervalSince1970 * 1000)
+            let path = "rc/bctp/carState/query/\(vin.uppercased())?queryKeys=\(keys)&_t=\(t)"
+            return try await request("https://sdkserver-n5.bjev.com.cn/api/" + path,
+                                     method: "GET", body: nil,
+                                     headers: ["User-Agent": ApiConfig.ua,
+                                               "Accept": "application/json",
+                                               "Authorization": "Bearer " + tk])
+        }
+        let r = try await fetch(stateKeys)
+        if r.ok { return r }
+        // 完整键被服务端拒绝（数据库异常）时用核心键再试一次，别整包失败；
+        // token 过期类错误不重试，交给上层续期
+        guard r.text.contains("数据库") else { return r }
+        let core = try await fetch(coreStateKeys)
+        return core.ok ? core : r
     }
 
     // MARK: 车控 remoteOperate

@@ -287,7 +287,7 @@ final class AppState: ObservableObject {
                 // 先试续期再重试一次
                 let rt = Keychain.get("refreshToken")
                 if !rt.isEmpty {
-                    statusText = "车况 token 可能过期，正在续期…"
+                    statusText = "登录可能过期了，正在自动续上…"
                     let rr = try await ArcApi.refreshTsp(vin: Prefs.vin, refreshToken: rt)
                     if rr.ok {
                         let tsp = anyText(deepFind(rr.json, keys: ["tspToken", "token", "accessToken"]))
@@ -299,7 +299,8 @@ final class AppState: ObservableObject {
                 }
             }
             guard r.ok else {
-                throw ApiError("车况查询失败：\(r.errorMessage)。若持续失败，退出后重新登录授权")
+                // 人话提示：说清现在显示的是旧数据、接下来怎么办
+                throw ApiError("车况没刷出来（\(r.errorMessage)），先显示上次的数据。等会儿点右上角刷新再试；一直刷不出来，再退出重新登录")
             }
             let state = CarState.parse(r.json)
             car = state
