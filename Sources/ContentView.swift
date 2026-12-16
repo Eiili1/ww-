@@ -1235,7 +1235,7 @@ struct TireDetailPage: View {
         VStack(spacing: 12) {
             if let car = state.car {
                 // 俯视图居中透明底：深色带尾灯光晕版，浅色无灯版；
-                // 白车浅色下靠灰蓝底衬托对比，胎压芯片在四轮外侧不压车模
+                // 无卡片底色无边框，直接融进页面背景，胎压数据在四轮外侧不压车模
                 GeometryReader { geo in
                     let w = geo.size.width
                     let h = geo.size.height
@@ -1246,8 +1246,8 @@ struct TireDetailPage: View {
                     ZStack {
                         carImage(scheme == .dark ? CarTopImage.topDark : CarTopImage.top,
                                  height: carH)
-                            .shadow(color: .black.opacity(scheme == .dark ? 0.18 : 0.35),
-                                    radius: 14, y: 8)
+                            .shadow(color: .black.opacity(scheme == .dark ? 0.18 : 0.12),
+                                    radius: 10, y: 6)
                             .position(x: w / 2, y: h / 2)
                         tireChip("左前", car.tiresKpa[0])
                             .position(x: chipX, y: h / 2 - carH * 0.33)
@@ -1260,20 +1260,6 @@ struct TireDetailPage: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(
-                    // 浅色模式灰蓝渐变底衬托白车，深色模式普通卡面
-                    scheme == .dark
-                        ? AnyShapeStyle(Theme.surface)
-                        : AnyShapeStyle(LinearGradient(
-                            colors: [Color(red: 0.855, green: 0.886, blue: 0.918),
-                                     Color(red: 0.753, green: 0.808, blue: 0.863)],
-                            startPoint: .top, endPoint: .bottom))
-                )
-                .cornerRadius(20)
-                .overlay(RoundedRectangle(cornerRadius: 20)
-                    .stroke(scheme == .dark ? Theme.stroke
-                            : Color(red: 0.635, green: 0.694, blue: 0.753),
-                            lineWidth: 1))
                 Text("胎压为车辆上报值，冷胎参考 2.3–2.5 bar，以车门框标签为准。")
                     .font(.footnote).foregroundColor(Theme.ink3)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -1302,13 +1288,6 @@ struct TireDetailPage: View {
         }
         .frame(width: 72)
         .padding(.vertical, 8)
-        .background(scheme == .dark ? Theme.tile.opacity(0.92)
-                    : Color.white.opacity(0.94))
-        .cornerRadius(14)
-        .overlay(RoundedRectangle(cornerRadius: 14)
-            .stroke(warn ? Theme.socLow.opacity(0.6)
-                    : scheme == .dark ? Theme.stroke
-                    : Color(red: 0.635, green: 0.694, blue: 0.753), lineWidth: 1))
     }
 }
 

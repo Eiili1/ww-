@@ -297,7 +297,7 @@ struct WCarWidgetView: View {
                        active: snap.acOn == true || isPending("ac"),
                        intent: AcCarIntent(on: snap.acOn != true))
         case "trunk":
-            // 后备箱自绘图标：关=灰色尾盖齐平，开=薄荷绿尾盖上掀+箭头
+            // 后备箱原图裁切图标：关=灰蓝尾盖齐平，开=绿色尾盖上掀+箭头
             // （Shared/TrunkIcon.swift，SF 图标太像普通车，模棱两可）
             trunkButton(open: snap.trunkOpen == true)
         case "find":
@@ -333,7 +333,7 @@ struct WCarWidgetView: View {
 
     private func trunkButton(open: Bool) -> some View {
         Button(intent: TrunkCarIntent(open: !open)) {
-            // 实心剪影视觉约 24×17，与 18pt 的锁/空调/寻车钮比例一致
+            // 原图等比 28×23.3，与 18pt 的锁/空调/寻车钮视觉一致
             TrunkIcon(open: open,
                       color: (open || isPending("trunk")) ? mint : ink)
                 .frame(maxWidth: .infinity)
