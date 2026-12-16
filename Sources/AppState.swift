@@ -72,6 +72,10 @@ final class AppState: ObservableObject {
     private var comfortInFlight = 0
     @Published var immersive3D = false   // 3D看车整页沉浸时藏顶部状态行
     @Published var acLiveError = ""      // 空调页实时刷新失败小字提示
+    /// 行车数据本地推算（估算）：本次行程 / 自充电后，云端不下发
+    @Published var tripCurrent: TripEstimate?
+    @Published var tripSinceCharge: TripEstimate?
+    @Published var tripHasChargeRecord = false
     private var refreshing = false
     private var statusHideTask: Task<Void, Never>?
     /// 刚下发控车指令的短期保护：key=lock/ac/window/trunk。
@@ -116,6 +120,10 @@ final class AppState: ObservableObject {
            let cached = try? JSONDecoder().decode(CarState.self, from: d) {
             car = cached
             syncComfort(from: cached)
+            let est = TripStore.estimates(car: cached)
+            tripCurrent = est.current
+            tripSinceCharge = est.sinceCharge
+            tripHasChargeRecord = est.hasCharge
         }
         // 预热连接：点开关锁时省掉握手
         ArcApi.prewarm()
@@ -558,6 +566,11 @@ final class AppState: ObservableObject {
             if let d = try? JSONEncoder().encode(state) {
                 UserDefaults.standard.set(d, forKey: "carStateCache")
             }
+            // 行车数据本地推算：每次刷新记快照（本次行程/自充电后，估算）
+            let est = TripStore.record(car: state)
+            tripCurrent = est.current
+            tripSinceCharge = est.sinceCharge
+            tripHasChargeRecord = est.hasCharge
             // 充电中采样功率画曲线（每次刷新记一个点；不再定时自动刷新采样）
             if state.charging == true, let kw = state.effectivePowerKw {
                 ChargeCurveStore.record(kw: kw, soc: state.soc,
