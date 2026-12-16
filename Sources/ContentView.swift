@@ -978,6 +978,7 @@ struct AcPage: View {
     @State private var seatSide = 1   // 1=主驾 2=副驾，只展开当前一侧的加热/通风
     @State private var liveTask: Task<Void, Never>?      // 空调页实时刷新轮询
     @State private var tempSendTask: Task<Void, Never>?  // 温度步进防抖下发
+    @State private var placeholderNote = ""              // 前除霜/后视镜加热占位提示
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 14) {
@@ -1081,8 +1082,56 @@ struct AcPage: View {
                     Task { await state.operate(.window(open: !(car.windowOpen ?? false))) }
                 }.buttonStyle(GrayPill(on: car.windowOpen == true)).disabled(state.busy)
             }
+            // 极速降温/升温：真指令，空调开到极端温度（16℃/32℃）；
+            // 前除霜/后视镜加热：本地指令表无语义核实，不猜编码，占位明示
+            HStack(spacing: 10) {
+                quickAcBtn(icon: "snowflake", title: "极速降温", sub: "16℃",
+                           on: car.acOn == true && state.acTemp == 16) {
+                    state.acTemp = 16
+                    Task { await state.operate(.ac(on: true, temp: 16)) }
+                }
+                quickAcBtn(icon: "sun.max.fill", title: "极速升温", sub: "32℃",
+                           on: car.acOn == true && state.acTemp == 32) {
+                    state.acTemp = 32
+                    Task { await state.operate(.ac(on: true, temp: 32)) }
+                }
+                quickAcBtn(icon: "heat.waves", title: "前除霜", sub: "暂无指令",
+                           on: false) {
+                    placeholderNote = "前除霜：暂无远程指令，未下发"
+                }
+                quickAcBtn(icon: "rectangle.on.rectangle", title: "后视镜加热", sub: "暂无指令",
+                           on: false) {
+                    placeholderNote = "后视镜加热：暂无远程指令，未下发"
+                }
+            }
+            if !placeholderNote.isEmpty {
+                Text(placeholderNote)
+                    .font(.caption).foregroundColor(Color.orange)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// 空调快捷钮：图标+名称+小字说明，等宽一排
+    private func quickAcBtn(icon: String, title: String, sub: String,
+                            on: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 5) {
+                Image(systemName: icon).font(.system(size: 20, weight: .medium))
+                Text(title).font(.caption.weight(.medium)).lineLimit(1)
+                Text(sub).font(.caption2)
+                    .foregroundColor(on ? Color.white.opacity(0.85) : Theme.ink3)
+            }
+            .frame(maxWidth: .infinity).padding(.vertical, 12)
+            .foregroundColor(on ? .white : Theme.ink)
+            .background(on ? Theme.mint : Theme.tile)
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .overlay(RoundedRectangle(cornerRadius: 16)
+                .stroke(on ? Theme.mint : Theme.stroke, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .disabled(state.busy)
     }
 
     private var liveUpdatedText: String {
