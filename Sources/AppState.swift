@@ -19,6 +19,34 @@ final class AppState: ObservableObject {
     @Published var acTemp = Prefs.acTemp {
         didSet { Prefs.acTemp = acTemp }
     }
+    /// 舒适档位：先用本机持久化的下发值显示，刷新解析到车辆真值时覆盖。
+    /// 以前档位是空调页本地 @State 默认关，重开软件/切页就假显示关。
+    @Published var wheelHeatLevel = Prefs.comfortLevel("wheelHeat") {
+        didSet { Prefs.setComfortLevel("wheelHeat", wheelHeatLevel) }
+    }
+    @Published var seatHeatDriver = Prefs.comfortLevel("seatHeatDriver") {
+        didSet { Prefs.setComfortLevel("seatHeatDriver", seatHeatDriver) }
+    }
+    @Published var seatHeatPassenger = Prefs.comfortLevel("seatHeatPassenger") {
+        didSet { Prefs.setComfortLevel("seatHeatPassenger", seatHeatPassenger) }
+    }
+    @Published var seatVentDriver = Prefs.comfortLevel("seatVentDriver") {
+        didSet { Prefs.setComfortLevel("seatVentDriver", seatVentDriver) }
+    }
+    @Published var seatVentPassenger = Prefs.comfortLevel("seatVentPassenger") {
+        didSet { Prefs.setComfortLevel("seatVentPassenger", seatVentPassenger) }
+    }
+
+    /// 刷新后把车辆上报的空调/座椅/方向盘真值同步到界面；
+    /// 未上报的项（nil）保留本机下发值，不假装关。
+    private func syncComfort(from state: CarState) {
+        if let t = state.acSetTemp { acTemp = min(max(t, 16), 32) }
+        if let v = state.wheelHeatLevel { wheelHeatLevel = v }
+        if let v = state.seatHeatDriver { seatHeatDriver = v }
+        if let v = state.seatHeatPassenger { seatHeatPassenger = v }
+        if let v = state.seatVentDriver { seatVentDriver = v }
+        if let v = state.seatVentPassenger { seatVentPassenger = v }
+    }
 
     private var pendingUserIds: [String] = []
     /// 充电功率曲线采样点（充电页画图）
@@ -57,6 +85,7 @@ final class AppState: ObservableObject {
            let d = UserDefaults.standard.data(forKey: "carStateCache"),
            let cached = try? JSONDecoder().decode(CarState.self, from: d) {
             car = cached
+            syncComfort(from: cached)
         }
         // 预热连接：点开关锁时省掉握手
         ArcApi.prewarm()
@@ -274,6 +303,7 @@ final class AppState: ObservableObject {
             }
             let state = CarState.parse(r.json)
             car = state
+            syncComfort(from: state)
             if let d = try? JSONEncoder().encode(state) {
                 UserDefaults.standard.set(d, forKey: "carStateCache")
             }
@@ -317,6 +347,8 @@ final class AppState: ObservableObject {
 
         // 无感反馈：点了立刻震一下+乐观更新界面，不等网络、不锁按钮
         // （以前 busy=true 会把全部控车钮禁用到回执回来，连锁带解锁要等好几秒）
+        let prevComfort = (wheelHeatLevel, seatHeatDriver, seatHeatPassenger,
+                           seatVentDriver, seatVentPassenger)
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         errorText = ""
         statusText = "\(control.name)：已发送，执行中…"
@@ -325,10 +357,20 @@ final class AppState: ObservableObject {
             case .ac(let on, _): c.acOn = on
             case .lock(let l): c.locked = l
             case .window(let o): c.windowOpen = o
-            case .find, .seatHeat, .seatVent, .wheelHeat, .trunk: break
+            case .find, .trunk: break
+            case .seatHeat, .seatVent, .wheelHeat: break
             }
             car = c
             syncWidgetSnapshot(car: c)
+        }
+        // 舒适档位乐观更新并持久化：点了立刻显示新档位，重开软件不丢
+        switch control {
+        case .wheelHeat(let level): wheelHeatLevel = level
+        case .seatHeat(let level, let seat):
+            if seat == 2 { seatHeatPassenger = level } else { seatHeatDriver = level }
+        case .seatVent(let level, let seat):
+            if seat == 2 { seatVentPassenger = level } else { seatVentDriver = level }
+        case .ac, .lock, .window, .find, .trunk: break
         }
         do {
             let msg = try await ArcApi.operate(control, vin: Prefs.vin) { [weak self] s in
@@ -343,6 +385,9 @@ final class AppState: ObservableObject {
             }
         } catch {
             UINotificationFeedbackGenerator().notificationOccurred(.error)
+            // 下发失败把档位回滚到操作前，随后后台刷新再以车辆真值纠正
+            (wheelHeatLevel, seatHeatDriver, seatHeatPassenger,
+             seatVentDriver, seatVentPassenger) = prevComfort
             fail(error)
             // 失败后后台刷新，把乐观更新纠正回真实状态
             Task { [weak self] in await self?.refresh(silent: true) }

@@ -218,6 +218,14 @@ enum Prefs {
         get { let v = SharedStore.int("acTemp"); return v == 0 ? 24 : v }
         set { SharedStore.setInt(newValue, for: "acTemp") }
     }
+    /// 舒适档位（方向盘/座椅加热通风）：服务端未必上报，先持久化本机下发值，
+    /// 刷新解析到车辆真值时由 AppState 覆盖。0=关 1/2/3 档。
+    static func comfortLevel(_ key: String) -> Int {
+        min(max(SharedStore.int("comfort." + key), 0), 3)
+    }
+    static func setComfortLevel(_ key: String, _ level: Int) {
+        SharedStore.setInt(min(max(level, 0), 3), for: "comfort." + key)
+    }
     static var seq: Int {
         get { SharedStore.int("seq") }
         set { SharedStore.setInt(newValue, for: "seq") }

@@ -13,6 +13,13 @@ struct CarState: Codable {
     var locked: Bool?
     var windowOpen: Bool?
     var acOn: Bool?
+    /// 空调设定温度/舒适档位真值（服务端上报时才有，nil=未上报，不覆盖本机值）
+    var acSetTemp: Int?
+    var wheelHeatLevel: Int?
+    var seatHeatDriver: Int?
+    var seatHeatPassenger: Int?
+    var seatVentDriver: Int?
+    var seatVentPassenger: Int?
     var sentryOn: Bool?
     var charging: Bool?
     var plugged: Bool?
@@ -159,11 +166,74 @@ struct CarState: Codable {
         let t = str(["statusDataSendTime", "updateTime", "reportTime"])
         if !t.isEmpty { s.updatedText = t }
 
-        // 原始状态码，方便实车校准
-        s.rawStatus = ["S3", "S4", "S47", "S49", "S50", "S51", "S52", "S67",
-                       "S75", "S76", "S77", "S80", "S89", "S105", "S109", "S116", "S128"]
-            .map { "\($0)=\(str([$0]).isEmpty ? "-" : str([$0]))" }
-            .joined(separator: " ")
+        // 舒适状态真值：具名字段（顶层或嵌套对象里都找，键名归一化比对）。
+        // 北汽 status 树主要是 S 码，座椅/方向盘 S 码语义未公开核实，不猜；
+        // 解析不到时保持 nil，界面用本机持久化的下发档位，原始码页可校准。
+        var pairs: [(String, Any)] = []
+        func collect(_ obj: Any?) {
+            if let dict = obj as? [String: Any] {
+                for (k, v) in dict { pairs.append((k, v)); collect(v) }
+            } else if let arr = obj as? [Any] {
+                for v in arr { collect(v) }
+            }
+        }
+        collect(json)
+        func norm(_ k: String) -> String {
+            k.lowercased().filter { $0.isLetter || $0.isNumber }
+        }
+        func namedLevel(_ names: [String]) -> Int? {
+            let wanted = Set(names.map(norm))
+            for (k, v) in pairs where wanted.contains(norm(k)) {
+                if let d = anyDouble(v) {
+                    let n = Int(d.rounded())
+                    if n == 4 { return 0 }          // 指令侧关=4，上报同口径时归一
+                    if (0...3).contains(n) { return n }
+                }
+            }
+            return nil
+        }
+        if let t = num(["acSetTemp", "targetTemperature", "setTemperature",
+                        "airConditionTemp", "hvacTemp", "acTemperature",
+                        "targetTemp", "setTemp"]),
+           t >= 16, t <= 33 {
+            s.acSetTemp = Int(t.rounded())
+        }
+        s.wheelHeatLevel = namedLevel(["wheelHeat", "wheelHeatLevel",
+            "steeringWheelHeat", "steeringWheelHeatLevel", "futureWheelHeat"])
+        s.seatHeatDriver = namedLevel(["seatHeatDriver", "driverSeatHeat",
+            "leftSeatHeat", "seatHeatLeft", "driverSeatHeating"])
+        s.seatHeatPassenger = namedLevel(["seatHeatPassenger", "passengerSeatHeat",
+            "rightSeatHeat", "seatHeatRight", "passengerSeatHeating"])
+        s.seatVentDriver = namedLevel(["seatVentDriver", "driverSeatVent",
+            "leftSeatVent", "seatVentLeft", "driverSeatVentilation", "leftSeatWind"])
+        s.seatVentPassenger = namedLevel(["seatVentPassenger", "passengerSeatVent",
+            "rightSeatVent", "seatVentRight", "passengerSeatVentilation", "rightSeatWind"])
+
+        // 原始状态码：status 整棵树里所有 S 码全量展示（按编号排序），
+        // 方便实车对照校准座椅/方向盘等未核实语义；没拿到整棵树时退回已知码。
+        var sCodes: [Int: String] = [:]
+        for (k, v) in pairs {
+            guard k.hasPrefix("S"), let n = Int(k.dropFirst()), sCodes[n] == nil
+            else { continue }
+            if let dict = v as? [String: Any],
+               let data = try? JSONSerialization.data(withJSONObject: dict),
+               let text = String(data: data, encoding: .utf8) {
+                sCodes[n] = text
+            } else {
+                let text = anyText(v).trimmingCharacters(in: .whitespaces)
+                if !text.isEmpty { sCodes[n] = text }
+            }
+        }
+        if sCodes.count > 8 {
+            s.rawStatus = sCodes.keys.sorted()
+                .map { "S\($0)=\(sCodes[$0] ?? "-")" }
+                .joined(separator: " ")
+        } else {
+            s.rawStatus = ["S3", "S4", "S47", "S49", "S50", "S51", "S52", "S67",
+                           "S75", "S76", "S77", "S80", "S89", "S105", "S109", "S116", "S128"]
+                .map { "\($0)=\(str([$0]).isEmpty ? "-" : str([$0]))" }
+                .joined(separator: " ")
+        }
         return s
     }
 }

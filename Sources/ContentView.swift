@@ -846,11 +846,6 @@ struct ChargeDetailPage: View {
 
 struct AcPage: View {
     @EnvironmentObject var state: AppState
-    @State private var wheelHeat = 0
-    @State private var seatHeat = 0
-    @State private var seatVent = 0
-    @State private var seatHeatP = 0
-    @State private var seatVentP = 0
     @State private var seatSide = 1   // 1=主驾 2=副驾，只展开当前一侧的加热/通风
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -914,7 +909,7 @@ struct AcPage: View {
             .padding(.bottom, 6)
             levelRow(icon: "steeringwheel", title: "方向盘加热",
                      tint: Color(red: 0.91, green: 0.45, blue: 0.16),
-                     selection: $wheelHeat) { level in
+                     selection: $state.wheelHeatLevel) { level in
                 Task { await state.operate(.wheelHeat(level: level)) }
             }
             rowDivider
@@ -939,19 +934,19 @@ struct AcPage: View {
 
     /// 当前侧的加热/通风档位绑定，切换主副驾时读写对应一侧的状态
     private var seatHeatBinding: Binding<Int> {
-        Binding(get: { seatSide == 1 ? seatHeat : seatHeatP },
-                set: { if seatSide == 1 { seatHeat = $0 } else { seatHeatP = $0 } })
+        Binding(get: { seatSide == 1 ? state.seatHeatDriver : state.seatHeatPassenger },
+                set: { if seatSide == 1 { state.seatHeatDriver = $0 } else { state.seatHeatPassenger = $0 } })
     }
     private var seatVentBinding: Binding<Int> {
-        Binding(get: { seatSide == 1 ? seatVent : seatVentP },
-                set: { if seatSide == 1 { seatVent = $0 } else { seatVentP = $0 } })
+        Binding(get: { seatSide == 1 ? state.seatVentDriver : state.seatVentPassenger },
+                set: { if seatSide == 1 { state.seatVentDriver = $0 } else { state.seatVentPassenger = $0 } })
     }
 
     /// 主驾/副驾切换：点哪侧，下面两行就调哪侧；另一侧开着时钮上带橙/蓝小点
     private var seatSwitcher: some View {
         HStack(spacing: 4) {
-            seatButton(side: 1, title: "主驾", heat: seatHeat, vent: seatVent)
-            seatButton(side: 2, title: "副驾", heat: seatHeatP, vent: seatVentP)
+            seatButton(side: 1, title: "主驾", heat: state.seatHeatDriver, vent: state.seatVentDriver)
+            seatButton(side: 2, title: "副驾", heat: state.seatHeatPassenger, vent: state.seatVentPassenger)
         }
         .padding(4)
         .background(Theme.tile)
