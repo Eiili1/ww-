@@ -16,7 +16,7 @@ enum Theme {
             return UIColor(red: c.0, green: c.1, blue: c.2, alpha: 1)
         })
     }
-    static let bg = dyn((0.957, 0.961, 0.965), (0.035, 0.082, 0.067))
+    static let bg = dyn((1, 1, 1), (0.035, 0.082, 0.067))   // 浅色纯白，深色墨绿黑
     static let surface = dyn((1, 1, 1), (0.063, 0.122, 0.102))
     static let tile = dyn((0.945, 0.961, 0.953), (0.090, 0.157, 0.129))
     static let ink = dyn((0.043, 0.043, 0.047), (0.949, 0.957, 0.953))
@@ -327,7 +327,8 @@ struct MainTabView: View {
 @ViewBuilder
 func carImage(_ img: UIImage?, height: CGFloat) -> some View {
     if let img {
-        Image(uiImage: img).resizable().scaledToFit().frame(height: height)
+        Image(uiImage: img).resizable().aspectRatio(contentMode: .fit)
+            .frame(height: height)   // 只定高、宽随原图比例，不拉伸变形
     } else {
         Image(systemName: "car.fill").font(.system(size: 60))
             .foregroundColor(Theme.ink3).frame(height: height)
@@ -466,35 +467,55 @@ struct VehiclePage: View {
     @Namespace private var car3DZoom   // 主页车图 → 全屏3D车模 zoom 转场
     var body: some View {
         ZStack(alignment: .topTrailing) {
+            // 内容弹性分布填满一屏：组间 Spacer 均分剩余高度，
+            // 底部不留大片空白，也不用滑动（下拉刷新保留）
+            GeometryReader { geo in
             ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 15) {
+                VStack(alignment: .leading, spacing: 0) {
                     PageHeader(title: "车况")
                     if let car = state.car {
-                        bigRow(icon: "battery.50", value: intText(car.soc), unit: "%",
+                        Spacer(minLength: 12)
+                        bigRow(icon: "battery.50", iconColor: socColor(car.soc),
+                               value: intText(car.soc), unit: "%",
                                caption: socCaption(car))
+                        Spacer(minLength: 12)
                         bigRow(icon: "road.lanes",
+                               iconColor: Color(red: 0.10, green: 0.55, blue: 0.85),
                                value: intText(car.rangeKm),
                                unit: "km",
                                caption: rangeCaption(car))
-                        bigRow(icon: "gauge.medium", value: intText(car.odoKm), unit: "km",
+                        Spacer(minLength: 12)
+                        bigRow(icon: "gauge.medium",
+                               iconColor: Color(red: 0.45, green: 0.35, blue: 0.85),
+                               value: intText(car.odoKm), unit: "km",
                                caption: odoCaption(car))
+                        Spacer(minLength: 12)
                         tripRow(icon: "point.topleft.down.to.point.bottomright.curvepath",
+                                iconColor: Theme.mint,
                                 estimate: state.tripCurrent, label: "本次行程",
                                 emptyText: "本次行程 · 暂无记录（估算）")
+                        Spacer(minLength: 8)
                         tripRow(icon: "bolt",
+                                iconColor: Color(red: 0.95, green: 0.55, blue: 0.10),
                                 estimate: state.tripSinceCharge, label: "自充电后",
                                 emptyText: state.tripHasChargeRecord
                                     ? "自充电后 · 刚充完，还没开动（估算）"
                                     : "自充电后 · 暂无记录（估算）")
+                        Spacer(minLength: 12)
                         tireAndCar(car)
+                        Spacer(minLength: 12)
                         controlRow(car)
+                        Spacer(minLength: 10)
                         locationRow(car)
                     } else {
                         emptyCard
+                        Spacer(minLength: 0)
                     }
                 }.padding(.horizontal, 22).padding(.vertical, 8)
+                    .frame(minHeight: geo.size.height - 16)
             }
             .refreshable { await state.refresh() }
+            }
             if let car = state.car {
                 socPillar(car).padding(.trailing, 14).padding(.top, 82)
             }
@@ -502,14 +523,25 @@ struct VehiclePage: View {
         .background(Theme.bg.ignoresSafeArea())
     }
 
-    /// 右侧短小竖电量条：灰轨道 + 绿色填充，高度 = 电量百分比实时跟随
+    /// 电量分段色：0-20红 / 21-40橙 / 41-60蓝 / 61-80紫 / 81-100绿
+    /// 电量图标与右侧短电量条共用，随百分比实时变
+    private func socColor(_ soc: Double?) -> Color {
+        switch soc ?? 100 {
+        case ...20: return Color(red: 0.91, green: 0.27, blue: 0.24)
+        case ...40: return Color(red: 0.95, green: 0.55, blue: 0.10)
+        case ...60: return Color(red: 0.10, green: 0.50, blue: 0.90)
+        case ...80: return Color(red: 0.55, green: 0.35, blue: 0.90)
+        default:    return Color(red: 0.20, green: 0.75, blue: 0.40)
+        }
+    }
+
+    /// 右侧短小竖电量条：灰轨道 + 分段色填充，高度 = 电量百分比实时跟随
     private func socPillar(_ car: CarState) -> some View {
         let frac = CGFloat(min(max((car.soc ?? 0) / 100, 0), 1))
         return ZStack(alignment: .bottom) {
             Capsule().fill(Theme.track)
             Capsule()
-                .fill((car.soc ?? 100) <= 20 ? Theme.socLow
-                      : Color(red: 0.30, green: 0.78, blue: 0.42))
+                .fill(socColor(car.soc))
                 .frame(height: 92 * frac)
         }
         .frame(width: 5, height: 92)
@@ -517,19 +549,19 @@ struct VehiclePage: View {
         .accessibilityLabel("电量 \(intText(car.soc))%")
     }
 
-    private func bigRow(icon: String, value: String, unit: String,
-                        caption: String) -> some View {
+    private func bigRow(icon: String, iconColor: Color, value: String,
+                        unit: String, caption: String) -> some View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: icon)
                 .font(.system(size: 18, weight: .light))
-                .foregroundColor(Theme.ink2)
+                .foregroundColor(iconColor)
                 .frame(width: 28)
-                .padding(.top, 10)
+                .padding(.top, 8)
             VStack(alignment: .leading, spacing: 1) {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text(value).font(.system(size: 48, weight: .bold))
+                    Text(value).font(.system(size: 40, weight: .bold))
                         .lineLimit(1).fixedSize(horizontal: true, vertical: false)
-                    Text(unit).font(.system(size: 17, weight: .medium))
+                    Text(unit).font(.system(size: 15, weight: .medium))
                         .foregroundColor(Theme.ink3)
                 }
                 Text(caption).font(.footnote).foregroundColor(Theme.ink3)
@@ -540,12 +572,13 @@ struct VehiclePage: View {
     }
 
     /// 本次行程 / 自充电后：紧凑单行小字（估算），保证主页一屏看全
-    private func tripRow(icon: String, estimate: TripEstimate?,
+    private func tripRow(icon: String, iconColor: Color,
+                         estimate: TripEstimate?,
                          label: String, emptyText: String) -> some View {
         HStack(spacing: 12) {
             Image(systemName: icon)
                 .font(.system(size: 16, weight: .light))
-                .foregroundColor(Theme.mint)
+                .foregroundColor(iconColor)
                 .frame(width: 28)
             if let est = estimate {
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
@@ -612,12 +645,12 @@ struct VehiclePage: View {
             } label: {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 16) {
-                    tireCell(car.tiresKpa[0], "左前")
-                    tireCell(car.tiresKpa[1], "右前")
+                    tireCell(car.tiresKpa[0])
+                    tireCell(car.tiresKpa[1])
                 }
                 HStack(spacing: 16) {
-                    tireCell(car.tiresKpa[2], "左后")
-                    tireCell(car.tiresKpa[3], "右后")
+                    tireCell(car.tiresKpa[2])
+                    tireCell(car.tiresKpa[3])
                 }
                 HStack(spacing: 6) {
                     Image(systemName: "circle.circle")
@@ -638,7 +671,8 @@ struct VehiclePage: View {
                 Car3DPage().car3DZoomDestination(car3DZoom)
             } label: {
                 carImage(scheme == .dark ? CarFront45Image.front45Dark
-                                         : CarFront45Image.front45, height: 60)
+                                         : CarFront45Image.front45, height: 64)
+                    .frame(maxWidth: 168)
                     .car3DZoomSource(car3DZoom)
                     .opacity(0.92)
             }
@@ -646,7 +680,7 @@ struct VehiclePage: View {
             .accessibilityLabel("点击进入3D看车")
         }
     }
-    private func tireCell(_ kpa: Double?, _ label: String) -> some View {
+    private func tireCell(_ kpa: Double?) -> some View {
         let warn = kpa.map { $0 < 200 || $0 > 285 } ?? false
         return HStack(alignment: .firstTextBaseline, spacing: 3) {
             Text(tireBar(kpa))
@@ -654,8 +688,6 @@ struct VehiclePage: View {
                 .foregroundColor(warn ? Theme.socLow : Theme.ink)
                 .lineLimit(1).fixedSize(horizontal: true, vertical: false)
             Text("bar").font(.caption2).foregroundColor(Theme.ink3)
-                .lineLimit(1).fixedSize(horizontal: true, vertical: false)
-            Text(label).font(.caption2).foregroundColor(Theme.ink3)
                 .lineLimit(1).fixedSize(horizontal: true, vertical: false)
         }
     }
@@ -673,12 +705,14 @@ struct VehiclePage: View {
                      icon: "fan.fill", on: car.acOn == true) {
                 Task { await state.operate(.ac(on: !(car.acOn ?? false), temp: state.acTemp)) }
             }
-            roundBtn(title: "车窗", sub: car.windowOpen == true ? "已开" : "已关",
-                     on: car.windowOpen != true) {
-                WindowIcon(up: car.windowOpen != true,
-                           color: car.windowOpen != true ? .white : Theme.ink)
+            roundBtn(title: "后备箱",
+                     sub: state.trunkOpen == true ? "已开" : "已关",
+                     on: state.trunkOpen == true) {
+                TrunkIcon(open: state.trunkOpen == true,
+                          color: state.trunkOpen == true ? .white : Theme.ink,
+                          scale: 1.15)
             } action: {
-                confirm = .window(open: !(car.windowOpen ?? false))
+                confirm = .trunk(open: !(state.trunkOpen ?? false))
             }
             roundBtn(title: "寻车", sub: "", icon: "speaker.wave.2.fill", on: false) {
                 Task { await state.operate(.find) }

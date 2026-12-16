@@ -70,6 +70,7 @@ final class AppState: ObservableObject {
     private var lastConfirmedAc: (value: Bool, at: Date)?
     /// 舒适指令在途计数：期间刷新不得用具名字段覆盖乐观/回滚档位
     private var comfortInFlight = 0
+    @Published var trunkOpen: Bool? = CarSnapshot.load().trunkOpen   // 后备箱状态（车况无此字段，靠下发/快照）
     @Published var immersive3D = false   // 3D看车整页沉浸时藏顶部状态行
     @Published var acLiveError = ""      // 空调页实时刷新失败小字提示
     /// 行车数据本地推算（估算）：本次行程 / 自充电后，云端不下发
@@ -681,7 +682,8 @@ final class AppState: ObservableObject {
             case .ac(let on, _): c.acOn = on
             case .lock(let l): c.locked = l
             case .window(let o): c.windowOpen = o
-            case .find, .trunk: break
+            case .trunk(let o): trunkOpen = o
+            case .find: break
             case .seatHeat, .seatVent, .wheelHeat: break
             }
             car = c
@@ -767,7 +769,7 @@ final class AppState: ObservableObject {
                     case .lock: snap.locked = prevSnap.locked
                     case .ac: snap.acOn = prevSnap.acOn
                     case .window: snap.windowOpen = prevSnap.windowOpen
-                    case .trunk: snap.trunkOpen = prevSnap.trunkOpen
+                    case .trunk: snap.trunkOpen = prevSnap.trunkOpen; trunkOpen = prevSnap.trunkOpen
                     default: break
                     }
                     snap.pendingKey = nil
@@ -852,7 +854,7 @@ final class AppState: ObservableObject {
                 case .lock: snap.locked = prevSnap.locked
                 case .ac: snap.acOn = prevSnap.acOn
                 case .window: snap.windowOpen = prevSnap.windowOpen
-                case .trunk: snap.trunkOpen = prevSnap.trunkOpen
+                case .trunk: snap.trunkOpen = prevSnap.trunkOpen; trunkOpen = prevSnap.trunkOpen
                 default: break
                 }
                 snap.pendingKey = nil
