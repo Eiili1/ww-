@@ -354,8 +354,6 @@ struct PageHeader: View {
                     Text(subtitle).font(.caption).foregroundColor(Theme.ink3)
                 }
             }
-            .padding(.horizontal, 10).padding(.vertical, 7)
-            .liquidGlass(cornerRadius: 20)
             Spacer()
             Button { Task { await state.refresh() } } label: {
                 Image(systemName: "arrow.clockwise")
@@ -469,7 +467,7 @@ struct VehiclePage: View {
     var body: some View {
         ZStack(alignment: .topTrailing) {
             ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 26) {
+                VStack(alignment: .leading, spacing: 15) {
                     PageHeader(title: "车况")
                     if let car = state.car {
                         bigRow(icon: "battery.50", value: intText(car.soc), unit: "%",
@@ -482,24 +480,23 @@ struct VehiclePage: View {
                                caption: odoCaption(car))
                         tripRow(icon: "point.topleft.down.to.point.bottomright.curvepath",
                                 estimate: state.tripCurrent, label: "本次行程",
-                                emptyText: "本次行程 · 暂无记录，开一次车并刷新后开始统计（估算）")
+                                emptyText: "本次行程 · 暂无记录（估算）")
                         tripRow(icon: "bolt",
                                 estimate: state.tripSinceCharge, label: "自充电后",
                                 emptyText: state.tripHasChargeRecord
                                     ? "自充电后 · 刚充完，还没开动（估算）"
-                                    : "自充电后 · 暂无记录，充一次电后开始统计（估算）")
+                                    : "自充电后 · 暂无记录（估算）")
                         tireAndCar(car)
                         controlRow(car)
-                        detailLinks(car)
                         locationRow(car)
                     } else {
                         emptyCard
                     }
-                }.padding(.horizontal, 22).padding(.vertical, 12)
+                }.padding(.horizontal, 22).padding(.vertical, 8)
             }
             .refreshable { await state.refresh() }
             if let car = state.car {
-                socPillar(car).padding(.trailing, 14).padding(.top, 96)
+                socPillar(car).padding(.trailing, 14).padding(.top, 82)
             }
         }
         .background(Theme.bg.ignoresSafeArea())
@@ -524,54 +521,52 @@ struct VehiclePage: View {
                         caption: String) -> some View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: icon)
-                .font(.system(size: 20, weight: .light))
+                .font(.system(size: 18, weight: .light))
                 .foregroundColor(Theme.ink2)
-                .frame(width: 30)
-                .padding(.top, 14)
-            VStack(alignment: .leading, spacing: 2) {
+                .frame(width: 28)
+                .padding(.top, 10)
+            VStack(alignment: .leading, spacing: 1) {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text(value).font(.system(size: 56, weight: .bold))
-                    Text(unit).font(.system(size: 20, weight: .medium))
+                    Text(value).font(.system(size: 48, weight: .bold))
+                        .lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                    Text(unit).font(.system(size: 17, weight: .medium))
                         .foregroundColor(Theme.ink3)
                 }
-                Text(caption).font(.subheadline).foregroundColor(Theme.ink3)
+                Text(caption).font(.footnote).foregroundColor(Theme.ink3)
+                    .lineLimit(1).minimumScaleFactor(0.85)
             }
             Spacer(minLength: 0)
         }
     }
 
-    /// 本次行程 / 自充电后：大数字 km + 小字时长·均速·电耗（估算）
-    @ViewBuilder
+    /// 本次行程 / 自充电后：紧凑单行小字（估算），保证主页一屏看全
     private func tripRow(icon: String, estimate: TripEstimate?,
                          label: String, emptyText: String) -> some View {
-        HStack(alignment: .top, spacing: 12) {
+        HStack(spacing: 12) {
             Image(systemName: icon)
-                .font(.system(size: 20, weight: .light))
+                .font(.system(size: 16, weight: .light))
                 .foregroundColor(Theme.mint)
-                .frame(width: 30)
-                .padding(.top, 10)
+                .frame(width: 28)
             if let est = estimate {
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(alignment: .firstTextBaseline, spacing: 4) {
-                        Text(String(format: "%.1f", est.distanceKm))
-                            .font(.system(size: 40, weight: .bold))
-                        Text("km").font(.system(size: 17, weight: .medium))
-                            .foregroundColor(Theme.ink3)
-                    }
-                    Text(tripCaption(est, label: label))
-                        .font(.subheadline).foregroundColor(Theme.ink3)
-                }
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Text(label).font(.subheadline).foregroundColor(Theme.ink3)
+                    Text(String(format: "%.1f", est.distanceKm))
+                        .font(.system(size: 22, weight: .bold))
+                    Text("km").font(.caption).foregroundColor(Theme.ink3)
+                    Text(tripCaption(est, label: ""))
+                        .font(.footnote).foregroundColor(Theme.ink3)
+                        .lineLimit(1).minimumScaleFactor(0.75)
+                }.lineLimit(1)
             } else {
-                Text(emptyText).font(.subheadline).foregroundColor(Theme.ink3)
-                    .padding(.top, 12)
-                    .fixedSize(horizontal: false, vertical: true)
+                Text(emptyText).font(.footnote).foregroundColor(Theme.ink3)
+                    .lineLimit(1).minimumScaleFactor(0.85)
             }
             Spacer(minLength: 0)
-        }
+        }.frame(height: 26)
     }
 
     private func tripCaption(_ est: TripEstimate, label: String) -> String {
-        var parts = [label]
+        var parts: [String] = label.isEmpty ? [] : [label]
         if est.durationSec > 60 {
             let m = Int(est.durationSec / 60)
             parts.append(String(format: "%02d:%02d", m / 60, m % 60))
@@ -615,12 +610,12 @@ struct VehiclePage: View {
             NavigationLink {
                 TireDetailPage()
             } label: {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 26) {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 16) {
                     tireCell(car.tiresKpa[0], "左前")
                     tireCell(car.tiresKpa[1], "右前")
                 }
-                HStack(spacing: 26) {
+                HStack(spacing: 16) {
                     tireCell(car.tiresKpa[2], "左后")
                     tireCell(car.tiresKpa[3], "右后")
                 }
@@ -628,7 +623,7 @@ struct VehiclePage: View {
                     Image(systemName: "circle.circle")
                         .font(.system(size: 15, weight: .light))
                         .foregroundColor(Theme.ink3)
-                    Text("胎压卡片").font(.subheadline).foregroundColor(Theme.ink3)
+                    Text("胎压卡片").font(.footnote).foregroundColor(Theme.ink3)
                     Image(systemName: "chevron.right")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundColor(Theme.ink3)
@@ -643,7 +638,7 @@ struct VehiclePage: View {
                 Car3DPage().car3DZoomDestination(car3DZoom)
             } label: {
                 carImage(scheme == .dark ? CarFront45Image.front45Dark
-                                         : CarFront45Image.front45, height: 86)
+                                         : CarFront45Image.front45, height: 60)
                     .car3DZoomSource(car3DZoom)
                     .opacity(0.92)
             }
@@ -653,12 +648,15 @@ struct VehiclePage: View {
     }
     private func tireCell(_ kpa: Double?, _ label: String) -> some View {
         let warn = kpa.map { $0 < 200 || $0 > 285 } ?? false
-        return HStack(alignment: .firstTextBaseline, spacing: 4) {
+        return HStack(alignment: .firstTextBaseline, spacing: 3) {
             Text(tireBar(kpa))
-                .font(.system(size: 24, weight: .bold))
+                .font(.system(size: 20, weight: .bold))
                 .foregroundColor(warn ? Theme.socLow : Theme.ink)
-            Text("bar").font(.caption).foregroundColor(Theme.ink3)
-            Text(label).font(.caption).foregroundColor(Theme.ink3)
+                .lineLimit(1).fixedSize(horizontal: true, vertical: false)
+            Text("bar").font(.caption2).foregroundColor(Theme.ink3)
+                .lineLimit(1).fixedSize(horizontal: true, vertical: false)
+            Text(label).font(.caption2).foregroundColor(Theme.ink3)
+                .lineLimit(1).fixedSize(horizontal: true, vertical: false)
         }
     }
 
@@ -687,7 +685,7 @@ struct VehiclePage: View {
             }
         }
         }
-        .padding(.top, 4)
+        .padding(.top, 2)
     }
     private func roundBtn(title: String, sub: String, icon: String, on: Bool,
                           action: @escaping () -> Void) -> some View {
@@ -700,12 +698,12 @@ struct VehiclePage: View {
                                        @ViewBuilder icon: () -> Icon,
                                        action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            VStack(spacing: 7) {
+            VStack(spacing: 5) {
                 icon()
-                    .frame(width: 62, height: 62)
+                    .frame(width: 56, height: 56)
                     .liquidGlassCircle(tint: on ? Theme.mintSoft : nil)
                 VStack(spacing: 1) {
-                    Text(title).font(.subheadline).foregroundColor(Theme.ink)
+                    Text(title).font(.footnote).foregroundColor(Theme.ink)
                     Text(sub.isEmpty ? " " : sub).font(.caption2)
                         .foregroundColor(on ? Theme.mint : Theme.ink3)
                 }
@@ -713,46 +711,22 @@ struct VehiclePage: View {
         }.disabled(state.busy)
     }
 
-    private func detailLinks(_ car: CarState) -> some View {
-        VStack(spacing: 0) {
-            MenuLink(icon: "rotate.3d", title: "3D看车", note: "可旋转") {
-                Car3DPage()
-            }
-            menuDivider()
-            MenuLink(icon: "gauge.medium", title: "胎压详情",
-                     note: car.tireText.map { "\($0) bar" } ?? "") {
-                TireDetailPage()
-            }
-            menuDivider()
-            MenuLink(icon: "chart.line.uptrend.xyaxis", title: "充电曲线",
-                     note: car.charging == true ? "充电中" : "") {
-                ChargeDetailPage()
-            }
-            menuDivider()
-            MenuLink(icon: "square.grid.2x2.fill", title: "桌面小组件", note: "") {
-                WidgetStatusPage()
-            }
-        }.card()
-    }
-
     @ViewBuilder private func locationRow(_ car: CarState) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: "mappin.circle.fill").font(.system(size: 26))
+        HStack(spacing: 8) {
+            Image(systemName: "mappin.circle.fill").font(.system(size: 16))
                 .foregroundColor(Theme.mint)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("车辆位置").font(.caption).foregroundColor(Theme.ink3)
-                if let lat0 = car.latitude, let lon0 = car.longitude,
-                   let url = URL(string: "https://maps.apple.com/?ll=\(lat0),\(lon0)&q=车辆位置") {
-                    Link(address.isEmpty ? String(format: "%.5f, %.5f", lat0, lon0) : address,
-                         destination: url)
-                        .font(.subheadline).foregroundColor(Theme.ink).lineLimit(2)
-                } else {
-                    Text("位置未知").font(.subheadline).foregroundColor(Theme.ink3)
-                }
+            if let lat0 = car.latitude, let lon0 = car.longitude,
+               let url = URL(string: "https://maps.apple.com/?ll=\(lat0),\(lon0)&q=车辆位置") {
+                Link(address.isEmpty ? String(format: "%.5f, %.5f", lat0, lon0) : address,
+                     destination: url)
+                    .font(.footnote).foregroundColor(Theme.ink3)
+                    .lineLimit(1).minimumScaleFactor(0.8)
+            } else {
+                Text("位置未知").font(.footnote).foregroundColor(Theme.ink3)
             }
-            Spacer()
-            Image(systemName: "chevron.right").font(.caption).foregroundColor(Theme.ink3)
-        }.card()
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right").font(.caption2).foregroundColor(Theme.ink3)
+        }.frame(height: 24)
     }
 
     private var emptyCard: some View {
