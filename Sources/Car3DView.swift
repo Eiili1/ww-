@@ -190,8 +190,15 @@ struct Car3DPage: View {
             .padding(.horizontal, 16)
             .padding(.top, 8)
             .padding(.bottom, 12)
+            // 悬浮控件（液态玻璃材质）跟随 3D 背景明暗，只覆写这一棵
+            // 子树的 colorScheme。不能用 preferredColorScheme：它改的是
+            // 整个窗口的明暗，进出转场时主页还露着，会被一起染成深色、
+            // 退出后短暂变深再恢复（实测）。
+            .environment(\.colorScheme, bgDark ? .dark : .light)
         }
-        .preferredColorScheme(bgDark ? .dark : .light)
+        // 状态栏不再靠 preferredColorScheme 跟随背景（见上，会染主页）；
+        // 整页沉浸直接隐藏，浅色系统+深色背景时也不会黑字压黑底。
+        .statusBarHidden(true)
         .toolbar(.hidden, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
         .navigationBarBackButtonHidden(true)
