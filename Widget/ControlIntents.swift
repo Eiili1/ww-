@@ -1,5 +1,6 @@
 import AppIntents
 import Foundation
+import UIKit
 import WidgetKit
 
 /// 小组件控车执行器：复用 App 的 ArcApi.operate，
@@ -7,7 +8,30 @@ import WidgetKit
 /// 读不到（未登录、没打开过新版 App 同步、或免费签名剥离 App Group）
 /// 时明确报错并把原因写进快照显示，不静默失败。
 enum WidgetControl {
+    /// 点按轻震动：soft + 低强度，只确认「点到了」，不抢戏。
+    /// 在 perform 一开始就触发，不等下发/回执，手感跟手指同步。
+    /// 注意：小组件扩展进程里系统可能抑制震动，真机实测为准；
+    /// 被抑制时也无副作用，动画反馈仍在。
+    private static func lightHaptic() {
+        let generator = UIImpactFeedbackGenerator(style: .soft)
+        generator.prepare()
+        generator.impactOccurred(intensity: 0.6)
+    }
+
+    /// 指令对应的小组件钮 key（与视图 buttonKeys 一致）
+    private static func buttonKey(_ control: ArcApi.Control) -> String? {
+        switch control {
+        case .lock: return "lock"
+        case .ac: return "ac"
+        case .trunk: return "trunk"
+        case .find: return "find"
+        case .window: return "window"
+        default: return nil
+        }
+    }
+
     static func run(_ control: ArcApi.Control) async throws {
+        lightHaptic()
         let vin = Prefs.vin
         guard !Keychain.get("mainToken").isEmpty, !vin.isEmpty else {
             record("未同步：打开 W控车登录并刷新车况后再试", control: control, ok: false)
@@ -24,6 +48,14 @@ enum WidgetControl {
         var snap = existing
         snap.pendingKey = control.key
         snap.pendingUntil = Date().addingTimeInterval(10)
+        // 只递增被点钮的计数：视图以它为单钮动画触发值，
+        // 其它钮不变、不会跟着动。失败回滚状态但不回滚计数，
+        // 回滚那一下同样有过渡动画，看得出变回去了。
+        if let key = buttonKey(control) {
+            var counts = snap.widgetTapCounts ?? [:]
+            counts[key, default: 0] += 1
+            snap.widgetTapCounts = counts
+        }
         switch control {
         case .lock(let l): snap.locked = l
         case .ac(let on, _): snap.acOn = on

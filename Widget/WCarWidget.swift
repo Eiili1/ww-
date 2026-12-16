@@ -9,7 +9,9 @@ import SwiftUI
 /// - 小号 3 钮 / 中号大号 4 钮（含后备箱），按钮可在软件内自定义
 /// - 外观智能/透明/深色在软件内切换（不用长按编辑，避免渲染灰块）
 /// - 车图水平翻转（原图车头朝右，翻成左前 45° 朝向）
-/// - 锁车/空调图标乐观切换带 symbol 替换动画，执行中防重复点
+/// - 点按轻震动（意图里 soft 低强度）+ 单钮动画过渡：每个钮有各自
+///   点按计数，只递增被点的钮，动画触发值只变那一个，其它钮不动
+/// - 锁车/空调图标乐观切换，执行中防重复点
 /// - 底部结果提示只显示几秒自动消失，不常显（状态主要看按钮图标）
 
 /// 操作结果提示显示时长（秒），到时 timeline 自动切到隐藏条目
@@ -315,6 +317,14 @@ struct WCarWidgetView: View {
         return Array(keys.prefix(isSmall ? 3 : 4))
     }
 
+    /// 某个钮的点按计数（单钮动画触发值）。
+    /// 以前整组钮共用 symbol 替换动画，timeline 一刷新全组一起动，
+    /// 点后备箱/寻车空调风扇也跟着动画，像串钮。现在每个钮计数独立，
+    /// 只递增被点的钮，其它钮触发值不变、保持静止。
+    private func tapCount(_ key: String) -> Int {
+        snap.widgetTapCounts?[key] ?? 0
+    }
+
     private var buttonRow: some View {
         HStack(spacing: 8) {
             ForEach(buttonKeys, id: \.self) { key in
@@ -323,15 +333,15 @@ struct WCarWidgetView: View {
                 button(for: key).id(key)
             }
         }
-        // 关隐式动画：乐观状态切换立刻生效，不做过渡动画
-        .transaction { $0.disablesAnimations = true }
+        // 不再整组关动画：动画只挂在单个钮上、触发值只含该钮
+        // 自己的状态与点按计数（见 iconButton/trunkButton/windowButton）
     }
 
     @ViewBuilder
     private func button(for key: String) -> some View {
         switch key {
         case "ac":
-            iconButton(icon: "fan.fill",
+            iconButton(key: "ac", icon: "fan.fill",
                        active: snap.acOn == true || isPending("ac"),
                        intent: AcCarIntent(on: snap.acOn != true))
         case "trunk":
@@ -339,41 +349,56 @@ struct WCarWidgetView: View {
             // （Shared/TrunkIcon.swift，SF 图标太像普通车，模棱两可）
             trunkButton(open: snap.trunkOpen == true)
         case "find":
-            iconButton(icon: "speaker.wave.2.fill",
+            iconButton(key: "find", icon: "speaker.wave.2.fill",
                        active: isPending("find"),
                        intent: FindCarIntent())
         case "window":
             // 车窗自绘图标：上升（关闭）薄荷绿上箭头，下降（打开）灰下箭头
             windowButton(open: snap.windowOpen == true)
         default:
-            iconButton(icon: snap.locked == true ? "lock.fill" : "lock.open.fill",
+            iconButton(key: "lock",
+                       icon: snap.locked == true ? "lock.fill" : "lock.open.fill",
                        active: snap.locked == true || isPending("lock"),
                        intent: LockCarIntent(lock: snap.locked != true))
         }
     }
 
-    private func iconButton<I: AppIntent>(icon: String, active: Bool,
+    /// SF 图标钮（锁/空调/寻车）：单钮动画过渡。
+    /// - 图标切换走 symbol replace 过渡（锁↔解锁形态变化看得见）
+    /// - 点按计数变化触发一次 bounce 脉冲（空调风扇/寻车喇叭图标
+    ///   本身不变，靠脉冲确认点到了；寻车无状态也一样）
+    /// - 底色/图标色随 active 平滑过渡，不再硬切
+    /// 触发值只含本钮 active 与本钮计数：点别的钮时本钮值不变、
+    /// 不会跟着动（以前整组共用动画像串钮，就是这么修的）。
+    private func iconButton<I: AppIntent>(key: String, icon: String,
+                                          active: Bool,
                                           intent: I) -> some View {
         Button(intent: intent) {
-            // 不用 symbolEffect 替换动画：timeline 刷新时整组钮会一起动，
-            // 点后备箱/寻车空调风扇也跟着动画，像串钮。状态切换直接换图标。
             Image(systemName: icon)
                 .font(.system(size: 18, weight: .medium))
+                .contentTransition(.symbolEffect(.replace))
+                .symbolEffect(.bounce, value: tapCount(key))
                 .frame(maxWidth: .infinity)
                 .frame(height: isMedium ? 36 : 40)
                 .background(active ? mint.opacity(0.16) : buttonBg)
                 .foregroundColor(active ? mint : ink)
                 .clipShape(RoundedRectangle(cornerRadius: 13,
                                             style: .continuous))
+                .animation(.spring(response: 0.35, dampingFraction: 0.8),
+                           value: "\(active)-\(tapCount(key))")
         }
         .buttonStyle(.plain)
     }
 
     private func trunkButton(open: Bool) -> some View {
         Button(intent: TrunkCarIntent(open: !open)) {
-            // 原图等比 28×23.3，与 18pt 的锁/空调/寻车钮视觉一致
+            // 原图等比 28×23.3，与 18pt 的锁/空调/寻车钮视觉一致。
+            // 开/关两图 id 不同，切换时淡入+微缩放过渡，只动后备箱钮；
+            // 底色随状态平滑过渡。触发值只含后备箱状态与它的计数。
             TrunkIcon(open: open,
                       color: (open || isPending("trunk")) ? mint : ink)
+                .id(open)
+                .transition(.opacity.combined(with: .scale(scale: 0.85)))
                 .frame(maxWidth: .infinity)
                 .frame(height: isMedium ? 36 : 40)
                 .background((open || isPending("trunk"))
@@ -381,20 +406,27 @@ struct WCarWidgetView: View {
                 .foregroundColor(open ? mint : ink)
                 .clipShape(RoundedRectangle(cornerRadius: 13,
                                             style: .continuous))
+                .animation(.spring(response: 0.35, dampingFraction: 0.8),
+                           value: "\(open)-\(tapCount("trunk"))")
         }
         .buttonStyle(.plain)
     }
 
     private func windowButton(open: Bool) -> some View {
         Button(intent: WindowCarIntent(open: !open)) {
+            // 上升/下降两态 id 不同，切换淡入+微缩放，只动车窗钮
             WindowIcon(up: !open,
                        color: (open && !isPending("window")) ? ink : mint)
+                .id(open)
+                .transition(.opacity.combined(with: .scale(scale: 0.85)))
                 .frame(maxWidth: .infinity)
                 .frame(height: isMedium ? 36 : 40)
                 .background((open && !isPending("window"))
                             ? buttonBg : mint.opacity(0.16))
                 .clipShape(RoundedRectangle(cornerRadius: 13,
                                             style: .continuous))
+                .animation(.spring(response: 0.35, dampingFraction: 0.8),
+                           value: "\(open)-\(tapCount("window"))")
         }
         .buttonStyle(.plain)
     }
