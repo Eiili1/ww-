@@ -32,7 +32,7 @@ enum Car3DBackground: Int, CaseIterable, Identifiable {
         switch self {
         case .auto: return "自动"
         case .aurora: return "极光夜景"
-        case .deepSpace: return "深空星野"
+        case .deepSpace: return "纯黑展厅"
         case .sunset: return "落日余晖"
         case .lightHall: return "浅色展厅"
         }
@@ -61,9 +61,9 @@ enum Car3DBackground: Int, CaseIterable, Identifiable {
             return (c(0.02, 0.05, 0.13), c(0.04, 0.18, 0.20),
                     c(0.02, 0.04, 0.08), c(0.03, 0.08, 0.11), true)
         case .deepSpace:
-            // 深蓝夜空（参考图）：上深蓝、地平线亮一档、底部沉黑蓝
-            return (c(0.015, 0.045, 0.105), c(0.045, 0.125, 0.235),
-                    c(0.008, 0.025, 0.055), c(0.018, 0.055, 0.105), true)
+            // 纯黑中性展厅：无蓝绿渐变，车身白色跳出来
+            return (c(0.02, 0.02, 0.02), c(0.07, 0.07, 0.07),
+                    c(0.01, 0.01, 0.01), c(0.05, 0.05, 0.05), true)
         case .sunset:
             return (c(0.20, 0.12, 0.30), c(0.72, 0.36, 0.28),
                     c(0.12, 0.07, 0.13), c(0.16, 0.10, 0.14), true)
@@ -71,8 +71,8 @@ enum Car3DBackground: Int, CaseIterable, Identifiable {
             return (c(0.82, 0.87, 0.92), c(0.93, 0.95, 0.96),
                     c(0.78, 0.81, 0.84), c(0.80, 0.83, 0.86), false)
         case .auto:
-            return (c(0.015, 0.045, 0.105), c(0.045, 0.125, 0.235),
-                    c(0.008, 0.025, 0.055), c(0.018, 0.055, 0.105), true)
+            return (c(0.02, 0.02, 0.02), c(0.07, 0.07, 0.07),
+                    c(0.01, 0.01, 0.01), c(0.05, 0.05, 0.05), true)
         }
     }
 }
@@ -119,8 +119,8 @@ struct Car3DPage: View {
     @EnvironmentObject var state: AppState
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dismiss) private var dismiss
-    @AppStorage("car3d.paint") private var paintIndex = 1
-    @AppStorage("car3d.background.v2") private var backgroundIndex = Car3DBackground.deepSpace.rawValue
+    @AppStorage("car3d.paint.v2") private var paintIndex = 1
+    @AppStorage("car3d.background.v3") private var backgroundIndex = Car3DBackground.deepSpace.rawValue
     @State private var mode: Car3DMode = .rotate
     @State private var confirm: ConfirmKind?
     @State private var brushIndex = 0
@@ -486,9 +486,9 @@ enum CarSceneCache {
     static func prewarm() {
         guard cachedView == nil else { return }
         let defaults = UserDefaults.standard
-        let paintIndex = defaults.object(forKey: "car3d.paint") as? Int ?? 1
+        let paintIndex = defaults.object(forKey: "car3d.paint.v2") as? Int ?? 1
         let paint = carPaints[min(max(paintIndex, 0), carPaints.count - 1)]
-        let bgIndex = defaults.object(forKey: "car3d.background.v2") as? Int
+        let bgIndex = defaults.object(forKey: "car3d.background.v3") as? Int
             ?? Car3DBackground.deepSpace.rawValue
         let background = Car3DBackground(rawValue: bgIndex) ?? .deepSpace
         let systemDark = UITraitCollection.current.userInterfaceStyle == .dark
@@ -561,7 +561,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         view.backgroundColor = .clear
         // 背景/环境图由紧接着的 apply 按当前档位设置（渐变图有缓存），
         // setup 不再预先生成两张深空渐变图白白耗时
-        scene.lightingEnvironment.intensity = 1.15
+        scene.lightingEnvironment.intensity = 0.75
 
         let cam = SCNCamera()
         cam.fieldOfView = 50
@@ -570,8 +570,8 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         cam.zFar = 60
         cam.wantsHDR = true
         cam.wantsDepthOfField = false
-        cam.bloomIntensity = 0.12
-        cam.bloomThreshold = 0.85
+        cam.bloomIntensity = 0.03
+        cam.bloomThreshold = 1.0
         cam.bloomBlurRadius = 4
         cameraNode.camera = cam
         scene.rootNode.addChildNode(cameraNode)
@@ -579,14 +579,14 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         let ambient = SCNNode()
         ambient.light = SCNLight()
         ambient.light?.type = .ambient
-        ambient.light?.intensity = 300
+        ambient.light?.intensity = 260
         scene.rootNode.addChildNode(ambient)
 
         let sun = SCNNode()
         sun.light = SCNLight()
         sun.light?.type = .directional
-        sun.light?.intensity = 850
-        sun.light?.castsShadow = true
+        sun.light?.intensity = 520
+        sun.light?.castsShadow = false // 自阴影把整车压黑，改假阴影
         sun.light?.shadowRadius = 6
         sun.light?.shadowSampleCount = 16
         sun.position = SCNVector3(5, 8, 4)
@@ -596,7 +596,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         let fill = SCNNode()
         fill.light = SCNLight()
         fill.light?.type = .omni
-        fill.light?.intensity = 260
+        fill.light?.intensity = 180
         fill.position = SCNVector3(-6, 3, -5)
         scene.rootNode.addChildNode(fill)
 
@@ -604,8 +604,8 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         let rim = SCNNode()
         rim.light = SCNLight()
         rim.light?.type = .directional
-        rim.light?.intensity = 420
-        rim.light?.color = UIColor(red: 0.85, green: 0.95, blue: 1.0, alpha: 1)
+        rim.light?.intensity = 300
+        rim.light?.color = UIColor.white
         rim.position = SCNVector3(-7, 4, -6)
         rim.look(at: SCNVector3(0, 0.6, 0))
         scene.rootNode.addChildNode(rim)
@@ -667,8 +667,8 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         if appliedPaintKey != paintKey {
             appliedPaintKey = paintKey
             bodyMaterial.multiply.contents = UIColor(
-                red: 0.45 + 0.55 * r, green: 0.45 + 0.55 * g,
-                blue: 0.45 + 0.55 * b, alpha: 1)
+                red: 0.68 + 0.32 * r, green: 0.68 + 0.32 * g,
+                blue: 0.68 + 0.32 * b, alpha: 1)
         }
         // 背景档位没变不重生成/重设渐变图与地面色
         let style = p.background.resolved(systemDark: p.systemDark)
@@ -743,7 +743,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             }
             switch style {
             case .deepSpace:
-                stars(count: 80, maxY: size.height * 0.7, alpha: 0.55)
+                break
             case .aurora:
                 stars(count: 90, maxY: size.height * 0.6, alpha: 0.7)
                 // 三层极光波浪带（薄荷→青→紫，半透明叠加）
@@ -791,10 +791,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             case .auto, .lightHall:
                 break
             }
-            // 环境高光带（车漆反射用）
-            ctx.cgContext.setFillColor(UIColor.white.withAlphaComponent(palette.dark ? 0.26 : 0.8).cgColor)
-            ctx.cgContext.fill(CGRect(x: 40, y: 52, width: 180, height: 16))
-            ctx.cgContext.fill(CGRect(x: 300, y: 70, width: 130, height: 10))
+            // 环境高光带已移除：会被地面反射成大面积过曝白光柱
         }
     }
 
@@ -804,19 +801,31 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     /// 远处反射衰减融入背景。换色/旋转倒影自动跟随。
     private func buildGround() {
         let floor = SCNFloor()
-        floor.reflectivity = 0.38
+        floor.reflectivity = 0.16
         floor.reflectionFalloffStart = 1.8
-        floor.reflectionFalloffEnd = 7.5
+        floor.reflectionFalloffEnd = 5.0
         floorMaterial.lightingModel = .physicallyBased
         floorMaterial.diffuse.contents =
             UIColor(red: 0.05, green: 0.07, blue: 0.11, alpha: 1)
-        floorMaterial.roughness.contents = 0.22
+        floorMaterial.roughness.contents = 0.5
         floorMaterial.metalness.contents = 0.0
         floor.materials = [floorMaterial]
         let node = SCNNode(geometry: floor)
         node.position.y = 0
         node.name = "ground"
         scene.rootNode.addChildNode(node)
+        // 假阴影：柔边椭圆贴地（替代实时自阴影，避免整车压黑）
+        let shadowMat = SCNMaterial()
+        shadowMat.lightingModel = .constant
+        shadowMat.diffuse.contents = UIColor.black.withAlphaComponent(0.42)
+        shadowMat.isDoubleSided = true
+        let disc = SCNCylinder(radius: 1.0, height: 0.005)
+        disc.materials = [shadowMat]
+        let shadow = SCNNode(geometry: disc)
+        shadow.name = "ground"
+        shadow.position = SCNVector3(0, 0.006, 0)
+        shadow.scale = SCNVector3(2.55, 1, 1.12)
+        scene.rootNode.addChildNode(shadow)
     }
 
     // MARK: 材质
@@ -1009,7 +1018,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
 
     private func buildCar() {
         // AI 图生3D 车模（CarModelData 内嵌，UV 贴图外观，极狐白不乘色）
-        bodyMaterial = pbr(UIColor.white, roughness: 0.18, metalness: 0.05)
+        bodyMaterial = pbr(UIColor.white, roughness: 0.34, metalness: 0.0)
         if Self.cachedTexture == nil {
             Self.cachedTexture = CarModelData.makeTexture()
         }
@@ -1019,19 +1028,19 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             bodyMaterial.diffuse.minificationFilter = .linear
             bodyMaterial.diffuse.magnificationFilter = .linear
         }
-        bodyMaterial.clearCoat.contents = 1.0
-        bodyMaterial.clearCoatRoughness.contents = 0.06
+        bodyMaterial.clearCoat.contents = 0.55
+        bodyMaterial.clearCoatRoughness.contents = 0.18
         bodyMaterial.isDoubleSided = true
         // 玻璃独立透明材质(几何第2元素, 模型自身玻璃面分类):
         // 浅灰绿半透明(不透明度0.42), 透见内饰座椅/方向盘, 黑顶/柱仍不透明
         let glassMaterial = SCNMaterial()
         glassMaterial.lightingModel = .physicallyBased
-        glassMaterial.diffuse.contents = UIColor(red: 0.55, green: 0.63, blue: 0.64, alpha: 1)
-        glassMaterial.transparency = 0.32
-        glassMaterial.roughness.contents = 0.06
-        glassMaterial.metalness.contents = 0.10
-        glassMaterial.clearCoat.contents = 1.0
-        glassMaterial.clearCoatRoughness.contents = 0.08
+        glassMaterial.diffuse.contents = UIColor(red: 0.32, green: 0.37, blue: 0.40, alpha: 1)
+        glassMaterial.transparency = 0.45
+        glassMaterial.roughness.contents = 0.30
+        glassMaterial.metalness.contents = 0.0
+        glassMaterial.clearCoat.contents = 0.25
+        glassMaterial.clearCoatRoughness.contents = 0.25
         glassMaterial.isDoubleSided = true
         glassMaterial.writesToDepthBuffer = false
         if Self.cachedGeometry == nil {
