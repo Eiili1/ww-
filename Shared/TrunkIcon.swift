@@ -10,6 +10,8 @@ import SwiftUI
 struct TrunkIcon: View {
     var open: Bool
     var color: Color
+    /// 整体缩放（小组件里调小与 18pt 的 SF 图标钮匹配，软件内默认原尺寸）
+    var scale: CGFloat = 1
     var body: some View {
         Canvas { ctx, size in
             let cx = size.width / 2
@@ -90,6 +92,8 @@ struct TrunkIcon: View {
             ctx.stroke(sill, with: .color(color), style: style)
         }
         .frame(width: 40, height: 32)
+        .scaleEffect(scale)
+        .frame(width: 40 * scale, height: 32 * scale)
     }
 }
 

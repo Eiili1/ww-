@@ -366,7 +366,12 @@ enum ArcApi {
 
     /// 下发指令并轮询回执。onStatus 把每一步报给 UI，不吞错误。
     /// 返回最终状态文案；抛错时 message 可直接显示。
+    /// waitReceipt=false 时下发成功即返回（小组件用）：交互式小组件的
+    /// 视图刷新要等 Intent perform 返回才落地，等车辆回执（唤醒常需数秒）
+    /// 会表现为点了没反应、图标不切换。服务器已接受指令即视为下发成功，
+    /// 终态由 App 下次刷新车况纠正，文案如实写「已下发」不冒充成功。
     static func operate(_ control: Control, vin: String, maxPollSeconds: Int = 30,
+                        waitReceipt: Bool = true,
                         onStatus: @escaping (String) -> Void) async throws -> String {
         let token = Keychain.get("mainToken")
         guard !token.isEmpty else { throw ApiError("\(control.name)：还没登录（主 token 为空）") }
@@ -389,6 +394,7 @@ enum ArcApi {
             let res = try await mainPost("tdata-sync/public/tsp/remoteOperate", body: outer, token: token)
             guard res.ok else { throw ApiError("\(control.name)下发失败：\(res.errorMessage)") }
         }
+        if !waitReceipt { return "\(control.name)已下发" }
 
         // 回执快速轮询：先密后疏（0.25/0.35/0.5/0.7 秒，之后每 1 秒），
         // 车一回执立刻检出，不再固定等满 1 秒粒度。状态文案每秒才更新一次防 UI 抖动。

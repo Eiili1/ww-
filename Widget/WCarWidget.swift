@@ -35,6 +35,8 @@ struct Provider: TimelineProvider {
     }
     func getTimeline(in context: Context,
                      completion: @escaping (Timeline<Entry>) -> Void) {
+        // 预热扩展进程的 TLS 连接（异步不阻塞），点钮下发少一次握手
+        ArcApi.prewarm()
         let now = Date()
         let snap = CarSnapshot.load()
         var entries = [Entry(date: now, snap: snap)]
@@ -244,8 +246,18 @@ struct WCarWidgetView: View {
             ? action : " "
     }
     private var actionColor: Color {
-        actionText.contains("成功") ? mint
-            : (pending ? ink2 : red)
+        (actionText.contains("成功") || actionText.contains("已下发"))
+            ? mint : (pending ? ink2 : red)
+    }
+
+    /// 某个钮是否正在执行（pendingKey 形如 "20:C1"）。
+    /// 执行中的钮薄荷高亮，寻车这种无状态钮也有即时反馈；
+    /// 只高亮被点的钮，不串到空调等其它钮。
+    private func isPending(_ key: String) -> Bool {
+        guard pending, let pk = snap.pendingKey else { return false }
+        let cmd = ["lock": "4", "ac": "2", "trunk": "20",
+                   "find": "5", "window": "6"][key] ?? ""
+        return pk.hasPrefix(cmd + ":")
     }
 
     /// 软件内自定义的按钮顺序；小号取前 3 个，中号/大号取前 4 个
@@ -260,9 +272,13 @@ struct WCarWidgetView: View {
     private var buttonRow: some View {
         HStack(spacing: 8) {
             ForEach(buttonKeys, id: \.self) { key in
-                button(for: key)
+                // 固定 id：timeline 刷新时每个钮身份不变，
+                // 状态变化只落到被点的钮，不串动画到空调钮
+                button(for: key).id(key)
             }
         }
+        // 关隐式动画：乐观状态切换立刻生效，不做过渡动画
+        .transaction { $0.disablesAnimations = true }
     }
 
     @ViewBuilder
@@ -270,7 +286,7 @@ struct WCarWidgetView: View {
         switch key {
         case "ac":
             iconButton(icon: "snowflake",
-                       active: snap.acOn == true,
+                       active: snap.acOn == true || isPending("ac"),
                        intent: AcCarIntent(on: snap.acOn != true))
         case "trunk":
             // 后备箱自绘图标：关=灰色尾盖齐平，开=薄荷绿尾盖上掀+箭头
@@ -278,14 +294,14 @@ struct WCarWidgetView: View {
             trunkButton(open: snap.trunkOpen == true)
         case "find":
             iconButton(icon: "speaker.wave.2.fill",
-                       active: false,
+                       active: isPending("find"),
                        intent: FindCarIntent())
         case "window":
             // 车窗自绘图标：上升（关闭）薄荷绿上箭头，下降（打开）灰下箭头
             windowButton(open: snap.windowOpen == true)
         default:
             iconButton(icon: snap.locked == true ? "lock.fill" : "lock.open.fill",
-                       active: snap.locked == true,
+                       active: snap.locked == true || isPending("lock"),
                        intent: LockCarIntent(lock: snap.locked != true))
         }
     }
@@ -293,9 +309,10 @@ struct WCarWidgetView: View {
     private func iconButton<I: AppIntent>(icon: String, active: Bool,
                                           intent: I) -> some View {
         Button(intent: intent) {
+            // 不用 symbolEffect 替换动画：timeline 刷新时整组钮会一起动，
+            // 点后备箱/寻车空调雪花也跟着动画，像串钮。状态切换直接换图标。
             Image(systemName: icon)
                 .font(.system(size: 18, weight: .medium))
-                .contentTransition(.symbolEffect(.replace))
                 .frame(maxWidth: .infinity)
                 .frame(height: isMedium ? 36 : 40)
                 .background(active ? mint.opacity(0.16) : buttonBg)
@@ -308,10 +325,14 @@ struct WCarWidgetView: View {
 
     private func trunkButton(open: Bool) -> some View {
         Button(intent: TrunkCarIntent(open: !open)) {
-            TrunkIcon(open: open, color: open ? mint : ink)
+            // 图标调小（0.72）与 18pt 的锁/空调/寻车钮视觉大小匹配
+            TrunkIcon(open: open,
+                      color: (open || isPending("trunk")) ? mint : ink,
+                      scale: 0.72)
                 .frame(maxWidth: .infinity)
                 .frame(height: isMedium ? 36 : 40)
-                .background(open ? mint.opacity(0.16) : buttonBg)
+                .background((open || isPending("trunk"))
+                            ? mint.opacity(0.16) : buttonBg)
                 .foregroundColor(open ? mint : ink)
                 .clipShape(RoundedRectangle(cornerRadius: 13,
                                             style: .continuous))
@@ -321,10 +342,12 @@ struct WCarWidgetView: View {
 
     private func windowButton(open: Bool) -> some View {
         Button(intent: WindowCarIntent(open: !open)) {
-            WindowIcon(up: !open, color: open ? ink : mint)
+            WindowIcon(up: !open,
+                       color: (open && !isPending("window")) ? ink : mint)
                 .frame(maxWidth: .infinity)
                 .frame(height: isMedium ? 36 : 40)
-                .background(open ? buttonBg : mint.opacity(0.16))
+                .background((open && !isPending("window"))
+                            ? buttonBg : mint.opacity(0.16))
                 .clipShape(RoundedRectangle(cornerRadius: 13,
                                             style: .continuous))
         }

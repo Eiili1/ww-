@@ -23,7 +23,7 @@ enum WidgetControl {
         // 先乐观更新小组件显示（点了立刻变图标），失败再回滚
         var snap = existing
         snap.pendingKey = control.key
-        snap.pendingUntil = Date().addingTimeInterval(25)
+        snap.pendingUntil = Date().addingTimeInterval(10)
         switch control {
         case .lock(let l): snap.locked = l
         case .ac(let on, _): snap.acOn = on
@@ -36,9 +36,11 @@ enum WidgetControl {
         snap.save()
         WidgetCenter.shared.reloadTimelines(ofKind: "WCarWidget")
         do {
-            // 小组件扩展执行时间有限，回执最多等 18 秒；
-            // 超时文案会说明已下发、打开 App 确认
-            let msg = try await ArcApi.operate(control, vin: vin, maxPollSeconds: 18) { _ in }
+            // 只等下发、不等车辆回执：perform 一返回系统就落地乐观图标，
+            // 以前等回执最长 18 秒，空调/后备箱/寻车点了像没反应。
+            // 下发失败仍抛错回滚；已下发后车辆终态靠 App 刷新纠正。
+            let msg = try await ArcApi.operate(control, vin: vin,
+                                               waitReceipt: false) { _ in }
             record(msg, control: control, ok: true)
         } catch {
             let m = (error as? ApiError)?.message ?? error.localizedDescription
