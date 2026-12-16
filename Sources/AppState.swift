@@ -62,6 +62,7 @@ final class AppState: ObservableObject {
     @Published var seatProbeText = ""
     @Published var seatProbing = false
     @Published var immersive3D = false   // 3D看车整页沉浸时藏顶部状态行
+    @Published var acLiveError = ""      // 空调页实时刷新失败小字提示
     private var refreshing = false
     private var statusHideTask: Task<Void, Never>?
 
@@ -298,15 +299,17 @@ final class AppState: ObservableObject {
     }
 
     // MARK: 车况刷新（含 tspToken 续期）
-    func refresh(silent: Bool = false) async {
+    /// quietFail: 空调页实时轮询用，失败只记 acLiveError 小字，
+    /// 不弹顶部错误/不覆盖状态（每5秒弹一次错很恼火）。
+    func refresh(silent: Bool = false, quietFail: Bool = false) async {
         // 用非结构化 Task 跑：下拉刷新松手/切标签/页面消失取消调用方时，
         // 不连带取消网络请求（此前会报 cancelled 且数据时间不更新）
         await Task { @MainActor [weak self] in
-            await self?.performRefresh(silent: silent)
+            await self?.performRefresh(silent: silent, quietFail: quietFail)
         }.value
     }
 
-    private func performRefresh(silent: Bool = false) async {
+    private func performRefresh(silent: Bool = false, quietFail: Bool = false) async {
         guard phase == .ready else { return }
         if refreshing {
             if !silent { statusText = "正在刷新车况…" }
@@ -366,7 +369,13 @@ final class AppState: ObservableObject {
                 showTransientStatus(msg)
             }
             busy = false
-        } catch { fail(error) }
+            acLiveError = ""
+        } catch {
+            if quietFail {
+                acLiveError = "实时刷新没成功，稍后自动重试（显示的是上次数据）"
+                busy = false
+            } else { fail(error) }
+        }
     }
 
     // MARK: 控车

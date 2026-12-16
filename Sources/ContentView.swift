@@ -837,6 +837,8 @@ struct ChargeDetailPage: View {
 struct AcPage: View {
     @EnvironmentObject var state: AppState
     @State private var seatSide = 1   // 1=主驾 2=副驾，只展开当前一侧的加热/通风
+    @State private var liveTask: Task<Void, Never>?      // 空调页实时刷新轮询
+    @State private var tempSendTask: Task<Void, Never>?  // 温度步进防抖下发
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 14) {
@@ -851,6 +853,37 @@ struct AcPage: View {
         }
         .background(Theme.bg.ignoresSafeArea())
         .refreshable { await state.refresh() }
+        .onAppear { startLiveRefresh() }
+        .onDisappear {
+            liveTask?.cancel(); liveTask = nil
+            tempSendTask?.cancel(); tempSendTask = nil
+        }
+    }
+
+    /// 空调页实时刷新：只在本页停留时每5秒静默回读车况
+    /// （车内温度/空调开关/车窗跟随车机变化），离开本页立即停。
+    /// 全局规则不变：其它页面仍只冷启动自动刷一次+手动刷。
+    private func startLiveRefresh() {
+        liveTask?.cancel()
+        liveTask = Task {
+            while !Task.isCancelled {
+                await state.refresh(silent: true, quietFail: true)
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+            }
+        }
+    }
+
+    /// 温度步进：空调开着时防抖0.8秒实时下发新温度，不用关开空调
+    private func adjustTemp(_ delta: Int) {
+        state.acTemp = min(max(state.acTemp + delta, 16), 32)
+        guard state.car?.acOn == true else { return }
+        tempSendTask?.cancel()
+        let temp = state.acTemp
+        tempSendTask = Task {
+            try? await Task.sleep(nanoseconds: 800_000_000)
+            guard !Task.isCancelled else { return }
+            await state.operate(.ac(on: true, temp: temp))
+        }
     }
 
     /// 温度卡：设定温度 + 步进 + 车内/车外 + 空调/车窗，一卡融合
@@ -868,11 +901,21 @@ struct AcPage: View {
                     }
                     Text("车内 \(tempText(car.insideTemp)) · 车外 \(tempText(car.outsideTemp))")
                         .font(.caption).foregroundColor(Theme.ink2)
+                    HStack(spacing: 5) {
+                        Circle().fill(state.acLiveError.isEmpty
+                                      ? Color(red: 0.16, green: 0.78, blue: 0.45)
+                                      : Color.orange)
+                            .frame(width: 6, height: 6)
+                        Text(state.acLiveError.isEmpty
+                             ? "实时刷新中\(liveUpdatedText)"
+                             : state.acLiveError)
+                            .font(.caption2).foregroundColor(Theme.ink3)
+                    }
                 }
                 Spacer()
                 HStack(spacing: 10) {
-                    roundStep("minus") { state.acTemp = max(16, state.acTemp - 1) }
-                    roundStep("plus") { state.acTemp = min(32, state.acTemp + 1) }
+                    roundStep("minus") { adjustTemp(-1) }
+                    roundStep("plus") { adjustTemp(1) }
                 }
             }
             HStack(spacing: 12) {
@@ -884,6 +927,12 @@ struct AcPage: View {
                 }.buttonStyle(GrayPill(on: car.windowOpen == true)).disabled(state.busy)
             }
         }.card()
+    }
+
+    private var liveUpdatedText: String {
+        guard let d = state.lastRefreshAt else { return "" }
+        let fmt = DateFormatter(); fmt.dateFormat = "HH:mm:ss"
+        return " · \(fmt.string(from: d)) 更新"
     }
 
     /// 舒适卡：方向盘一行 + 主驾/副驾切换 + 当前侧加热/通风两行，行间细分隔

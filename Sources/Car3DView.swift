@@ -876,23 +876,25 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         bodyMaterial.clearCoat.contents = 0.75
         bodyMaterial.clearCoatRoughness.contents = 0.16
         bodyMaterial.isDoubleSided = true
-        // 玻璃独立透明材质(几何第2元素): 更透(不透明度0.20), 照胎压页参考透见浅色座椅
+        // 玻璃独立透明材质(几何第2元素, 模型自身玻璃面分类):
+        // 浅灰绿半透明(不透明度0.42), 透见内饰座椅/方向盘, 黑顶/柱仍不透明
         let glassMaterial = SCNMaterial()
         glassMaterial.lightingModel = .physicallyBased
-        glassMaterial.diffuse.contents = UIColor(red: 0.48, green: 0.60, blue: 0.64, alpha: 1)
-        glassMaterial.transparency = 0.20
-        glassMaterial.roughness.contents = 0.05
-        glassMaterial.metalness.contents = 0.05
+        glassMaterial.diffuse.contents = UIColor(red: 0.40, green: 0.48, blue: 0.49, alpha: 1)
+        glassMaterial.transparency = 0.42
+        glassMaterial.roughness.contents = 0.06
+        glassMaterial.metalness.contents = 0.10
         glassMaterial.clearCoat.contents = 1.0
         glassMaterial.clearCoatRoughness.contents = 0.08
         glassMaterial.isDoubleSided = true
         glassMaterial.writesToDepthBuffer = false
         if let geo = CarModelData.makeGeometry() {
-            geo.materials = [bodyMaterial]  // Pocket 单材质: 玻璃深色不透明, 无独立玻璃元素
+            geo.materials = [bodyMaterial, glassMaterial]
             let node = SCNNode(geometry: geo)
             node.name = "body"
             node.castsShadow = true
             carNode.addChildNode(node)
+            buildInterior()
         } else {
             // 模型解码失败兜底（界面可见，不空白）
             let fallback = box(4.82, 1.1, 1.93,
@@ -901,7 +903,6 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
                                chamfer: 0.18)
             carNode.addChildNode(fallback)
         }
-        // Pocket 模型玻璃为深色不透明(无内饰), 不叠玻璃壳; glassMaterial 保留未用
 
         // 交互热区（透明盒略外于车身表面，点选优先于车身命中）
         let blackMat = pbr(UIColor.black)
@@ -933,6 +934,89 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         clNode.isHidden = true
         carNode.addChildNode(clNode)
         chargeLight = clNode
+    }
+
+    /// 内饰（玻璃透明后透见）：浅色座椅/头枕、仪表台+中控屏、方向盘、
+    /// 中央扶手、门内板、A/B/C 柱。尺寸按座舱实测轮廓内收，不穿玻璃/车顶。
+    /// 节点名 interior：点选/涂鸦命中检测跳过它，仍落到玻璃/车身。
+    private func buildInterior() {
+        let seatMat = pbr(UIColor(red: 0.73, green: 0.71, blue: 0.66, alpha: 1),
+                          roughness: 0.85)
+        let seat2Mat = pbr(UIColor(red: 0.63, green: 0.60, blue: 0.56, alpha: 1),
+                           roughness: 0.85)
+        let darkMat = pbr(UIColor(red: 0.15, green: 0.16, blue: 0.18, alpha: 1),
+                          roughness: 0.8)
+        let dashMat = pbr(UIColor(red: 0.20, green: 0.22, blue: 0.24, alpha: 1),
+                          roughness: 0.7)
+        let pillarMat = pbr(UIColor(red: 0.07, green: 0.07, blue: 0.08, alpha: 1),
+                            roughness: 0.5)
+        let screenMat = SCNMaterial()
+        screenMat.lightingModel = .constant
+        screenMat.diffuse.contents = UIColor(red: 0.12, green: 0.24, blue: 0.32, alpha: 1)
+        let root = SCNNode()
+        root.name = "interior"
+        func add(_ node: SCNNode) { root.addChildNode(node) }
+        func ibox(_ w: CGFloat, _ h: CGFloat, _ l: CGFloat, _ mat: SCNMaterial,
+                  _ pos: SCNVector3, tiltZ: Float = 0, chamfer: CGFloat = 0.03) {
+            add(box(w, h, l, mat, name: "interior", pos: pos,
+                    euler: SCNVector3(0, 0, tiltZ), chamfer: chamfer))
+        }
+        let tilt: Float = 0.21   // 靠背后倾约12°
+        // 地板座舱盆 + 后窗台
+        ibox(2.30, 0.22, 1.46, darkMat, SCNVector3(-0.35, 0.62, 0), chamfer: 0.05)
+        ibox(0.48, 0.06, 1.20, darkMat, SCNVector3(-1.48, 1.00, 0), chamfer: 0.02)
+        for side: Float in [1, -1] {
+            let z = 0.38 * side
+            // 前排座椅：坐垫+靠背+头枕+侧翼
+            ibox(0.56, 0.17, 0.54, seatMat, SCNVector3(-0.02, 0.74, z), chamfer: 0.06)
+            ibox(0.17, 0.68, 0.54, seatMat, SCNVector3(-0.34, 1.03, z),
+                 tiltZ: tilt, chamfer: 0.06)
+            ibox(0.14, 0.16, 0.28, seat2Mat, SCNVector3(-0.45, 1.27, z),
+                 tiltZ: tilt, chamfer: 0.05)
+            for bz: Float in [0.24, -0.24] {
+                ibox(0.15, 0.56, 0.10, seat2Mat, SCNVector3(-0.31, 1.00, z + bz),
+                     tiltZ: tilt, chamfer: 0.04)
+            }
+            // 门内板（玻璃下沿内侧，不露空腔）
+            ibox(1.85, 0.36, 0.07, dashMat, SCNVector3(-0.18, 0.86, 0.70 * side),
+                 chamfer: 0.03)
+            // A/B/C 柱（玻璃内侧框边，融合感）
+            add(tube(points: [SCNVector3(0.90, 1.03, 0.70 * side),
+                              SCNVector3(0.30, 1.35, 0.57 * side)],
+                     radius: 0.032, mat: pillarMat, name: "interior"))
+            ibox(0.08, 0.40, 0.06, pillarMat, SCNVector3(-0.35, 1.17, 0.73 * side),
+                 tiltZ: 0.07, chamfer: 0.02)
+            add(tube(points: [SCNVector3(-1.24, 1.29, 0.60 * side),
+                              SCNVector3(-1.60, 1.06, 0.72 * side)],
+                     radius: 0.045, mat: pillarMat, name: "interior"))
+        }
+        // 后排长椅
+        ibox(0.50, 0.17, 1.16, seatMat, SCNVector3(-0.98, 0.73, 0), chamfer: 0.06)
+        ibox(0.16, 0.58, 1.16, seatMat, SCNVector3(-1.22, 0.98, 0),
+             tiltZ: 0.24, chamfer: 0.06)
+        for side: Float in [1, -1] {
+            ibox(0.13, 0.15, 0.27, seat2Mat, SCNVector3(-1.33, 1.20, 0.36 * side),
+                 tiltZ: 0.24, chamfer: 0.05)
+        }
+        // 仪表台 + 中控屏 + 中央扶手箱
+        ibox(0.52, 0.26, 1.42, dashMat, SCNVector3(0.70, 0.90, 0), chamfer: 0.06)
+        ibox(0.05, 0.28, 0.44, screenMat, SCNVector3(0.50, 1.04, 0),
+             tiltZ: -0.21, chamfer: 0.015)
+        ibox(0.90, 0.24, 0.30, darkMat, SCNVector3(0.16, 0.74, 0), chamfer: 0.05)
+        ibox(0.05, 0.10, 0.30, darkMat, SCNVector3(0.36, 1.29, 0), chamfer: 0.02)
+        // 方向盘（主驾左侧 z=-0.38）：圈+轮毂+辐条，轴向朝驾驶员
+        let wheelCenter = SCNVector3(0.40, 0.99, -0.38)
+        let axis = SIMD3<Float>(-0.877, 0.481, 0)   // 已归一化
+        let rim = SCNTorus(ringRadius: 0.185, pipeRadius: 0.024)
+        rim.materials = [darkMat]
+        let rimNode = SCNNode(geometry: rim)
+        rimNode.name = "interior"
+        rimNode.position = wheelCenter
+        rimNode.simdOrientation = simd_quatf(from: SIMD3<Float>(0, 1, 0), to: axis)
+        add(rimNode)
+        ibox(0.07, 0.11, 0.16, dashMat, wheelCenter, chamfer: 0.03)
+        ibox(0.05, 0.20, 0.05, darkMat, SCNVector3(0.42, 0.90, -0.38), chamfer: 0.015)
+        carNode.addChildNode(root)
     }
 
     private func transparentMat() -> SCNMaterial {
