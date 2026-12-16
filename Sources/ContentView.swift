@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 import WidgetKit
 import CoreLocation
+import MapKit
 import Charts
 
 // W控车结构：底部四标签「车辆 / 充电 / 空调 / 更多」+ 二级菜单页
@@ -749,12 +750,17 @@ struct VehiclePage: View {
         HStack(spacing: 8) {
             Image(systemName: "mappin.circle.fill").font(.system(size: 16))
                 .foregroundColor(Theme.mint)
-            if let lat0 = car.latitude, let lon0 = car.longitude,
-               let url = URL(string: "https://maps.apple.com/?ll=\(lat0),\(lon0)&q=车辆位置") {
-                Link(address.isEmpty ? String(format: "%.5f, %.5f", lat0, lon0) : address,
-                     destination: url)
-                    .font(.footnote).foregroundColor(Theme.ink3)
-                    .lineLimit(1).minimumScaleFactor(0.8)
+            if let lat0 = car.latitude, let lon0 = car.longitude {
+                // 软件内 MapKit 地图页查看，不跳外部地图软件
+                NavigationLink {
+                    VehicleMapPage(latitude: lat0, longitude: lon0,
+                                   address: address)
+                } label: {
+                    Text(address.isEmpty
+                         ? String(format: "%.5f, %.5f", lat0, lon0) : address)
+                        .font(.footnote).foregroundColor(Theme.ink3)
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                }.buttonStyle(.plain)
             } else {
                 Text("位置未知").font(.footnote).foregroundColor(Theme.ink3)
             }
@@ -771,6 +777,52 @@ struct VehiclePage: View {
     }
 }
 
+
+/// 软件内车辆位置地图（MapKit）：原始 WGS-84 坐标直接喂，
+/// 与逆地理一致不做转换；标记+地址，可缩放拖动，系统返回。
+struct VehicleMapPage: View {
+    var latitude: Double
+    var longitude: Double
+    var address: String
+    @State private var camera: MapCameraPosition = .automatic
+    private var coord: CLLocationCoordinate2D {
+        CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
+    }
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            Map(position: $camera) {
+                Marker("车辆位置", systemImage: "car.fill", coordinate: coord)
+                    .tint(Theme.mint)
+            }
+            .mapControls {
+                MapCompass()
+                MapScaleView()
+            }
+            .ignoresSafeArea(edges: .bottom)
+            HStack(spacing: 8) {
+                Image(systemName: "mappin.circle.fill")
+                    .foregroundColor(Theme.mint)
+                Text(address.isEmpty
+                     ? String(format: "%.5f, %.5f", latitude, longitude)
+                     : address)
+                    .font(.subheadline).foregroundColor(Theme.ink)
+                    .lineLimit(2)
+                Spacer(minLength: 0)
+            }
+            .padding(14)
+            .liquidGlass(cornerRadius: 16)
+            .padding(.horizontal, 16).padding(.bottom, 18)
+        }
+        .navigationTitle("车辆位置")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            camera = .region(MKCoordinateRegion(
+                center: coord,
+                span: MKCoordinateSpan(latitudeDelta: 0.01,
+                                       longitudeDelta: 0.01)))
+        }
+    }
+}
 
 // MARK: - 充电页
 
