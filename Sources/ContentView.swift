@@ -134,7 +134,7 @@ struct ContentView: View {
     }
     private var brandHeader: some View {
         HStack(spacing: 10) {
-            wMark
+            WMark()
             VStack(alignment: .leading, spacing: 1) {
                 Text("W控车").font(.system(size: 22, weight: .bold))
                 Text("自己的车，自己控").font(.caption).foregroundColor(Theme.ink3)
@@ -170,16 +170,6 @@ struct ContentView: View {
     }
 }
 
-var wMark: some View {
-    Text("W").font(.system(size: 20, weight: .heavy, design: .rounded))
-        .foregroundColor(.white).frame(width: 40, height: 40)
-        .background(Theme.navy).cornerRadius(11)
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(Theme.mint).frame(height: 4)
-                .clipShape(RoundedRectangle(cornerRadius: 2))
-                .padding(.horizontal, 8).padding(.bottom, 4)
-        }
-}
 
 struct LoginView: View {
     @EnvironmentObject var state: AppState
@@ -344,7 +334,7 @@ struct PageHeader: View {
     var title: String
     var body: some View {
         HStack(spacing: 10) {
-            wMark
+            WMark()
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).font(.system(size: 20, weight: .bold))
                 Text(subtitle).font(.caption).foregroundColor(Theme.ink3)

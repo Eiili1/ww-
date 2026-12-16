@@ -79,6 +79,30 @@ func anyDouble(_ v: Any?) -> Double? {
     return nil
 }
 
+/// hbt-app-rsa 专用 TLS 代理（仅座椅探取用，不进日常车况/车控）：
+/// 2026-12-16 真机探取 dynamic-infos 三种 token 头全部
+/// 「A TLS error caused the secure connection to fail」——连接在 TLS 层
+/// 就断了，跟 token 头无关。第三方安卓版对这台主机用的是信任所有
+/// 服务器证书 + 不校验主机名（J/K 类），说明其证书大概率自签/过期/
+/// 域名不符，iOS 默认校验直接拒绝。这里照安卓版只对这一个主机放行
+/// 服务器证书，其它主机/其它挑战一律走系统默认。若放行后仍是 TLS
+/// 错误，说明服务端还要客户端证书（双向 TLS，旧代码里就是这么接的，
+/// 但那张证书来路不明、不复用），这条通道就判定走不通。
+final class HbtProbeDelegate: NSObject, URLSessionDelegate {
+    func urlSession(_ session: URLSession,
+                    didReceive challenge: URLAuthenticationChallenge,
+                    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        if challenge.protectionSpace.host == "hbt-app-rsa.bjev.com.cn",
+           challenge.protectionSpace.authenticationMethod
+               == NSURLAuthenticationMethodServerTrust,
+           let trust = challenge.protectionSpace.serverTrust {
+            completionHandler(.useCredential, URLCredential(trust: trust))
+        } else {
+            completionHandler(.performDefaultHandling, nil)
+        }
+    }
+}
+
 enum ArcApi {
     /// 专用连接池：keep-alive 复用 TLS 连接（默认 shared 每次冷启动要重新握手，
     /// 开关锁第一下明显慢）。不等待网络恢复（waitsForConnectivity=false，
@@ -91,6 +115,20 @@ enum ArcApi {
         cfg.httpMaximumConnectionsPerHost = 6
         cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
         return URLSession(configuration: cfg)
+    }()
+
+    /// dynamic-infos 探取专用会话：带 HbtProbeDelegate，只放行
+    /// hbt-app-rsa 一台主机的服务器证书（照安卓版做法）。日常车况/
+    /// 车控走上面的 session，不受影响。
+    private static let hbtDelegate = HbtProbeDelegate()
+    static let hbtSession: URLSession = {
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.waitsForConnectivity = false
+        cfg.timeoutIntervalForRequest = 15
+        cfg.timeoutIntervalForResource = 30
+        cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
+        return URLSession(configuration: cfg, delegate: hbtDelegate,
+                          delegateQueue: nil)
     }()
 
     private static var lastPrewarm = Date.distantPast
@@ -165,14 +203,15 @@ enum ArcApi {
     }
 
     static func request(_ urlStr: String, method: String, body: String?,
-                        headers: [String: String]) async throws -> ApiResult {
+                        headers: [String: String],
+                        useSession: URLSession? = nil) async throws -> ApiResult {
         guard let url = URL(string: urlStr) else { throw ApiError("接口地址非法") }
         var req = URLRequest(url: url)
         req.httpMethod = method
         req.timeoutInterval = 10
         for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
         if let b = body { req.httpBody = Data(b.utf8) }
-        let (data, resp) = try await session.data(for: req)
+        let (data, resp) = try await (useSession ?? session).data(for: req)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? -1
         let text = String(data: data, encoding: .utf8) ?? ""
         let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
@@ -489,27 +528,50 @@ enum ArcApi {
         let dynData = (try? JSONSerialization.data(withJSONObject: dynBody))
             .flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
         var dyn: [String] = []
+        // token 头形态按安卓版 X() 的四种组合（rcToken / Authorization
+        // 原样+token_type / Bearer+token_type），外加 main token 一试
         let variants: [(String, [String: String])] = [
             ("rcToken=tsp", ["rcToken": tsp]),
+            ("Authorization tsp+token_type",
+             ["Authorization": tsp, "token_type": "user_token"]),
+            ("Bearer tsp+token_type",
+             ["Authorization": "Bearer " + tsp,
+              "token_type": "user_token"]),
             ("rcToken=main", ["rcToken": mainToken]),
-            ("Bearer tsp", ["Authorization": "Bearer " + tsp]),
         ]
         for (name, auth) in variants {
             var headers = ["Content-Type": "application/json;charset=utf-8",
                            "Accept": "application/json",
                            "User-Agent": ApiConfig.ua,
+                           "X-Nonce": UUID().uuidString,
+                           "X-Client-Version": "3.4.35",
                            "X-Vehicle-Id": vin.uppercased(),
                            "vin": vin.uppercased()]
             for (k, v) in auth { headers[k] = v }
             do {
+                // 走 hbtSession：只放行这台主机的服务器证书（照安卓版），
+                // 上一版走默认会话 TLS 层直接断、三种头全灭
                 let r = try await request(
                     "https://hbt-app-rsa.bjev.com.cn/vctrl/v2/controls/dynamic-infos",
-                    method: "POST", body: dynData, headers: headers)
+                    method: "POST", body: dynData, headers: headers,
+                    useSession: hbtSession)
                 dyn.append(name + ": " + summarize(r))
                 if r.ok { break }
             } catch {
-                dyn.append(name + ": 请求失败："
-                    + ((error as? ApiError)?.message ?? error.localizedDescription))
+                let ns = error as NSError
+                dyn.append(name + ": 请求失败（\(ns.domain) \(ns.code)）："
+                    + ((error as? ApiError)?.message
+                       ?? error.localizedDescription))
+                // TLS 层就断的话换 token 头也没用，别四种全试浪费时间；
+                // 放行服务器证书后仍断，多半是服务端要客户端证书
+                if ns.domain == NSURLErrorDomain,
+                   [-1200, -1201, -1202, -1203, -1204, -1205, -1206]
+                       .contains(ns.code) {
+                    dyn.append("TLS 仍断：已放行服务器证书，"
+                        + "服务端可能要客户端证书（双向 TLS），"
+                        + "这条通道判定走不通")
+                    break
+                }
             }
         }
         sections.append("【dynamic-infos】\n" + dyn.joined(separator: "\n"))
