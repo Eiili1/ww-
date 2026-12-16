@@ -342,44 +342,32 @@ struct HomeCarRoadView: View {
             ZStack(alignment: .bottom) {
                 Canvas { ctx, size in
                     let w = size.width, h = size.height
-                    // 路面：车底一条透视路面带，上沿沿车身轴线微上斜
-                    var road = Path()
-                    road.move(to: CGPoint(x: 0, y: h - 18))
-                    road.addLine(to: CGPoint(x: w, y: h - 28))
-                    road.addLine(to: CGPoint(x: w, y: h))
-                    road.addLine(to: CGPoint(x: 0, y: h))
-                    road.closeSubpath()
-                    ctx.fill(road, with: .color(dark
-                        ? Color(red: 0.15, green: 0.15, blue: 0.17)
-                        : Color(red: 0.89, green: 0.89, blue: 0.91)))
-                    ctx.clip(to: road)
-                    // 路面上下边线（沿轴线方向）
-                    for dy: CGFloat in [18, 2] {
-                        var edge = Path()
-                        edge.move(to: CGPoint(x: 0, y: h - dy))
-                        edge.addLine(to: CGPoint(x: w, y: h - dy - 10))
-                        ctx.stroke(edge, with: .color(Theme.ink3.opacity(0.55)),
-                                   style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
-                    }
-                    // 车道虚线：粗长虚线沿轴线从车头(左)流向车尾(右)
-                    let period: CGFloat = 34      // 虚线长20 + 间隔14
-                    let dashLen: CGFloat = 20
-                    let speed: CGFloat = 68       // pt/s，连续相位
+                    // 按车机视频：路面融入背景无色块，只留两条透视车道线。
+                    // 远线在车身后方、近线在轮胎下方，均沿车身轴线微上斜，
+                    // 向车头(左)收窄；虚线细长(约车身1/3)、间距大、快速流向车尾。
+                    let period: CGFloat = 96      // 虚线54 + 间隔42
+                    let dashLen: CGFloat = 54
+                    let speed: CGFloat = 150      // pt/s，快速流动
                     let phase = CGFloat(t).truncatingRemainder(dividingBy: Double(period / speed)) * speed
-                    var x = -period + phase
-                    while x < w {
-                        let x2 = x + dashLen
-                        // 虚线 y 随 x 沿轴线上斜，与轮胎接地线平行
-                        let y1 = h - 10 - 10 * (x / w)
-                        let y2 = h - 10 - 10 * (x2 / w)
-                        var dash = Path()
-                        dash.move(to: CGPoint(x: x, y: y1))
-                        dash.addLine(to: CGPoint(x: x2, y: y2))
-                        ctx.stroke(dash, with: .color(dark
-                            ? Color.white.opacity(0.85)
-                            : Color(red: 0.45, green: 0.45, blue: 0.48).opacity(0.8)),
-                            style: StrokeStyle(lineWidth: 3.6, lineCap: .butt))
-                        x += period
+                    let lineColor = dark ? Color.white.opacity(0.9)
+                                         : Color(red: 0.35, green: 0.35, blue: 0.38).opacity(0.85)
+                    // (左端y, 右端y, 基础线宽)：远线细、近线略粗
+                    for (yL, yR, baseW) in [(h - 34, h - 44, CGFloat(1.4)),
+                                            (h - 2, h - 12, CGFloat(2.2))] {
+                        var x = -period + phase
+                        while x < w {
+                            let x2 = x + dashLen
+                            let y1 = yL + (yR - yL) * (x / w)
+                            let y2 = yL + (yR - yL) * (x2 / w)
+                            // 透视收窄：线宽随 x 增大(近车尾/近端粗、车头远端细)
+                            let wdt = baseW * (0.55 + 0.45 * max(0, min(1, x2 / w)))
+                            var dash = Path()
+                            dash.move(to: CGPoint(x: x, y: y1))
+                            dash.addLine(to: CGPoint(x: x2, y: y2))
+                            ctx.stroke(dash, with: .color(lineColor),
+                                       style: StrokeStyle(lineWidth: wdt, lineCap: .round))
+                            x += period
+                        }
                     }
                 }
                 .frame(width: 168, height: 76)
