@@ -1095,13 +1095,13 @@ struct AcPage: View {
                     state.acTemp = 32
                     Task { await state.operate(.ac(on: true, temp: 32)) }
                 }
-                quickAcBtn(icon: "heat.waves", title: "前除霜", sub: "暂无指令",
+                quickAcBtn(icon: "heat.waves", title: "前除霜", sub: "编码待核实",
                            on: false) {
-                    placeholderNote = "前除霜：暂无远程指令，未下发"
+                    placeholderNote = "前除霜：官方有此功能，编码待核实，未下发"
                 }
-                quickAcBtn(icon: "rectangle.on.rectangle", title: "后视镜加热", sub: "暂无指令",
+                quickAcBtn(icon: "rectangle.on.rectangle", title: "后视镜加热", sub: "编码待核实",
                            on: false) {
-                    placeholderNote = "后视镜加热：暂无远程指令，未下发"
+                    placeholderNote = "后视镜加热：官方有此功能，编码待核实，未下发"
                 }
             }
             if !placeholderNote.isEmpty {
