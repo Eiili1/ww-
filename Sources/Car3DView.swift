@@ -888,7 +888,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         glassMaterial.isDoubleSided = true
         glassMaterial.writesToDepthBuffer = false
         if let geo = CarModelData.makeGeometry() {
-            geo.materials = [bodyMaterial, glassMaterial]
+            geo.materials = [bodyMaterial]  // Pocket 单材质: 玻璃深色不透明, 无独立玻璃元素
             let node = SCNNode(geometry: geo)
             node.name = "body"
             node.castsShadow = true
@@ -901,7 +901,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
                                chamfer: 0.18)
             carNode.addChildNode(fallback)
         }
-        // 玻璃为模型自身面拆出的透明材质(侧窗/后挡透见内饰, 前挡开口), 不叠玻璃壳
+        // Pocket 模型玻璃为深色不透明(无内饰), 不叠玻璃壳; glassMaterial 保留未用
 
         // 交互热区（透明盒略外于车身表面，点选优先于车身命中）
         let blackMat = pbr(UIColor.black)
