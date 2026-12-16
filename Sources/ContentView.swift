@@ -329,6 +329,53 @@ func carImage(_ img: UIImage?, height: CGFloat) -> some View {
             .foregroundColor(Theme.ink3).frame(height: height)
     }
 }
+/// 主页车图跑动动画：车身不动、路面车道线向后流动（仿车机车模效果）
+/// 车身轻微上下浮动；页面不可见时停 TimelineView 省电
+struct HomeCarRoadView: View {
+    let dark: Bool
+    @State private var visible = false
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !visible)) { tl in
+            let t = tl.date.timeIntervalSinceReferenceDate
+            ZStack(alignment: .bottom) {
+                Canvas { ctx, size in
+                    // 透视车道：两条边线 + 中间虚线，虚线段向近处流动
+                    let w = size.width, h = size.height
+                    let phase = (t * 0.9).truncatingRemainder(dividingBy: 1)
+                    func pt(_ side: CGFloat, _ p: CGFloat) -> CGPoint {
+                        // p: 0 远处(上) → 1 近处(下)，透视展开
+                        let y = h - 2 - (1 - p) * 13
+                        let spread = 0.16 + 0.34 * p * p
+                        return CGPoint(x: w / 2 + side * w * spread, y: y)
+                    }
+                    for side: CGFloat in [-1, 1] {
+                        var line = Path()
+                        line.move(to: pt(side, 0)); line.addLine(to: pt(side, 1))
+                        ctx.stroke(line, with: .color(Theme.ink3.opacity(0.35)),
+                                   style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
+                    }
+                    for i in 0..<4 {
+                        let p = (CGFloat(i) + CGFloat(phase)) / 4
+                        let p2 = min(p + 0.09, 1)
+                        var dash = Path()
+                        dash.move(to: pt(0, p)); dash.addLine(to: pt(0, p2))
+                        ctx.stroke(dash, with: .color(Theme.mint.opacity(0.55)),
+                                   style: StrokeStyle(lineWidth: 1 + 2.2 * p, lineCap: .round))
+                    }
+                }
+                .frame(width: 168, height: 18)
+                carImage(dark ? CarFront45Image.front45Dark
+                              : CarFront45Image.front45, height: 64)
+                    .frame(maxWidth: 168)
+                    .opacity(0.92)
+                    .offset(y: -6 + sin(t * 2.2) * 1.2)   // 车身轻微浮动
+            }
+            .frame(width: 168, height: 76)
+        }
+        .onAppear { visible = true }
+        .onDisappear { visible = false }
+    }
+}
 func tireBar(_ kpa: Double?) -> String {
     kpa.map { String(format: "%.2f", $0 / 100) } ?? "--"
 }
@@ -645,11 +692,8 @@ struct VehiclePage: View {
             NavigationLink {
                 Car3DPage().car3DZoomDestination(car3DZoom)
             } label: {
-                carImage(scheme == .dark ? CarFront45Image.front45Dark
-                                         : CarFront45Image.front45, height: 64)
-                    .frame(maxWidth: 168)
+                HomeCarRoadView(dark: scheme == .dark)
                     .car3DZoomSource(car3DZoom)
-                    .opacity(0.92)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("点击进入3D看车")
