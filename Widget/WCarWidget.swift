@@ -66,9 +66,16 @@ struct WCarWidgetView: View {
 
     private var snap: CarSnapshot { entry.snap }
     private var ready: Bool { snap.ready == true }
-    private var ink: Color { (transparent || forceDark || scheme == .dark) ? .white : .black }
+    /// 深色底（强制深色/系统深色）用白字，浅色一律深字深图标。
+    /// 以前透明外观强制白字，浅色壁纸/浅色模式下白字看不清。
+    private var darkBg: Bool { forceDark || scheme == .dark }
+    private var ink: Color { darkBg ? .white : .black }
     private var ink2: Color { ink.opacity(0.6) }
-    private var buttonBg: Color { transparent ? Color.white.opacity(0.18) : ink.opacity(0.08) }
+    private var buttonBg: Color {
+        transparent
+            ? (darkBg ? Color.white.opacity(0.18) : Color.black.opacity(0.08))
+            : ink.opacity(0.08)
+    }
     private var isSmall: Bool { family == .systemSmall }
     private var isMedium: Bool { family == .systemMedium }
     private var style: String { snap.widgetStyle ?? "smart" }
@@ -123,8 +130,9 @@ struct WCarWidgetView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, isMedium ? 8 : 10)
-        .shadow(color: transparent ? .black.opacity(0.45) : .clear,
-                radius: transparent ? 3 : 0, y: 1)
+        // 透明外观只在深色（白字）时加阴影托字，浅色深字不加
+        .shadow(color: (transparent && darkBg) ? .black.opacity(0.45) : .clear,
+                radius: (transparent && darkBg) ? 3 : 0, y: 1)
         .containerBackground(for: .widget) {
             if transparent {
                 Color.clear
@@ -177,7 +185,7 @@ struct WCarWidgetView: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 0)
-            if let img = (transparent || forceDark || scheme == .dark)
+            if let img = darkBg
                 ? CarFront45Image.front45Dark : CarFront45Image.front45 {
                 Image(uiImage: img)
                     .resizable()
