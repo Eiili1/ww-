@@ -293,7 +293,7 @@ struct WCarWidgetView: View {
     private func button(for key: String) -> some View {
         switch key {
         case "ac":
-            iconButton(icon: "snowflake",
+            iconButton(icon: "fan.fill",
                        active: snap.acOn == true || isPending("ac"),
                        intent: AcCarIntent(on: snap.acOn != true))
         case "trunk":
@@ -318,7 +318,7 @@ struct WCarWidgetView: View {
                                           intent: I) -> some View {
         Button(intent: intent) {
             // 不用 symbolEffect 替换动画：timeline 刷新时整组钮会一起动，
-            // 点后备箱/寻车空调雪花也跟着动画，像串钮。状态切换直接换图标。
+            // 点后备箱/寻车空调风扇也跟着动画，像串钮。状态切换直接换图标。
             Image(systemName: icon)
                 .font(.system(size: 18, weight: .medium))
                 .frame(maxWidth: .infinity)
@@ -333,10 +333,9 @@ struct WCarWidgetView: View {
 
     private func trunkButton(open: Bool) -> some View {
         Button(intent: TrunkCarIntent(open: !open)) {
-            // 图标调小（0.72）与 18pt 的锁/空调/寻车钮视觉大小匹配
+            // 实心剪影视觉约 24×17，与 18pt 的锁/空调/寻车钮比例一致
             TrunkIcon(open: open,
-                      color: (open || isPending("trunk")) ? mint : ink,
-                      scale: 0.72)
+                      color: (open || isPending("trunk")) ? mint : ink)
                 .frame(maxWidth: .infinity)
                 .frame(height: isMedium ? 36 : 40)
                 .background((open || isPending("trunk"))

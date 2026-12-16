@@ -1340,7 +1340,7 @@ struct WidgetStatusPage: View {
 
     private let options: [(key: String, title: String, icon: String)] = [
         ("lock", "锁车 / 解锁", "lock.fill"),
-        ("ac", "空调开关", "snowflake"),
+        ("ac", "空调开关", "fan.fill"),
         ("trunk", "后备箱开关", ""),
         ("find", "寻车鸣笛", "speaker.wave.2.fill"),
         ("window", "车窗升降", ""),
