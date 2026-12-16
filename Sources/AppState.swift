@@ -380,12 +380,20 @@ final class AppState: ObservableObject {
             // 取消不算错误：不红字、不清已有状态，只给中文提示
             errorText = ""
             if statusText.isEmpty || statusText.contains("正在") {
-                statusText = "已取消，可下拉或点刷新重试"
+                showTransientStatus("已取消，可下拉或点刷新重试")
             }
             return
         }
-        errorText = (e as? ApiError)?.message ?? e.localizedDescription
+        let msg = (e as? ApiError)?.message ?? e.localizedDescription
+        errorText = msg
         statusText = ""
+        // 错误提示同样几秒自动消失，不常显占顶部
+        statusHideTask?.cancel()
+        statusHideTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            guard !Task.isCancelled else { return }
+            if self?.errorText == msg { self?.errorText = "" }
+        }
     }
 
     // MARK: 第一段：滑块票据 -> 短信 -> 主登录
@@ -615,7 +623,7 @@ final class AppState: ObservableObject {
         if inFlight.contains(control.key) {
             // 同一指令在途（休眠唤醒常需数秒）再点不重复下发，
             // 但要给反馈，别让用户以为点了没反应。
-            statusText = "\(control.name)：上一条还在执行（车辆唤醒中），稍等…"
+            showTransientStatus("\(control.name)：上一条还在执行（车辆唤醒中），稍等…")
             return
         }
         if let last = lastOperateAt[control.key], now.timeIntervalSince(last) < 0.7 { return }
@@ -740,7 +748,7 @@ final class AppState: ObservableObject {
                     msg += "。空调当前关着，若车上没生效，先开空调再试"
                 }
                 UINotificationFeedbackGenerator().notificationOccurred(.warning)
-                statusText = msg
+                showTransientStatus(msg)
                 if isComfort {
                     comfortStatusText = msg
                     comfortStatusIsError = true
@@ -788,7 +796,7 @@ final class AppState: ObservableObject {
                 return
             }
             UINotificationFeedbackGenerator().notificationOccurred(.success)
-            statusText = msg
+            showTransientStatus(msg)
             if isComfort {
                 comfortStatusText = msg
                 comfortStatusIsError = false
@@ -822,7 +830,7 @@ final class AppState: ObservableObject {
             // 保护期内云端旧值不会覆盖刚下发的状态
             Task { [weak self] in
                 await self?.refresh(silent: true)
-                if self?.errorText.isEmpty == true { self?.statusText = msg }
+                if self?.errorText.isEmpty == true { self?.showTransientStatus(msg) }
             }
         } catch {
             UINotificationFeedbackGenerator().notificationOccurred(.error)

@@ -351,6 +351,7 @@ func tempText(_ v: Double?) -> String { v.map { String(format: "%.1f℃", $0) } 
 struct PageHeader: View {
     @EnvironmentObject var state: AppState
     var title: String
+    var status: String = ""   // 标题下方状态行（主页：锁车/驻车/更新时间）
     var body: some View {
         HStack(spacing: 10) {
             HStack(spacing: 10) {
@@ -358,6 +359,10 @@ struct PageHeader: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title).font(.system(size: 22, weight: .bold))
                     Text(subtitle).font(.caption).foregroundColor(Theme.ink3)
+                    if !status.isEmpty {
+                        Text(status).font(.caption).foregroundColor(Theme.ink3)
+                            .lineLimit(1).minimumScaleFactor(0.85)
+                    }
                 }
             }
             Spacer()
@@ -478,7 +483,7 @@ struct VehiclePage: View {
             GeometryReader { geo in
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 0) {
-                    PageHeader(title: "车况")
+                    PageHeader(title: "车况", status: state.car.map(headerStatus) ?? "")
                     if let car = state.car {
                         Spacer(minLength: 12)
                         // 点电量百分比进充电页（底部充电标签已删）
@@ -609,8 +614,11 @@ struct VehiclePage: View {
         return "空调温度 · 车内\(temp) · 空调\(car.acOn == true ? "开启" : "关闭")"
     }
     private func odoCaption(_ car: CarState) -> String {
-        var parts = ["总里程",
-                     car.locked == true ? "已锁车" : "未锁车",
+        return "总里程"
+    }
+    /// 顶部「车况」下方状态行：锁车/驻车/更新时间（原总里程小字挪上来）
+    private func headerStatus(_ car: CarState) -> String {
+        var parts = [car.locked == true ? "已锁车" : "未锁车",
                      (car.speedKmh ?? 0) > 0
                         ? "行驶中 \(intText(car.speedKmh)) km/h" : "已驻车"]
         if let at = state.lastRefreshAt {
@@ -668,7 +676,7 @@ struct VehiclePage: View {
         }
     }
     private func tireCell(_ kpa: Double?) -> some View {
-        let warn = kpa.map { $0 < 200 || $0 > 285 } ?? false
+        let warn = kpa.map { $0 < 200 || $0 > 320 } ?? false   // >3.2bar 才红
         return HStack(alignment: .firstTextBaseline, spacing: 3) {
             Text(tireBar(kpa))
                 .font(.system(size: 20, weight: .bold))
@@ -679,7 +687,7 @@ struct VehiclePage: View {
         }
     }
 
-    /// 底部圆形快捷按钮：状态靠图标本身，锁上薄荷绿高亮
+    /// 底部圆形快捷按钮：状态靠图标本身，高亮为深色底+薄荷绿图标文字
     private func controlRow(_ car: CarState) -> some View {
         GlassGroup {
         HStack(spacing: 0) {
@@ -696,7 +704,7 @@ struct VehiclePage: View {
                      sub: state.trunkOpen == true ? "已开" : "已关",
                      on: state.trunkOpen == true) {
                 TrunkIcon(open: state.trunkOpen == true,
-                          color: state.trunkOpen == true ? .white : Theme.ink,
+                          color: state.trunkOpen == true ? Theme.mint : Theme.ink,
                           scale: 1.15)
             } action: {
                 confirm = .trunk(open: !(state.trunkOpen ?? false))
@@ -712,7 +720,7 @@ struct VehiclePage: View {
                           action: @escaping () -> Void) -> some View {
         roundBtn(title: title, sub: sub, on: on) {
             Image(systemName: icon).font(.system(size: 21))
-                .foregroundColor(on ? .white : Theme.ink)
+                .foregroundColor(on ? Theme.mint : Theme.ink)
         } action: { action() }
     }
     private func roundBtn<Icon: View>(title: String, sub: String, on: Bool,
@@ -722,9 +730,11 @@ struct VehiclePage: View {
             VStack(spacing: 5) {
                 icon()
                     .frame(width: 56, height: 56)
-                    .liquidGlassCircle(tint: on ? Theme.mintSoft : nil)
+                    // 高亮如底部导航栏：深色底 + 薄荷绿图标，不整圆填充
+                    .liquidGlassCircle(tint: on ? Theme.tile : nil)
                 VStack(spacing: 1) {
-                    Text(title).font(.footnote).foregroundColor(Theme.ink)
+                    Text(title).font(.footnote)
+                        .foregroundColor(on ? Theme.mint : Theme.ink)
                     Text(sub.isEmpty ? " " : sub).font(.caption2)
                         .foregroundColor(on ? Theme.mint : Theme.ink3)
                 }
@@ -1549,7 +1559,7 @@ struct TireDetailPage: View {
         .navigationBarTitleDisplayMode(.inline)
     }
     private func tireChip(_ label: String, _ kpa: Double?) -> some View {
-        let warn = kpa.map { $0 < 200 || $0 > 285 } ?? false
+        let warn = kpa.map { $0 < 200 || $0 > 320 } ?? false   // >3.2bar 才红，与主页一致
         return VStack(spacing: 1) {
             Text(label).font(.caption2).foregroundColor(Theme.ink3)
             Text(tireBar(kpa))
