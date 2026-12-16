@@ -5,7 +5,8 @@ import CoreLocation
 import MapKit
 import Charts
 
-// W控车结构：底部四标签「车辆 / 充电 / 空调 / 更多」+ 二级菜单页
+// W控车结构：底部三标签「车辆 / 空调 / 更多」+ 二级菜单页
+// （充电页入口在主页电量百分比，点按 push 进入）
 // （胎压详情 / 行程 / 小组件状态 / 设置），参考主流控车 App 的
 // 信息层级，但配色与排版是 W 自己的：薄荷绿 #1FA87B + W 字标。
 // 全 App 跟随系统深浅色：浅色整体浅、深色整体深，顶部卡片也随之切换。
@@ -240,17 +241,13 @@ struct MainTabView: View {
                 }
                 .tabItem { Label("车辆", systemImage: "car.fill") }.tag(0)
                 NavigationStack {
-                    ChargePage().toolbar(.hidden, for: .navigationBar)
-                }
-                .tabItem { Label("充电", systemImage: "bolt.fill") }.tag(1)
-                NavigationStack {
                     AcPage().toolbar(.hidden, for: .navigationBar)
                 }
-                .tabItem { Label("空调", systemImage: "fan.fill") }.tag(2)
+                .tabItem { Label("空调", systemImage: "fan.fill") }.tag(1)
                 NavigationStack {
                     MorePage().toolbar(.hidden, for: .navigationBar)
                 }
-                .tabItem { Label("更多", systemImage: "ellipsis.circle.fill") }.tag(3)
+                .tabItem { Label("更多", systemImage: "ellipsis.circle.fill") }.tag(2)
             }
             .tint(Theme.mint)
         }
@@ -477,9 +474,15 @@ struct VehiclePage: View {
                     PageHeader(title: "车况")
                     if let car = state.car {
                         Spacer(minLength: 12)
-                        bigRow(icon: "battery.50", iconColor: socColor(car.soc),
-                               value: intText(car.soc), unit: "%",
-                               caption: socCaption(car))
+                        // 点电量百分比进充电页（底部充电标签已删）
+                        NavigationLink {
+                            ChargePage()
+                        } label: {
+                            bigRow(icon: "battery.50", iconColor: socColor(car.soc),
+                                   value: intText(car.soc), unit: "%",
+                                   caption: socCaption(car), showChevron: true)
+                        }
+                        .buttonStyle(.plain)
                         Spacer(minLength: 12)
                         bigRow(icon: "road.lanes",
                                iconColor: Color(red: 0.10, green: 0.55, blue: 0.85),
@@ -552,7 +555,8 @@ struct VehiclePage: View {
     }
 
     private func bigRow(icon: String, iconColor: Color, value: String,
-                        unit: String, caption: String) -> some View {
+                        unit: String, caption: String,
+                        showChevron: Bool = false) -> some View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: icon)
                 .font(.system(size: 18, weight: .light))
@@ -565,12 +569,18 @@ struct VehiclePage: View {
                         .lineLimit(1).fixedSize(horizontal: true, vertical: false)
                     Text(unit).font(.system(size: 15, weight: .medium))
                         .foregroundColor(Theme.ink3)
+                    if showChevron {
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundColor(Theme.ink3)
+                    }
                 }
                 Text(caption).font(.footnote).foregroundColor(Theme.ink3)
                     .lineLimit(1).minimumScaleFactor(0.85)
             }
             Spacer(minLength: 0)
         }
+        .contentShape(Rectangle())
     }
 
     /// 本次行程 / 自充电后：紧凑单行小字（估算），保证主页一屏看全
