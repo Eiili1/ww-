@@ -347,11 +347,15 @@ struct PageHeader: View {
     var title: String
     var body: some View {
         HStack(spacing: 10) {
-            WMark()
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title).font(.system(size: 20, weight: .bold))
-                Text(subtitle).font(.caption).foregroundColor(Theme.ink3)
+            HStack(spacing: 10) {
+                WMark()
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).font(.system(size: 22, weight: .bold))
+                    Text(subtitle).font(.caption).foregroundColor(Theme.ink3)
+                }
             }
+            .padding(.horizontal, 10).padding(.vertical, 7)
+            .liquidGlass(cornerRadius: 20)
             Spacer()
             Button { Task { await state.refresh() } } label: {
                 Image(systemName: "arrow.clockwise")
@@ -394,8 +398,8 @@ struct InfoTile: View {
                 .lineLimit(1).minimumScaleFactor(0.7)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14).background(Theme.surface).cornerRadius(16)
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Theme.stroke, lineWidth: 1))
+        .padding(14)
+        .liquidGlass(cornerRadius: 16)
     }
 }
 
@@ -466,7 +470,7 @@ struct VehiclePage: View {
         ZStack(alignment: .topTrailing) {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 26) {
-                    header
+                    PageHeader(title: "车况")
                     if let car = state.car {
                         bigRow(icon: "battery.50", value: intText(car.soc), unit: "%",
                                caption: socCaption(car))
@@ -499,21 +503,6 @@ struct VehiclePage: View {
             }
         }
         .background(Theme.bg.ignoresSafeArea())
-    }
-
-    private var header: some View {
-        HStack(spacing: 10) {
-            WMark()
-            Text("W控车").font(.system(size: 22, weight: .bold))
-            Spacer()
-            Button { Task { await state.refresh() } } label: {
-                Image(systemName: "arrow.clockwise")
-                    .font(.system(size: 15, weight: .semibold))
-                    .frame(width: 40, height: 40)
-                    .foregroundColor(Theme.ink)
-                    .overlay(Circle().stroke(Theme.stroke, lineWidth: 1))
-            }.disabled(state.busy)
-        }
     }
 
     /// 右侧短小竖电量条：灰轨道 + 绿色填充，高度 = 电量百分比实时跟随
@@ -660,6 +649,7 @@ struct VehiclePage: View {
 
     /// 底部圆形快捷按钮：状态靠图标本身，锁上薄荷绿高亮
     private func controlRow(_ car: CarState) -> some View {
+        GlassGroup {
         HStack(spacing: 0) {
             roundBtn(title: "车锁", sub: car.locked == true ? "已锁" : "未锁",
                      icon: car.locked == true ? "lock.fill" : "lock.open.fill",
@@ -681,6 +671,7 @@ struct VehiclePage: View {
                 Task { await state.operate(.find) }
             }
         }
+        }
         .padding(.top, 4)
     }
     private func roundBtn(title: String, sub: String, icon: String, on: Bool,
@@ -697,11 +688,7 @@ struct VehiclePage: View {
             VStack(spacing: 7) {
                 icon()
                     .frame(width: 62, height: 62)
-                    .background(on ? Theme.mintSoft : Theme.surface)
-                    .clipShape(Circle())
-                    .overlay(Circle().stroke(Theme.stroke, lineWidth: 1))
-                    .shadow(color: .black.opacity(scheme == .dark ? 0.25 : 0.06),
-                            radius: 6, y: 2)
+                    .liquidGlassCircle(tint: on ? Theme.mintSoft : nil)
                 VStack(spacing: 1) {
                     Text(title).font(.subheadline).foregroundColor(Theme.ink)
                     Text(sub.isEmpty ? " " : sub).font(.caption2)
@@ -1019,14 +1006,15 @@ struct AcPage: View {
             .font(.body.weight(.semibold))
             .frame(maxWidth: .infinity).padding(.vertical, 15)
             .foregroundColor(car.acOn == true ? .white : Theme.ink)
-            .background(car.acOn == true ? Theme.mint : Theme.mintSoft.opacity(0.55))
-            .clipShape(Capsule())
+            .liquidGlass(cornerRadius: 28,
+                         tint: car.acOn == true ? Theme.mint : Theme.mintSoft.opacity(0.55),
+                         interactive: true)
             .disabled(state.busy)
             Button(car.windowOpen == true ? "关窗" : "一键降窗") {
                 Task { await state.operate(.window(open: !(car.windowOpen ?? false))) }
             }.buttonStyle(GrayPill(on: car.windowOpen == true)).disabled(state.busy)
         }
-        .padding(.vertical, 6)
+        .card()
     }
 
     private var liveUpdatedText: String {
@@ -1712,9 +1700,11 @@ struct PrimaryButton: ButtonStyle {
 
 extension View {
     func card() -> some View {
+        // 卡片走系统 Liquid Glass（iOS 26+），低版本回退普通材质；
+        // 内容文字保持 ink 高对比，不堆叠玻璃
         self.frame(maxWidth: .infinity, alignment: .leading)
-            .padding(18).background(Theme.surface).cornerRadius(20)
-            .overlay(RoundedRectangle(cornerRadius: 20).stroke(Theme.stroke, lineWidth: 1))
+            .padding(18)
+            .liquidGlass(cornerRadius: 20)
     }
 }
 
