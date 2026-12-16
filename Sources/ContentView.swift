@@ -987,7 +987,7 @@ struct AcPage: View {
                 Task { await state.operate(.seatVent(level: level, seat: seatSide)) }
             }
             .id("vent-\(seatSide)")
-            Text("当前显示本机下发值，车机手动档位同步验证中")
+            Text("当前显示本机下发值，车机手动档位读不回")
                 .font(.caption2).foregroundColor(Theme.ink3)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, 8)
@@ -1530,8 +1530,6 @@ struct SettingsPage: View {
 struct RawStatusPage: View {
     @EnvironmentObject var state: AppState
     @State private var copied = false
-    @State private var copiedSeat = false
-    @State private var securityCode = ""
     var body: some View {
         DetailPage(title: "原始状态码") {
             VStack(alignment: .leading, spacing: 8) {
@@ -1540,7 +1538,7 @@ struct RawStatusPage: View {
                     .font(.system(.footnote, design: .monospaced))
                     .foregroundColor(Theme.ink2)
                     .fixedSize(horizontal: false, vertical: true)
-                Text("上面是日常刷新请求到的已知码。S1–S160 已对照确认：副驾加热开/关没有任何码变化，座椅状态不在这批码里。下面「探取座椅状态」改试其它接口：开着副驾加热（记档位）探一次复制发回，关掉再探一次发回，两份对照定映射。")
+                Text("上面是日常刷新请求到的已知码。S1–S160 已对照确认：副驾加热开/关没有任何码变化，座椅状态不在这批码里；官方座椅状态接口要求客户端证书，云端同步已确认走不通，空调页显示本机下发值。")
                     .font(.footnote).foregroundColor(Theme.ink3)
                     .fixedSize(horizontal: false, vertical: true)
                 Button {
@@ -1565,49 +1563,6 @@ struct RawStatusPage: View {
                     } label: {
                         Text(copied ? "已复制，粘贴发回并注明当时档位"
                                     : "复制全部状态码")
-                            .frame(maxWidth: .infinity).padding(.vertical, 12)
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundColor(Theme.mint)
-                    .background(Theme.tile).cornerRadius(12)
-                }
-                Text("安全码没有可不填：不填直接点探取，先测 dynamic-infos 连接通不通、服务端回什么。有 6 位车控安全码再填：只在本机发往官方主机换一次 token，不保存、不进日志，不要发到聊天里，输错别连点防锁码。")
-                    .font(.footnote).foregroundColor(Theme.ink3)
-                    .fixedSize(horizontal: false, vertical: true)
-                SecureField("6 位车控安全码（没有可不填）", text: $securityCode)
-                    .keyboardType(.numberPad)
-                    .textContentType(.oneTimeCode)
-                    .padding(13)
-                    .background(Theme.tile).cornerRadius(12)
-                    .overlay(RoundedRectangle(cornerRadius: 12)
-                        .stroke(Theme.stroke, lineWidth: 1))
-                    .onChange(of: securityCode) { v in
-                        securityCode = String(v.filter { $0.isNumber }.prefix(6))
-                    }
-                Button {
-                    let code = securityCode
-                    securityCode = ""
-                    Task { await state.probeSeatStatus(securityCode: code) }
-                } label: {
-                    Text(state.seatProbing ? "探取中…" : "探取座椅状态（试其它接口）")
-                        .frame(maxWidth: .infinity).padding(.vertical, 12)
-                }
-                .buttonStyle(.plain)
-                .foregroundColor(.white)
-                .background(Theme.mint).cornerRadius(12)
-                .disabled(state.seatProbing)
-                if !state.seatProbeText.isEmpty {
-                    Text(state.seatProbeText)
-                        .font(.system(.footnote, design: .monospaced))
-                        .foregroundColor(Theme.ink2)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
-                    Button {
-                        UIPasteboard.general.string = state.seatProbeText
-                        copiedSeat = true
-                    } label: {
-                        Text(copiedSeat ? "已复制，粘贴发回并注明当时档位"
-                                        : "复制座椅探取结果")
                             .frame(maxWidth: .infinity).padding(.vertical, 12)
                     }
                     .buttonStyle(.plain)
