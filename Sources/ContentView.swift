@@ -369,6 +369,28 @@ struct PageHeader: View {
     }
 }
 
+// 二级页标题：顶部正中间只显示页面名（无图标无副题），刷新保留右上
+struct CenterTitleHeader: View {
+    @EnvironmentObject var state: AppState
+    var title: String
+    var body: some View {
+        ZStack {
+            Text(title).font(.system(size: 18, weight: .bold))
+            HStack {
+                Spacer()
+                Button { Task { await state.refresh() } } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 15, weight: .semibold))
+                        .frame(width: 40, height: 40)
+                        .liquidGlassCircle()
+                        .foregroundColor(Theme.ink)
+                }.disabled(state.busy)
+            }
+        }
+        .frame(height: 40)
+    }
+}
+
 func sectionTitle(_ text: String) -> some View {
     HStack(spacing: 8) {
         Rectangle().fill(Theme.mint).frame(width: 3, height: 15)
@@ -805,7 +827,7 @@ struct ChargePage: View {
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 16) {
-                PageHeader(title: "充电")
+                CenterTitleHeader(title: "充电")
                 if let car = state.car {
                     ChargeContentView(car: car)
                 } else {
@@ -971,7 +993,7 @@ struct AcPage: View {
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 14) {
-                PageHeader(title: "空调")
+                CenterTitleHeader(title: "空调")
                 if let car = state.car {
                     tempCard(car)
                     comfortCard()
