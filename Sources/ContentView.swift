@@ -851,6 +851,7 @@ struct AcPage: View {
     @State private var seatVent = 0
     @State private var seatHeatP = 0
     @State private var seatVentP = 0
+    @State private var seatSide = 1   // 1=主驾 2=副驾，只展开当前一侧的加热/通风
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 14) {
@@ -900,7 +901,7 @@ struct AcPage: View {
         }.card()
     }
 
-    /// 舒适卡：方向盘 + 主副驾加热/通风五档位融合一卡，行间细分隔
+    /// 舒适卡：方向盘一行 + 主驾/副驾切换 + 当前侧加热/通风两行，行间细分隔
     private func comfortCard() -> some View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
@@ -917,30 +918,78 @@ struct AcPage: View {
                 Task { await state.operate(.wheelHeat(level: level)) }
             }
             rowDivider
-            levelRow(icon: "sun.max.fill", title: "主驾加热",
+            seatSwitcher
+            levelRow(icon: "sun.max.fill", title: "加热",
                      tint: Color(red: 0.91, green: 0.38, blue: 0.18),
-                     selection: $seatHeat) { level in
-                Task { await state.operate(.seatHeat(level: level, seat: 1)) }
+                     selection: seatHeatBinding,
+                     accessibilityTitle: "\(seatSide == 1 ? "主驾" : "副驾")加热") { level in
+                Task { await state.operate(.seatHeat(level: level, seat: seatSide)) }
             }
+            .id("heat-\(seatSide)")
             rowDivider
-            levelRow(icon: "fan.fill", title: "主驾通风",
+            levelRow(icon: "fan.fill", title: "通风",
                      tint: Color(red: 0.16, green: 0.55, blue: 0.86),
-                     selection: $seatVent) { level in
-                Task { await state.operate(.seatVent(level: level, seat: 1)) }
+                     selection: seatVentBinding,
+                     accessibilityTitle: "\(seatSide == 1 ? "主驾" : "副驾")通风") { level in
+                Task { await state.operate(.seatVent(level: level, seat: seatSide)) }
             }
-            rowDivider
-            levelRow(icon: "sun.max.fill", title: "副驾加热",
-                     tint: Color(red: 0.91, green: 0.38, blue: 0.18),
-                     selection: $seatHeatP) { level in
-                Task { await state.operate(.seatHeat(level: level, seat: 2)) }
-            }
-            rowDivider
-            levelRow(icon: "fan.fill", title: "副驾通风",
-                     tint: Color(red: 0.16, green: 0.55, blue: 0.86),
-                     selection: $seatVentP) { level in
-                Task { await state.operate(.seatVent(level: level, seat: 2)) }
-            }
+            .id("vent-\(seatSide)")
         }.card()
+    }
+
+    /// 当前侧的加热/通风档位绑定，切换主副驾时读写对应一侧的状态
+    private var seatHeatBinding: Binding<Int> {
+        Binding(get: { seatSide == 1 ? seatHeat : seatHeatP },
+                set: { if seatSide == 1 { seatHeat = $0 } else { seatHeatP = $0 } })
+    }
+    private var seatVentBinding: Binding<Int> {
+        Binding(get: { seatSide == 1 ? seatVent : seatVentP },
+                set: { if seatSide == 1 { seatVent = $0 } else { seatVentP = $0 } })
+    }
+
+    /// 主驾/副驾切换：点哪侧，下面两行就调哪侧；另一侧开着时钮上带橙/蓝小点
+    private var seatSwitcher: some View {
+        HStack(spacing: 4) {
+            seatButton(side: 1, title: "主驾", heat: seatHeat, vent: seatVent)
+            seatButton(side: 2, title: "副驾", heat: seatHeatP, vent: seatVentP)
+        }
+        .padding(4)
+        .background(Theme.tile)
+        .clipShape(Capsule())
+        .overlay(Capsule().stroke(Theme.stroke, lineWidth: 1))
+        .padding(.top, 10)
+        .padding(.bottom, 2)
+    }
+
+    private func seatButton(side: Int, title: String, heat: Int, vent: Int) -> some View {
+        let selected = seatSide == side
+        return Button {
+            guard !selected else { return }
+            UISelectionFeedbackGenerator().selectionChanged()
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                seatSide = side
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Text(title).font(.subheadline.weight(.semibold))
+                if heat > 0 {
+                    Circle().fill(Color(red: 0.91, green: 0.38, blue: 0.18))
+                        .frame(width: 6, height: 6)
+                }
+                if vent > 0 {
+                    Circle().fill(Color(red: 0.16, green: 0.55, blue: 0.86))
+                        .frame(width: 6, height: 6)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 9)
+            .foregroundColor(selected ? .white : Theme.ink2)
+            .background(selected ? Theme.mint : Color.clear)
+            .clipShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(title)座椅")
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private var rowDivider: some View {
@@ -959,9 +1008,11 @@ struct AcPage: View {
 
     private func levelRow(icon: String, title: String, tint: Color,
                           selection: Binding<Int>,
+                          accessibilityTitle: String? = nil,
                           action: @escaping (Int) -> Void) -> some View {
         LevelSliderRow(icon: icon, title: title, tint: tint,
-                       selection: selection, busy: state.busy, action: action)
+                       selection: selection, busy: state.busy,
+                       accessibilityTitle: accessibilityTitle, action: action)
     }
 }
 
@@ -974,6 +1025,7 @@ struct LevelSliderRow: View {
     let tint: Color
     @Binding var selection: Int
     let busy: Bool
+    var accessibilityTitle: String? = nil
     let action: (Int) -> Void
     @State private var previewLevel: Int?
     @State private var startLevel = 0
@@ -999,7 +1051,7 @@ struct LevelSliderRow: View {
         .padding(.vertical, 9)
         .opacity(busy ? 0.55 : 1)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(title)
+        .accessibilityLabel(accessibilityTitle ?? title)
         .accessibilityValue(displayLevel == 0 ? "关闭" : "\(displayLevel)档")
         .accessibilityAdjustableAction { direction in
             let next = min(3, max(0, selection + (direction == .increment ? 1 : -1)))
