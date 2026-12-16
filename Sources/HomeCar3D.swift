@@ -280,7 +280,7 @@ final class HomeCar3DCoordinator: NSObject {
         dashMaterial.diffuse.contents = dark
             ? UIColor.white.withAlphaComponent(0.92)
             : UIColor(red: 0.35, green: 0.35, blue: 0.38, alpha: 0.9)
-        scene.fogColor = dark ? .black : .white
+        scene.fogColor = dark ? UIColor.black : UIColor.white
         scene.fogStartDistance = 11
         scene.fogEndDistance = 20
     }
