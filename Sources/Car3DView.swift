@@ -866,23 +866,23 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
 
     private func buildCar() {
         // AI 图生3D 车模（CarModelData 内嵌，UV 贴图外观，极狐白不乘色）
-        bodyMaterial = pbr(UIColor.white, roughness: 0.45, metalness: 0.0)
+        bodyMaterial = pbr(UIColor.white, roughness: 0.30, metalness: 0.0)
         if let tex = CarModelData.makeTexture() {
             bodyMaterial.diffuse.contents = tex
             bodyMaterial.diffuse.mipFilter = .linear
             bodyMaterial.diffuse.minificationFilter = .linear
             bodyMaterial.diffuse.magnificationFilter = .linear
         }
-        bodyMaterial.clearCoat.contents = 0.4
-        bodyMaterial.clearCoatRoughness.contents = 0.35
+        bodyMaterial.clearCoat.contents = 0.75
+        bodyMaterial.clearCoatRoughness.contents = 0.16
         bodyMaterial.isDoubleSided = true
-        // 玻璃独立透明材质(几何第2元素): 浅灰绿半透明, 透见座椅/方向盘
+        // 玻璃独立透明材质(几何第2元素): 更透(不透明度0.20), 照胎压页参考透见浅色座椅
         let glassMaterial = SCNMaterial()
         glassMaterial.lightingModel = .physicallyBased
-        glassMaterial.diffuse.contents = UIColor(red: 0.66, green: 0.75, blue: 0.77, alpha: 1)
-        glassMaterial.transparency = 0.38
-        glassMaterial.roughness.contents = 0.08
-        glassMaterial.metalness.contents = 0.1
+        glassMaterial.diffuse.contents = UIColor(red: 0.48, green: 0.60, blue: 0.64, alpha: 1)
+        glassMaterial.transparency = 0.20
+        glassMaterial.roughness.contents = 0.05
+        glassMaterial.metalness.contents = 0.05
         glassMaterial.clearCoat.contents = 1.0
         glassMaterial.clearCoatRoughness.contents = 0.08
         glassMaterial.isDoubleSided = true
