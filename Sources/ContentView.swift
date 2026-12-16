@@ -1457,6 +1457,7 @@ struct SettingsPage: View {
 struct RawStatusPage: View {
     @EnvironmentObject var state: AppState
     @State private var copied = false
+    @State private var copiedSeat = false
     var body: some View {
         DetailPage(title: "原始状态码") {
             VStack(alignment: .leading, spacing: 8) {
@@ -1465,7 +1466,7 @@ struct RawStatusPage: View {
                     .font(.system(.footnote, design: .monospaced))
                     .foregroundColor(Theme.ink2)
                     .fixedSize(horizontal: false, vertical: true)
-                Text("上面是日常刷新请求到的已知码。座椅/方向盘档位不在里面，车机手动开的加热同步不过来——保持副驾加热开着（几档记一下），点下面探取全部状态码，再复制发回，就能定出座椅映射。")
+                Text("上面是日常刷新请求到的已知码。S1–S160 已对照确认：副驾加热开/关没有任何码变化，座椅状态不在这批码里。下面「探取座椅状态」改试其它接口：开着副驾加热（记档位）探一次复制发回，关掉再探一次发回，两份对照定映射。")
                     .font(.footnote).foregroundColor(Theme.ink3)
                     .fixedSize(horizontal: false, vertical: true)
                 Button {
@@ -1490,6 +1491,34 @@ struct RawStatusPage: View {
                     } label: {
                         Text(copied ? "已复制，粘贴发回并注明当时档位"
                                     : "复制全部状态码")
+                            .frame(maxWidth: .infinity).padding(.vertical, 12)
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundColor(Theme.mint)
+                    .background(Theme.tile).cornerRadius(12)
+                }
+                Button {
+                    Task { await state.probeSeatStatus() }
+                } label: {
+                    Text(state.seatProbing ? "探取中…" : "探取座椅状态（试其它接口）")
+                        .frame(maxWidth: .infinity).padding(.vertical, 12)
+                }
+                .buttonStyle(.plain)
+                .foregroundColor(.white)
+                .background(Theme.mint).cornerRadius(12)
+                .disabled(state.seatProbing)
+                if !state.seatProbeText.isEmpty {
+                    Text(state.seatProbeText)
+                        .font(.system(.footnote, design: .monospaced))
+                        .foregroundColor(Theme.ink2)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                    Button {
+                        UIPasteboard.general.string = state.seatProbeText
+                        copiedSeat = true
+                    } label: {
+                        Text(copiedSeat ? "已复制，粘贴发回并注明当时档位"
+                                        : "复制座椅探取结果")
                             .frame(maxWidth: .infinity).padding(.vertical, 12)
                     }
                     .buttonStyle(.plain)

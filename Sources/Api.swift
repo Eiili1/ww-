@@ -341,6 +341,182 @@ enum ArcApi {
         return (text, okChunks, ranges.count)
     }
 
+
+    /// 座椅状态探取（2026-12-16 对照结论：S1–S160 里副驾加热 3 档开/关
+    /// 无任何码变化，S102 关后仍为 1 不是座椅码，座椅状态不在这批码里）。
+    /// 这里逐个隔离试其它可能来源，任一失败只记一行、不影响车况：
+    /// 1) carState 命名键（seat/hvac 等逐个请求，混进日常刷新会整包
+    ///    「数据库异常」，隔离探取才安全）；
+    /// 2) status.S161–S240（S 码可能不止 160）；
+    /// 3) mg 的 getVehicleCondition（第三方安卓版在用的另一车况接口）；
+    /// 4) hbt-app-rsa 的 dynamic-infos（请求体带 seat 开关的备用车况源，
+    ///    token 头形态未核实，逐个试 tsp/main 两种）。
+    /// 输出只保留座椅/加热/通风/方向盘相关字段并脱敏（token/VIN/车牌
+    /// 不进文本），供复制发回对照开/关两份定映射。
+    static func probeSeatStatus(vin: String) async -> String {
+        let mainToken = Keychain.get("mainToken")
+        var tsp = Keychain.get("tspToken")
+        if tsp.lowercased().hasPrefix("bearer ") { tsp = String(tsp.dropFirst(7)) }
+        func redact(_ s: String) -> String {
+            var out = s
+            for secret in [vin, vin.uppercased(), mainToken, tsp] where secret.count >= 8 {
+                out = out.replacingOccurrences(of: secret, with: "***")
+            }
+            return out
+        }
+        func flatten(_ obj: Any?, _ path: String, _ out: inout [String]) {
+            if let dict = obj as? [String: Any] {
+                for k in dict.keys.sorted() {
+                    let lk = k.lowercased()
+                    if lk.contains("token") || lk.contains("vin")
+                        || lk.contains("phone") || lk.contains("mobile")
+                        || lk.contains("plate") { continue }
+                    flatten(dict[k], path.isEmpty ? k : path + "." + k, &out)
+                }
+            } else if let arr = obj as? [Any] {
+                for (i, v) in arr.enumerated() {
+                    flatten(v, path + "[\(i)]", &out)
+                }
+            } else if let obj = obj, !(obj is NSNull) {
+                let v = anyText(obj).trimmingCharacters(in: .whitespaces)
+                if !v.isEmpty { out.append(path + "=" + String(v.prefix(120))) }
+            }
+        }
+        func summarize(_ r: ApiResult) -> String {
+            guard let json = r.json else {
+                return "HTTP \(r.httpCode) " + redact(String(r.text.prefix(200)))
+            }
+            var lines: [String] = []
+            flatten(json, "", &lines)
+            let keys = ["seat", "heat", "vent", "wind", "wheel",
+                        "hvac", "comfort", "steer"]
+            let hit = lines.filter { line in
+                let l = line.lowercased()
+                return keys.contains { l.contains($0) }
+            }
+            if !hit.isEmpty {
+                return redact(String(hit.joined(separator: " ").prefix(1800)))
+            }
+            let top = (r.dataDict ?? json).keys.sorted().joined(separator: ",")
+            let msg = r.ok ? "成功但无座椅相关字段" : r.errorMessage
+            return "\(msg)；顶层键: \(String(top.prefix(400)))"
+        }
+        func carStateQuery(_ keys: String) async -> ApiResult? {
+            let t = Int(Date().timeIntervalSince1970 * 1000)
+            let path = "rc/bctp/carState/query/\(vin.uppercased())?queryKeys=\(keys)&_t=\(t)"
+            return try? await request(
+                "https://sdkserver-n5.bjev.com.cn/api/" + path,
+                method: "GET", body: nil,
+                headers: ["User-Agent": ApiConfig.ua,
+                          "Accept": "application/json",
+                          "Authorization": "Bearer " + tsp])
+        }
+
+        var sections: [String] = []
+
+        // 1) 命名键逐个隔离请求
+        var named: [String] = []
+        for key in ["seat", "seatHeat", "seatHeating", "seatVentilation",
+                    "driverSeatHeat", "passengerSeatHeat", "wheelHeat",
+                    "steeringWheelHeat", "hvac", "comfort"] {
+            if let r = await carStateQuery(key) {
+                named.append(key + ": " + summarize(r))
+            } else {
+                named.append(key + ": 请求失败")
+            }
+        }
+        sections.append("【命名键】\n" + named.joined(separator: "\n"))
+
+        // 2) S161–S240 分段
+        var codes: [Int: String] = [:]
+        var okChunks = 0
+        for start in stride(from: 161, through: 240, by: 20) {
+            let range = start...min(start + 19, 240)
+            let keys = range.map { "status.S\($0)" }.joined(separator: ",")
+            guard let r = await carStateQuery(keys), r.ok,
+                  let json = r.json else { continue }
+            okChunks += 1
+            func collect(_ obj: Any?) {
+                if let dict = obj as? [String: Any] {
+                    for (k, v) in dict {
+                        if k.hasPrefix("S"), let n = Int(k.dropFirst()),
+                           n > 160, codes[n] == nil {
+                            let text = anyText(v)
+                                .trimmingCharacters(in: .whitespaces)
+                            if !text.isEmpty { codes[n] = String(text.prefix(80)) }
+                        }
+                        collect(v)
+                    }
+                } else if let arr = obj as? [Any] {
+                    for v in arr { collect(v) }
+                }
+            }
+            collect(json)
+        }
+        let codeText = codes.keys.sorted()
+            .map { "S\($0)=\(codes[$0] ?? "-")" }.joined(separator: " ")
+        sections.append("【S161–S240】(\(okChunks)/4 段成功) "
+            + (codeText.isEmpty ? "无数据" : redact(codeText)))
+
+        // 3) getVehicleCondition（先取车型码）
+        do {
+            var modelCode = ""
+            if let v = try? await defaultVehicle(), v.ok {
+                modelCode = anyText(deepFind(v.json, keys: [
+                    "vehicleModelCode", "modelCode", "vehicleSeriesCode",
+                    "seriesCode", "subVehicleModelCode"]))
+            }
+            var extra = ["vin": vin.uppercased()]
+            if !modelCode.isEmpty { extra["vehicleModelCode"] = modelCode }
+            let r = try await mainGet("tdata-sync/public/tsp/getVehicleCondition",
+                                      token: mainToken, extra: extra)
+            sections.append("【getVehicleCondition 车型码"
+                + (modelCode.isEmpty ? "未取到" : modelCode) + "】"
+                + summarize(r))
+        } catch {
+            sections.append("【getVehicleCondition】请求失败："
+                + ((error as? ApiError)?.message ?? error.localizedDescription))
+        }
+
+        // 4) dynamic-infos（seat 开关在请求体里）
+        let dynBody: [String: Any] = [
+            "vehicleStatus": "1", "charge": "1", "tire": "1", "hvac": "1",
+            "door": "1", "window": "1", "lamp": "1", "location": "1",
+            "seat": "1", "fuel": "1", "welcome": "1",
+            "airConditionPlan": "1", "departurePlan": "1",
+            "sentryPlan": "1", "warmCoolingBox": "1",
+        ]
+        let dynData = (try? JSONSerialization.data(withJSONObject: dynBody))
+            .flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+        var dyn: [String] = []
+        let variants: [(String, [String: String])] = [
+            ("rcToken=tsp", ["rcToken": tsp]),
+            ("rcToken=main", ["rcToken": mainToken]),
+            ("Bearer tsp", ["Authorization": "Bearer " + tsp]),
+        ]
+        for (name, auth) in variants {
+            var headers = ["Content-Type": "application/json;charset=utf-8",
+                           "Accept": "application/json",
+                           "User-Agent": ApiConfig.ua,
+                           "X-Vehicle-Id": vin.uppercased(),
+                           "vin": vin.uppercased()]
+            for (k, v) in auth { headers[k] = v }
+            do {
+                let r = try await request(
+                    "https://hbt-app-rsa.bjev.com.cn/vctrl/v2/controls/dynamic-infos",
+                    method: "POST", body: dynData, headers: headers)
+                dyn.append(name + ": " + summarize(r))
+                if r.ok { break }
+            } catch {
+                dyn.append(name + ": 请求失败："
+                    + ((error as? ApiError)?.message ?? error.localizedDescription))
+            }
+        }
+        sections.append("【dynamic-infos】\n" + dyn.joined(separator: "\n"))
+
+        return sections.joined(separator: "\n\n")
+    }
+
     // MARK: 车控 remoteOperate
     // 指令编码已逐项核对安卓版 4.4.0 smali（非猜测）：
     //   空调 CMD=2：开 C=1 P1=温度 / 关 C=2

@@ -58,6 +58,9 @@ final class AppState: ObservableObject {
     /// 原始状态码全量探取结果（校准座椅/方向盘同步用，原始码页手动触发）
     @Published var rawProbeText = ""
     @Published var rawProbing = false
+    /// 座椅状态探取结果（S1–S160 已确认无座椅码，改试其它接口，手动触发）
+    @Published var seatProbeText = ""
+    @Published var seatProbing = false
     @Published var immersive3D = false   // 3D看车整页沉浸时藏顶部状态行
     private var refreshing = false
     private var statusHideTask: Task<Void, Never>?
@@ -282,6 +285,16 @@ final class AppState: ObservableObject {
             rawProbeText = r.text
                 + "\n（\(r.okChunks)/\(r.totalChunks) 段成功）"
         }
+    }
+
+    /// 座椅状态探取：副驾加热开/关对照已确认 S1–S160 无变化，
+    /// 改试命名键/S161–S240/getVehicleCondition/dynamic-infos。
+    /// 开着加热探一次、关掉再探一次，两份复制发回对照定映射。
+    func probeSeatStatus() async {
+        guard phase == .ready, !seatProbing else { return }
+        seatProbing = true
+        defer { seatProbing = false }
+        seatProbeText = await ArcApi.probeSeatStatus(vin: Prefs.vin)
     }
 
     // MARK: 车况刷新（含 tspToken 续期）
