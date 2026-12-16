@@ -329,16 +329,14 @@ func carImage(_ img: UIImage?, height: CGFloat) -> some View {
             .foregroundColor(Theme.ink3).frame(height: height)
     }
 }
-/// 主页车模跑动：3D 车模（HomeCar3D.swift），车轮真转、车道线在
-/// 3D 地面流动。不可见暂停渲染省电；点按进 3D 页（外层链接不变）。
+/// 主页静态白车图（24 款阿尔法 S5 前 45°，深浅色各一版）；
+/// 点按进 3D 页（外层链接不变）。
 struct HomeCarRoadView: View {
     let dark: Bool
-    @State private var visible = false
     var body: some View {
-        HomeCar3DView(dark: dark, playing: visible)
+        carImage(dark ? CarFront45Image.front45Dark : CarFront45Image.front45,
+                 height: 76)
             .frame(width: 168, height: 76)
-            .onAppear { visible = true }
-            .onDisappear { visible = false }
     }
 }
 func tireBar(_ kpa: Double?) -> String {
