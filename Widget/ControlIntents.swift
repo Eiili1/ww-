@@ -47,7 +47,7 @@ enum WidgetControl {
         lightHaptic()
         let vin = Prefs.vin
         guard !Keychain.get("mainToken").isEmpty, !vin.isEmpty else {
-            record("未同步：打开 W控车登录并刷新车况后再试", control: control, ok: false)
+            record("未同步：打开 W控车登录并刷新车况后再试", control: control, ok: false, prev: nil)
             throw ApiError("还没同步登录信息：请打开 W控车，登录并刷新一次车况，再用小组件控车")
         }
         // 防重复点：同一指令还在执行中（pending 未过期）直接忽略，
@@ -57,6 +57,10 @@ enum WidgetControl {
            let until = existing.pendingUntil, until > Date() {
             return
         }
+        // 操作前真值（失败回滚到它，不假设一定是目标值的反面：
+        // 快照已是目标值时取反会滚错方向）
+        let prev = (locked: existing.locked, acOn: existing.acOn,
+                    windowOpen: existing.windowOpen, trunkOpen: existing.trunkOpen)
         // 先乐观更新小组件显示（点了立刻变图标），失败再回滚
         var snap = existing
         snap.pendingKey = control.key
@@ -95,27 +99,29 @@ enum WidgetControl {
             // 下发失败仍抛错回滚；已下发后车辆终态靠 App 刷新纠正。
             let msg = try await ArcApi.operate(control, vin: vin,
                                                waitReceipt: false) { _ in }
-            record(msg.message, control: control, ok: true)
+            record(msg.message, control: control, ok: true, prev: prev)
         } catch {
             let m = (error as? ApiError)?.message ?? error.localizedDescription
-            record(m, control: control, ok: false)
+            record(m, control: control, ok: false, prev: prev)
             throw ApiError(m)
         }
     }
 
-    private static func record(_ text: String, control: ArcApi.Control, ok: Bool) {
+    private static func record(_ text: String, control: ArcApi.Control, ok: Bool,
+                               prev: (locked: Bool?, acOn: Bool?,
+                                      windowOpen: Bool?, trunkOpen: Bool?)?) {
         var snap = CarSnapshot.load()
         snap.lastAction = text
         snap.lastActionAt = Date()
         snap.pendingKey = nil
         snap.pendingUntil = nil
         if !ok {
-            // 失败回滚乐观状态，图标变回真实状态，不误导
+            // 失败回滚到操作前真值（无 prev 时才取反兜底），不误导
             switch control {
-            case .lock(let l): snap.locked = !l
-            case .ac(let on, _): snap.acOn = !on
-            case .window(let o): snap.windowOpen = !o
-            case .trunk(let o): snap.trunkOpen = !o
+            case .lock(let l): snap.locked = prev?.locked ?? !l
+            case .ac(let on, _): snap.acOn = prev?.acOn ?? !on
+            case .window(let o): snap.windowOpen = prev?.windowOpen ?? !o
+            case .trunk(let o): snap.trunkOpen = prev?.trunkOpen ?? !o
             default: break
             }
         }

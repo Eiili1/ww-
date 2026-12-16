@@ -1,7 +1,7 @@
 import Foundation
 
 /// 车况解析。状态码语义来自安卓版 4.4.0 逆向：
-/// S4/S3/S49-S52 门锁、S75-S77 车窗、S80/S67 空调、S116/S112 哨兵、
+/// S4/S3/S49-S52 门锁、S75-S77 车窗、S80 空调、S67 档位、S116/S112 哨兵、
 /// S47/S89/S109 充电。个别码换车型可能不准，原始值在详情里可见。
 struct CarState: Codable {
     var soc: Double?
@@ -72,10 +72,10 @@ struct CarState: Codable {
         let wins = ["S75", "S76", "S77"].map { str([$0]) }.filter { !$0.isEmpty }
         if !wins.isEmpty { s.windowOpen = wins.contains("1") }
 
-        // 空调 S80=1 开；无 S80 看 S67
-        let s80 = str(["S80"]), s67 = str(["S67"])
+        // 空调只看 S80=1 开。S67 是档位码（研究已核实），
+        // 以前无 S80 时拿 S67 兜底空调会把档位值误判成空调开关，已撤。
+        let s80 = str(["S80"])
         if !s80.isEmpty { s.acOn = (s80 == "1") }
-        else if !s67.isEmpty { s.acOn = (s67 == "1") }
 
         // 哨兵 S116=3 开；否则看 S112.sms.ot=1
         let s116 = str(["S116"])

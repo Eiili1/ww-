@@ -811,6 +811,10 @@ enum ArcApi {
             }
             if cr == "256" || cr == "285" { return OperateResult(message: "\(control.name)成功（回执 CR=\(cr)）", confirmed: true) }
             if cr == "257" { throw ApiError("\(control.name)被服务端按重复丢弃（CR=257），再点一次") }
+            // CR=259 实测（2026-12-16）：下电远程开空调/加热成功，
+            // 上电后远程关方向盘/座椅加热均回 CR=259 且车上未执行。
+            // 按实测语境人话提示，不冒充官方定义；所有指令统一走这里。
+            if cr == "259" { throw ApiError("\(control.name)失败：车辆上电中，远程指令被车拒绝（CR=259），请在车机上操作，或下电后再用软件控制") }
             if !cr.isEmpty && cr != "1" {
                 throw ApiError("\(control.name)回执异常（CR=\(cr)）")
             }

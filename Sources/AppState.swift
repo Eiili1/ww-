@@ -41,6 +41,8 @@ final class AppState: ObservableObject {
     /// 未上报的项（nil）保留本机下发值，不假装关。
     private func syncComfort(from state: CarState) {
         if let t = state.acSetTemp { acTemp = min(max(t, 16), 32) }
+        // 舒适指令在途（含失败回滚瞬间）不让刷新覆盖档位
+        guard comfortInFlight == 0 else { return }
         if let v = state.wheelHeatLevel { wheelHeatLevel = v }
         if let v = state.seatHeatDriver { seatHeatDriver = v }
         if let v = state.seatHeatPassenger { seatHeatPassenger = v }
@@ -65,6 +67,12 @@ final class AppState: ObservableObject {
     /// 方向盘/座椅下发结果必须在卡里看得见）
     @Published var comfortStatusText = ""
     @Published var comfortStatusIsError = false
+    /// 空调指令回执成功但车况回读仍报相反状态时的如实提示（空调页显示）
+    @Published var acReadbackText = ""
+    /// 最近一次回执确认的空调开关（10 分钟内与云端回读对照）
+    private var lastConfirmedAc: (value: Bool, at: Date)?
+    /// 舒适指令在途计数：期间刷新不得用具名字段覆盖乐观/回滚档位
+    private var comfortInFlight = 0
     @Published var immersive3D = false   // 3D看车整页沉浸时藏顶部状态行
     @Published var acLiveError = ""      // 空调页实时刷新失败小字提示
     private var refreshing = false
@@ -74,7 +82,7 @@ final class AppState: ObservableObject {
     /// 不得覆盖界面与小组件的下发值（实测：软件解锁后退回主页，
     /// 小组件还显示上锁）。真值追上（且已过最初几秒）或 90 秒
     /// 过期后恢复以真值为准；下发失败立即清保护并回滚。
-    private struct ControlGuard { var value: Bool; var until: Date }
+    private struct ControlGuard { var value: Bool; var until: Date; var matches = 0 }
     private var controlGuards: [String: ControlGuard] = [:]
     /// 小组件 reload 节流：WidgetKit 有系统预算，以前每次同步都
     /// reloadAllTimelines、空调页每 5 秒轮询也 reload，预算耗尽后
@@ -176,9 +184,16 @@ final class AppState: ObservableObject {
                 return cloud
             }
             if cloud == g.value, g.until.timeIntervalSince(now) < 75 {
-                controlGuards.removeValue(forKey: key)
+                // 单次匹配不解除：云端可能先报一次新值又翻回旧值
+                // （实测开空调成功后主页绿、空调页轮询又刷回关）。
+                // 连续 3 次回读一致才认为云端稳定，提前解除保护。
+                controlGuards[key]?.matches += 1
+                if (controlGuards[key]?.matches ?? 0) >= 3 {
+                    controlGuards.removeValue(forKey: key)
+                }
                 return cloud
             }
+            controlGuards[key]?.matches = 0
             return g.value
         }
         state.locked = guardValue("lock", cloud: state.locked)
@@ -537,6 +552,18 @@ final class AppState: ObservableObject {
                 throw ApiError("车况没刷出来（\(r.errorMessage)），先显示上次的数据。等会儿点右上角刷新再试；一直刷不出来，再退出重新登录")
             }
             var state = CarState.parse(r.json)
+            // 空调回读对照：回执已确认成功、云端却仍报相反状态时如实提示，
+            // 不把「指令成功」和「车况回读」混成一件事
+            if let lc = lastConfirmedAc,
+               Date().timeIntervalSince(lc.at) < 600,
+               let cloudAc = state.acOn {
+                acReadbackText = cloudAc == lc.value ? ""
+                    : "开/关空调指令已成功，但车况回读仍显示\(cloudAc ? "开" : "关")，请以车上实际状态为准"
+            } else if lastConfirmedAc != nil,
+                      Date().timeIntervalSince(lastConfirmedAc!.at) >= 600 {
+                lastConfirmedAc = nil
+                acReadbackText = ""
+            }
             // 刚下发的锁/空调/车窗受短期保护：云端旧值不覆盖下发值，
             // 界面与小组件保持一致（空调页 5 秒轮询同样受保护）
             applyControlGuards(to: &state)
@@ -590,6 +617,18 @@ final class AppState: ObservableObject {
         lastOperateAt[control.key] = now
         inFlight.insert(control.key)
         defer { inFlight.remove(control.key) }
+        let isComfortControl: Bool = {
+            switch control {
+            case .seatHeat, .seatVent, .wheelHeat: return true
+            default: return false
+            }
+        }()
+        if isComfortControl { comfortInFlight += 1 }
+        defer { if isComfortControl { comfortInFlight -= 1 } }
+        if case .ac = control {
+            lastConfirmedAc = nil
+            acReadbackText = ""
+        }
 
         // 无感反馈：点了立刻震一下+乐观更新界面，不等网络、不锁按钮
         // （以前 busy=true 会把全部控车钮禁用到回执回来，连锁带解锁要等好几秒）
@@ -769,6 +808,9 @@ final class AppState: ObservableObject {
                 snap.lastActionAt = Date()
                 snap.updatedAt = Date()
                 persistWidgetSnapshot(snap, previous: before, important: true)
+            }
+            if case .ac(let on, _) = control {
+                lastConfirmedAc = (value: on, at: Date())
             }
             // 后台静默刷新纠正状态，不阻塞界面、不锁按钮；
             // 保护期内云端旧值不会覆盖刚下发的状态

@@ -931,6 +931,12 @@ struct AcPage: View {
                     roundStep("plus") { adjustTemp(1) }
                 }
             }
+            if !state.acReadbackText.isEmpty {
+                Text(state.acReadbackText)
+                    .font(.caption).foregroundColor(Color.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
             HStack(spacing: 12) {
                 Button(car.acOn == true ? "关空调" : "开空调") {
                     Task { await state.operate(.ac(on: !(car.acOn ?? false), temp: state.acTemp)) }
@@ -1116,7 +1122,9 @@ struct LevelSliderRow: View {
         .accessibilityAdjustableAction { direction in
             let next = min(3, max(0, selection + (direction == .increment ? 1 : -1)))
             if next != selection {
-                selection = next
+                // 不先写 selection：AppState.operate 要捕获操作前档位
+                // 做失败回滚，先写会把 prev 污染成新档位（实测失败后
+                // 假显示关、回不到 3 档）。乐观更新由 operate 统一做。
                 action(next)
             }
         }
@@ -1179,7 +1187,7 @@ struct LevelSliderRow: View {
                 }
                 .onEnded { _ in
                     if engaged == true, let level = previewLevel, level != selection {
-                        selection = level
+                        // 同上：只下发不先写 selection，保住操作前档位供回滚
                         action(level)
                     }
                     engaged = nil
