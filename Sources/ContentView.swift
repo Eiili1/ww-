@@ -5,8 +5,8 @@ import CoreLocation
 import MapKit
 import Charts
 
-// W控车结构：底部三标签「车辆 / 空调 / 更多」+ 二级菜单页
-// （充电页入口在主页电量百分比，点按 push 进入）
+// W控车结构：底部两标签「车辆 / 更多」+ 二级菜单页
+// （充电页入口在主页电量百分比、空调页入口在主页空调温度行，点按 push 进入）
 // （胎压详情 / 行程 / 小组件状态 / 设置），参考主流控车 App 的
 // 信息层级，但配色与排版是 W 自己的：薄荷绿 #1FA87B + W 字标。
 // 全 App 跟随系统深浅色：浅色整体浅、深色整体深，顶部卡片也随之切换。
@@ -241,13 +241,9 @@ struct MainTabView: View {
                 }
                 .tabItem { Label("车辆", systemImage: "car.fill") }.tag(0)
                 NavigationStack {
-                    AcPage().toolbar(.hidden, for: .navigationBar)
-                }
-                .tabItem { Label("空调", systemImage: "fan.fill") }.tag(1)
-                NavigationStack {
                     MorePage().toolbar(.hidden, for: .navigationBar)
                 }
-                .tabItem { Label("更多", systemImage: "ellipsis.circle.fill") }.tag(2)
+                .tabItem { Label("更多", systemImage: "ellipsis.circle.fill") }.tag(1)
             }
             .tint(Theme.mint)
         }
@@ -495,17 +491,18 @@ struct VehiclePage: View {
                                value: intText(car.odoKm), unit: "km",
                                caption: odoCaption(car))
                         Spacer(minLength: 12)
-                        tripRow(icon: "point.topleft.down.to.point.bottomright.curvepath",
-                                iconColor: Theme.mint,
-                                estimate: state.tripCurrent, label: "本次行程",
-                                emptyText: "本次行程 · 暂无记录（估算）")
-                        Spacer(minLength: 8)
-                        tripRow(icon: "bolt",
-                                iconColor: Color(red: 0.95, green: 0.55, blue: 0.10),
-                                estimate: state.tripSinceCharge, label: "自充电后",
-                                emptyText: state.tripHasChargeRecord
-                                    ? "自充电后 · 刚充完，还没开动（估算）"
-                                    : "自充电后 · 暂无记录（估算）")
+                        // 点空调温度行进空调页（底部空调标签已删）；
+                        // 大数字为车内温度真实回读
+                        NavigationLink {
+                            AcPage()
+                        } label: {
+                            bigRow(icon: "fan.fill",
+                                   iconColor: Color(red: 0.05, green: 0.70, blue: 0.75),
+                                   value: car.insideTemp.map { "\(Int($0.rounded()))" } ?? "--",
+                                   unit: "℃",
+                                   caption: acCaption(car), showChevron: true)
+                        }
+                        .buttonStyle(.plain)
                         Spacer(minLength: 12)
                         tireAndCar(car)
                         Spacer(minLength: 12)
@@ -583,50 +580,6 @@ struct VehiclePage: View {
         .contentShape(Rectangle())
     }
 
-    /// 本次行程 / 自充电后：紧凑单行小字（估算），保证主页一屏看全
-    private func tripRow(icon: String, iconColor: Color,
-                         estimate: TripEstimate?,
-                         label: String, emptyText: String) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: icon)
-                .font(.system(size: 16, weight: .light))
-                .foregroundColor(iconColor)
-                .frame(width: 28)
-            if let est = estimate {
-                HStack(alignment: .firstTextBaseline, spacing: 5) {
-                    Text(label).font(.subheadline).foregroundColor(Theme.ink3)
-                    Text(String(format: "%.1f", est.distanceKm))
-                        .font(.system(size: 22, weight: .bold))
-                    Text("km").font(.caption).foregroundColor(Theme.ink3)
-                    Text(tripCaption(est, label: ""))
-                        .font(.footnote).foregroundColor(Theme.ink3)
-                        .lineLimit(1).minimumScaleFactor(0.75)
-                }.lineLimit(1)
-            } else {
-                Text(emptyText).font(.footnote).foregroundColor(Theme.ink3)
-                    .lineLimit(1).minimumScaleFactor(0.85)
-            }
-            Spacer(minLength: 0)
-        }.frame(height: 26)
-    }
-
-    private func tripCaption(_ est: TripEstimate, label: String) -> String {
-        var parts: [String] = label.isEmpty ? [] : [label]
-        if est.durationSec > 60 {
-            let m = Int(est.durationSec / 60)
-            parts.append(String(format: "%02d:%02d", m / 60, m % 60))
-        }
-        if let avg = est.avgKmh {
-            parts.append("均速 \(Int(avg.rounded())) km/h")
-        }
-        if let kwh = est.kwhPer100 {
-            parts.append(String(format: "%.1f kWh/100km", kwh))
-        }
-        var text = parts.joined(separator: " · ") + "（估算）"
-        if est.partial { text += " · 记录不完整" }
-        return text
-    }
-
     private func socCaption(_ car: CarState) -> String {
         let charge = car.charging == true ? "充电中"
             : (car.plugged == true ? "已插枪未充电" : "未充电")
@@ -635,6 +588,10 @@ struct VehiclePage: View {
     private func rangeCaption(_ car: CarState) -> String {
         let temp = car.insideTemp.map { "\(Int($0.rounded()))℃" } ?? "--"
         return "续航里程 · 车内\(temp) · 空调\(car.acOn == true ? "开启" : "关闭")"
+    }
+    private func acCaption(_ car: CarState) -> String {
+        let temp = car.insideTemp.map { "\(Int($0.rounded()))℃" } ?? "--"
+        return "空调温度 · 车内\(temp) · 空调\(car.acOn == true ? "开启" : "关闭")"
     }
     private func odoCaption(_ car: CarState) -> String {
         var parts = ["总里程",
@@ -1393,10 +1350,6 @@ struct MorePage: View {
                         TireDetailPage()
                     }
                     menuDivider()
-                    MenuLink(icon: "road.lanes", title: "行程记录", note: "") {
-                        TripPage()
-                    }
-                    menuDivider()
                     MenuLink(icon: "square.grid.2x2.fill", title: "桌面小组件", note: "") {
                         WidgetStatusPage()
                     }
@@ -1524,61 +1477,6 @@ struct TireDetailPage: View {
         }
         .frame(width: 72)
         .padding(.vertical, 8)
-    }
-}
-
-struct TripPage: View {
-    @EnvironmentObject var state: AppState
-    var body: some View {
-        DetailPage(title: "行程记录") {
-            VStack(alignment: .leading, spacing: 16) {
-                HStack(spacing: 12) {
-                    InfoTile(icon: "speedometer", label: "总里程",
-                             value: "\(intText(state.car?.odoKm)) km")
-                    InfoTile(icon: "gauge.with.needle", label: "预计续航",
-                             value: "\(intText(state.car?.rangeKm)) km")
-                }
-                tripLine("本次行程", state.tripCurrent,
-                         empty: "暂无记录，开一次车并刷新后开始统计")
-                tripLine("自充电后", state.tripSinceCharge,
-                         empty: state.tripHasChargeRecord
-                            ? "刚充完，还没开动" : "暂无记录，充一次电后开始统计")
-                Text("行车数据为本地推算（估算）：软件每次刷新记快照，距离按总里程差、电耗按电量变化×65kWh 估算。没打开软件/没刷新时会漏记，与车机真值有出入。")
-                    .font(.subheadline).foregroundColor(Theme.ink3)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-    }
-    @ViewBuilder private func tripLine(_ label: String, _ est: TripEstimate?,
-                                       empty: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if let est {
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text(String(format: "%.1f", est.distanceKm))
-                        .font(.system(size: 40, weight: .bold))
-                    Text("km").foregroundColor(Theme.ink3)
-                }
-                Text(tripDetail(label, est))
-                    .font(.subheadline).foregroundColor(Theme.ink3)
-            } else {
-                Text(label).font(.headline)
-                Text(empty).font(.subheadline).foregroundColor(Theme.ink3)
-            }
-        }.card()
-    }
-    private func tripDetail(_ label: String, _ est: TripEstimate) -> String {
-        var parts = [label]
-        if est.durationSec > 60 {
-            let m = Int(est.durationSec / 60)
-            parts.append(String(format: "%02d:%02d", m / 60, m % 60))
-        }
-        if let avg = est.avgKmh { parts.append("均速 \(Int(avg.rounded())) km/h") }
-        if let kwh = est.kwhPer100 {
-            parts.append(String(format: "%.1f kWh/100km", kwh))
-        }
-        var text = parts.joined(separator: " · ") + "（估算）"
-        if est.partial { text += " · 记录不完整" }
-        return text
     }
 }
 
