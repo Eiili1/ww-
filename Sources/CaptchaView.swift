@@ -15,7 +15,8 @@ struct CaptchaView: UIViewRepresentable {
         web.navigationDelegate = context.coordinator
         web.scrollView.isScrollEnabled = false
         if let url = Bundle.main.url(forResource: "captcha", withExtension: "html"),
-           let html = try? String(contentsOf: url, encoding: .utf8) {
+           var html = try? String(contentsOf: url, encoding: .utf8) {
+            html = html.replacingOccurrences(of: "__CID__", with: ApiConfig.captchaId)
             // baseURL 给 alicaptcha 域，保证 SDK 脚本与 load 接口同源策略可过
             web.loadHTMLString(html, baseURL: URL(string: "https://captcha.alicaptcha.com/"))
         } else {

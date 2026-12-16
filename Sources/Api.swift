@@ -105,7 +105,7 @@ enum ArcApi {
         guard now.timeIntervalSince(lastPrewarm) > 60 else { prewarmLock.unlock(); return }
         lastPrewarm = now
         prewarmLock.unlock()
-        for host in ["https://mg.arcfox.cn/", "https://sdkserver-n5.bjev.com.cn/"] {
+        for host in [ApiConfig.mgHost, ApiConfig.sdkHost] {
             guard let url = URL(string: host) else { continue }
             var req = URLRequest(url: url)
             req.httpMethod = "HEAD"
@@ -181,20 +181,20 @@ enum ArcApi {
 
     static func mainGet(_ path: String, token: String?,
                         extra: [String: String]? = nil, timeout: TimeInterval = 10) async throws -> ApiResult {
-        try await request("https://mg.arcfox.cn/" + path + "?" + queryString(path, token: token, extra: extra),
+        try await request(ApiConfig.mgHost + path + "?" + queryString(path, token: token, extra: extra),
                           method: "GET", body: nil, headers: baseHeaders(), timeout: timeout)
     }
 
     static func mainPost(_ path: String, body: [String: Any], token: String?) async throws -> ApiResult {
         let data = try JSONSerialization.data(withJSONObject: body)
-        return try await request("https://mg.arcfox.cn/" + path + "?" + queryString(path, token: token),
+        return try await request(ApiConfig.mgHost + path + "?" + queryString(path, token: token),
                                  method: "POST", body: String(data: data, encoding: .utf8),
                                  headers: baseHeaders())
     }
 
     static func sdkPost(_ path: String, body: [String: Any]) async throws -> ApiResult {
         let data = try JSONSerialization.data(withJSONObject: body)
-        return try await request("https://sdkserver-n5.bjev.com.cn/api/" + path,
+        return try await request(ApiConfig.sdkHost + "api/" + path,
                                  method: "POST", body: String(data: data, encoding: .utf8),
                                  headers: ["Content-Type": "application/json;charset=utf-8",
                                            "User-Agent": ApiConfig.ua,
@@ -269,7 +269,7 @@ enum ArcApi {
         func fetch(_ keys: String) async throws -> ApiResult {
             let t = Int(Date().timeIntervalSince1970 * 1000)
             let path = "rc/bctp/carState/query/\(vin.uppercased())?queryKeys=\(keys)&_t=\(t)"
-            return try await request("https://sdkserver-n5.bjev.com.cn/api/" + path,
+            return try await request(ApiConfig.sdkHost + "api/" + path,
                                      method: "GET", body: nil,
                                      headers: ["User-Agent": ApiConfig.ua,
                                                "Accept": "application/json",
@@ -304,7 +304,7 @@ enum ArcApi {
             let t = Int(Date().timeIntervalSince1970 * 1000)
             let path = "rc/bctp/carState/query/\(vin.uppercased())?queryKeys=\(keys)&_t=\(t)"
             guard let r = try? await request(
-                "https://sdkserver-n5.bjev.com.cn/api/" + path,
+                ApiConfig.sdkHost + "api/" + path,
                 method: "GET", body: nil,
                 headers: ["User-Agent": ApiConfig.ua,
                           "Accept": "application/json",

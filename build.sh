@@ -42,8 +42,10 @@ xcodebuild -project WCar.xcodeproj -scheme WCar -configuration Release \
   -destination 'generic/platform=iOS' \
   -archivePath build/WCar.xcarchive archive \
   CODE_SIGNING_ALLOWED=NO \
-  SWIFT_OPTIMIZATION_LEVEL=-Onone \
-  SWIFT_COMPILATION_MODE=singlefile
+  SWIFT_OPTIMIZATION_LEVEL=-Osize \
+  SWIFT_COMPILATION_MODE=singlefile \
+  STRIP_INSTALLED_PRODUCT=YES \
+  COPY_PHASE_STRIP=YES
 
 mkdir -p build/Payload
 cp -R build/WCar.xcarchive/Products/Applications/WCar.app build/Payload/
@@ -59,6 +61,9 @@ echo "图标校验通过"
 # application-groups，AltStore/SideStore 重签时无从恢复，
 # 小组件就读不到共享数据（显示 --%）。先签小组件扩展、再签主 App，
 # 且主 App 不能用 --deep（会把扩展重签一遍又剥掉 entitlement）。
+# 剥符号：提高逆向门槛（防不住专业逆向，只是不再白送函数名）
+strip -x build/Payload/WCar.app/WCar 2>/dev/null || true
+strip -x build/Payload/WCar.app/PlugIns/WCarWidget.appex/WCarWidget 2>/dev/null || true
 codesign --force --sign - --entitlements Widget/WCarWidget.entitlements \
   build/Payload/WCar.app/PlugIns/WCarWidget.appex
 codesign --force --sign - --entitlements Sources/WCar.entitlements \

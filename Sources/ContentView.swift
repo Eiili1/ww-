@@ -115,6 +115,7 @@ extension View {
 
 struct ContentView: View {
     @EnvironmentObject var state: AppState
+    @AppStorage("disclaimerAcceptedV1") private var disclaimerAccepted = false
     var body: some View {
         ZStack {
             Theme.bg.ignoresSafeArea()
@@ -134,6 +135,10 @@ struct ContentView: View {
             }
         }
         .foregroundColor(Theme.ink)
+        .sheet(isPresented: .constant(!disclaimerAccepted)) {
+            DisclaimerPage(accepting: true) { disclaimerAccepted = true }
+                .interactiveDismissDisabled()
+        }
     }
     private var brandHeader: some View {
         HStack(spacing: 10) {
@@ -1479,6 +1484,10 @@ struct MorePage: View {
                     MenuLink(icon: "list.bullet.rectangle", title: "原始状态码", note: "") {
                         RawStatusPage()
                     }
+                    menuDivider()
+                    MenuLink(icon: "doc.text.fill", title: "免责声明", note: "") {
+                        DisclaimerPage(accepting: false) {}
+                    }
                 }.card()
                 Button(role: .destructive) { state.logout() } label: {
                     Text("退出登录").frame(maxWidth: .infinity).padding(.vertical, 14)
@@ -1708,11 +1717,47 @@ struct SettingsPage: View {
             }.card()
             VStack(alignment: .leading, spacing: 8) {
                 Text("关于 W控车").font(.headline)
-                Text("非官方应用，个人自用。界面跟随系统深浅色；控车状态可能延迟，请以车辆实际状态为准。免费侧载签名 7 天过期需重签。")
+                Text("非官方应用，个人自用，与北汽/极狐官方无关。界面跟随系统深浅色；控车状态可能延迟，请以车辆实际状态为准。免费侧载签名 7 天过期需重签。使用前请阅读「更多 → 免责声明」。")
                     .font(.subheadline).foregroundColor(Theme.ink2)
                     .fixedSize(horizontal: false, vertical: true)
             }.card()
         }
+    }
+}
+
+struct DisclaimerPage: View {
+    var accepting: Bool
+    var onAccept: () -> Void
+    private let items: [(String, String)] = [
+        ("非官方应用", "W控车是个人开发的非官方应用，与北京汽车、极狐品牌及官方 App 无关，未获官方授权或背书。应用中出现的车型名称仅用于说明适配车型。"),
+        ("风险自担", "本应用通过车辆云端接口查询车况和下发指令。接口可能随时变更、限流或停用，功能可能失效；指令可能延迟、失败或与车辆实际状态不一致，请以车辆实际状态为准。使用本应用产生的后果由使用者自行承担。"),
+        ("指令安全", "锁车/解锁、开后备箱、空调、座椅与方向盘加热等指令会真实作用于车辆。下发前请确认车辆周围安全（尤其后备箱、解锁），不要在驾驶中操作手机。加热类功能长时间开启可能耗电，请留意电量。"),
+        ("账号安全", "登录使用你本人的极狐账号手机号与短信验证码，凭证只保存在本机钥匙串，不上传到开发者服务器（本应用没有自己的服务器）。请勿把验证码告诉任何人；如怀疑账号异常，请立即在官方 App 修改/退出并联系官方客服。频繁登录、异地登录可能触发官方风控，严重时账号可能被限制，由此产生的后果由使用者承担。"),
+        ("免费与来源", "本应用免费提供，不收费、不卖解锁。请只从作者本人发布的渠道获取安装包，第三方转发的安装包可能被篡改、植入恶意代码，作者不对第三方版本负责。禁止将本应用用于商业售卖、刷量或侵害他人车辆与账号的行为。"),
+        ("隐私", "车况、位置等数据只在你的手机与车辆云端之间传输，本应用不收集、不出售你的个人信息。截图分享时请自行遮挡车牌、位置和账号信息。"),
+    ]
+    var body: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("免责声明").font(.system(size: 22, weight: .bold))
+                Text("使用 W控车前请仔细阅读。点「我已知悉并同意」即表示你理解并接受以下内容；不同意请退出并删除本应用。")
+                    .font(.subheadline).foregroundColor(Theme.ink2)
+                    .fixedSize(horizontal: false, vertical: true)
+                ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(item.0).font(.headline)
+                        Text(item.1).font(.subheadline).foregroundColor(Theme.ink2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                if accepting {
+                    Button("我已知悉并同意") { onAccept() }
+                        .buttonStyle(PrimaryButton())
+                }
+            }.padding(16)
+        }
+        .background(Theme.bg.ignoresSafeArea())
+        .foregroundColor(Theme.ink)
     }
 }
 

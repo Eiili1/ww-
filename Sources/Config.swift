@@ -1,7 +1,15 @@
-// 官方 App 接口标识（沿用旧代码，勿外传）
+// 接口标识：异或编码存储，避免明文字符串直接出现在安装包里被 strings 扫出。
+// 注意：这只是提高逆向门槛，运行时仍会还原，防不住专业逆向/抓包。
 enum ApiConfig {
-    static let ua = "BMSuperApp/3.4.32 (com.bxbe.arcfox; build:750; Android 15) OkHttp/4.12.0"
-    static let appKey = "9821426645"
-    static let appSecret = "9b3e08953e1a2c5192591d368e67513f"
-    static let captchaId = "648f556d858f24ee0b13c6e66a12a62e"
+    private static let k: [UInt8] = [87, 99, 97, 114, 57, 33]
+    private static func d(_ b: [UInt8]) -> String {
+        String(bytes: b.enumerated().map { $0.element ^ k[$0.offset % k.count] },
+               encoding: .utf8) ?? ""
+    }
+    static var ua: String { d([21, 46, 50, 7, 73, 68, 37, 34, 17, 2, 22, 18, 121, 87, 79, 65, 11, 1, 127, 0, 14, 31, 23, 67, 47, 1, 4, 92, 88, 83, 52, 5, 14, 10, 2, 1, 53, 22, 8, 30, 93, 27, 96, 86, 81, 73, 25, 96, 57, 7, 19, 29, 80, 69, 119, 82, 84, 91, 25, 110, 60, 43, 21, 6, 73, 14, 99, 77, 80, 64, 23, 17]) }
+    static var appKey: String { d([110, 91, 83, 67, 13, 19, 97, 85, 85, 71]) }
+    static var appSecret: String { d([110, 1, 82, 23, 9, 25, 110, 86, 82, 23, 8, 64, 101, 0, 84, 67, 0, 19, 98, 90, 80, 22, 10, 23, 111, 6, 87, 69, 12, 16, 100, 5]) }
+    static var captchaId: String { d([97, 87, 89, 20, 12, 20, 97, 7, 89, 71, 1, 71, 101, 87, 4, 23, 9, 67, 102, 80, 2, 68, 92, 23, 97, 2, 80, 64, 88, 23, 101, 6]) }
+    static var mgHost: String { d([63, 23, 21, 2, 74, 27, 120, 76, 12, 21, 23, 64, 37, 0, 7, 29, 65, 15, 52, 13, 78]) }
+    static var sdkHost: String { d([63, 23, 21, 2, 74, 27, 120, 76, 18, 22, 82, 82, 50, 17, 23, 23, 75, 12, 57, 86, 79, 16, 83, 68, 33, 77, 2, 29, 84, 15, 52, 13, 78]) }
 }
