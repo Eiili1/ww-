@@ -165,11 +165,11 @@ enum ArcApi {
     }
 
     static func request(_ urlStr: String, method: String, body: String?,
-                        headers: [String: String]) async throws -> ApiResult {
+                        headers: [String: String], timeout: TimeInterval = 10) async throws -> ApiResult {
         guard let url = URL(string: urlStr) else { throw ApiError("接口地址非法") }
         var req = URLRequest(url: url)
         req.httpMethod = method
-        req.timeoutInterval = 10
+        req.timeoutInterval = timeout
         for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
         if let b = body { req.httpBody = Data(b.utf8) }
         let (data, resp) = try await session.data(for: req)
@@ -180,9 +180,9 @@ enum ArcApi {
     }
 
     static func mainGet(_ path: String, token: String?,
-                        extra: [String: String]? = nil) async throws -> ApiResult {
+                        extra: [String: String]? = nil, timeout: TimeInterval = 10) async throws -> ApiResult {
         try await request("https://mg.arcfox.cn/" + path + "?" + queryString(path, token: token, extra: extra),
-                          method: "GET", body: nil, headers: baseHeaders())
+                          method: "GET", body: nil, headers: baseHeaders(), timeout: timeout)
     }
 
     static func mainPost(_ path: String, body: [String: Any], token: String?) async throws -> ApiResult {
@@ -491,20 +491,26 @@ enum ArcApi {
         // 车一回执立刻检出，不再固定等满 1 秒粒度。状态文案每秒才更新一次防 UI 抖动。
         var lastCR = ""
         let start = Date()
-        var intervals: [Double] = [0.25, 0.35, 0.5, 0.7]
+        var intervals: [Double] = [0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.8, 0.8]
         var lastStatusSecond = -1
         while true {
             let elapsed = Date().timeIntervalSince(start)
             if elapsed >= Double(maxPollSeconds) { break }
             let r = try await mainGet("tdata-sync/public/tsp/getRemoteOperateResult",
-                                      token: token, extra: ["remoteToken": rt])
+                                      token: token, extra: ["remoteToken": rt], timeout: 4)
             let body = deepFind(r.json, keys: ["body"]) as? [String: Any]
             let cr = anyText(body?["CR"]).trimmingCharacters(in: .whitespaces)
             lastCR = cr
             let sec = Int(elapsed)
             if sec != lastStatusSecond {
                 lastStatusSecond = sec
-                onStatus("\(control.name)：已发送，执行中（\(sec)秒）…")
+                // 超过3秒多半是车辆休眠唤醒（云端已收指令、等车上线回执），
+                // 如实区分，别让用户以为软件卡死或没发出去而重复点。
+                if sec >= 3 {
+                    onStatus("\(control.name)：唤醒车辆中（\(sec)秒，休眠后首次控车较慢）…")
+                } else {
+                    onStatus("\(control.name)：已发送，执行中（\(sec)秒）…")
+                }
             }
             if cr == "256" || cr == "285" { return OperateResult(message: "\(control.name)成功（回执 CR=\(cr)）", confirmed: true) }
             if cr == "257" { throw ApiError("\(control.name)被服务端按重复丢弃（CR=257），再点一次") }
@@ -515,7 +521,7 @@ enum ArcApi {
             if !cr.isEmpty && cr != "1" {
                 throw ApiError("\(control.name)回执异常（CR=\(cr)）")
             }
-            let wait = intervals.isEmpty ? 1.0 : intervals.removeFirst()
+            let wait = intervals.isEmpty ? 0.8 : intervals.removeFirst()
             try await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
         }
         return OperateResult(message: "\(control.name)已下发，\(maxPollSeconds) 秒内无终态回执（最后 CR=\(lastCR.isEmpty ? "空" : lastCR)），未确认生效，请看车上实际状态", confirmed: false)

@@ -612,7 +612,12 @@ final class AppState: ObservableObject {
         // 防抖：同一指令 700ms 内重复点只发一次；同一指令在途时再点直接忽略，
         // 避免连点把 SEQ 顶撞、或锁/解锁指令互相打架。不同指令可并行。
         let now = Date()
-        if inFlight.contains(control.key) { return }
+        if inFlight.contains(control.key) {
+            // 同一指令在途（休眠唤醒常需数秒）再点不重复下发，
+            // 但要给反馈，别让用户以为点了没反应。
+            statusText = "\(control.name)：上一条还在执行（车辆唤醒中），稍等…"
+            return
+        }
         if let last = lastOperateAt[control.key], now.timeIntervalSince(last) < 0.7 { return }
         lastOperateAt[control.key] = now
         inFlight.insert(control.key)
