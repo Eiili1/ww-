@@ -602,8 +602,7 @@ struct VehiclePage: View {
         return "电量 · \(charge)"
     }
     private func rangeCaption(_ car: CarState) -> String {
-        let temp = car.insideTemp.map { "\(Int($0.rounded()))℃" } ?? "--"
-        return "续航里程 · 车内\(temp) · 空调\(car.acOn == true ? "开启" : "关闭")"
+        return "续航里程"
     }
     private func acCaption(_ car: CarState) -> String {
         let temp = car.insideTemp.map { "\(Int($0.rounded()))℃" } ?? "--"
