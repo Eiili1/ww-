@@ -357,6 +357,13 @@ enum ArcApi {
     //   方向盘加热 CMD=17：开 C=1 P1=20 P2=档位1/2/3 / 关 C=2
     //   后备箱 CMD=20：开 C=1 / 关 C=2
     //   尾翼：只找到蓝牙码 0B01/0B02，远程 CMD 未找到，不接
+    // 以下 2026-12-17 重下北京汽车 App 4.14.0 dex 核实（非猜测）：
+    //   前除霜 CMD=3：开 C=1 / 关 C=2（tvDefrost 点击发
+    //     commandStr 100301/100302，SDK 映射 a.a CMD=3 C=1/2；
+    //     另一套 bqsdk 界面 0x04200001/00、日志名 frontdefrosting 交叉确认）
+    //   后除霜 CMD=22：开 C=1 / 关 C=2（tvBackDefrost 点击发
+    //     10220101/10220102，SDK 映射 CMD=22 C=1/2；bqsdk 0x04400001/00）
+    //   后视镜加热：无独立按钮、未确认与后除霜联动，不冒充后除霜
     // 仍需真机实车验证服务端对 iOS 侧请求一视同仁。
     enum Control {
         case lock(Bool)          // true=锁车 false=解锁
@@ -367,6 +374,8 @@ enum ArcApi {
         case seatVent(level: Int, seat: Int)
         case wheelHeat(level: Int)  // 0=关 1/2/3 档
         case trunk(open: Bool)
+        case frontDefrost(on: Bool)
+        case rearDefrost(on: Bool)
 
         var cmd: String {
             switch self {
@@ -378,6 +387,8 @@ enum ArcApi {
             case .seatVent: return "8"
             case .wheelHeat: return "17"
             case .trunk: return "20"
+            case .frontDefrost: return "3"
+            case .rearDefrost: return "22"
             }
         }
         var body: [String: String] {
@@ -402,6 +413,8 @@ enum ArcApi {
                     : ["C": "2"]
             case .trunk(let open):
                 return ["C": open ? "1" : "2"]
+            case .frontDefrost(let on), .rearDefrost(let on):
+                return ["C": on ? "1" : "2"]
             }
         }
         /// 防抖/在途去重键：同一指令短时间内重复点只发一次
@@ -419,6 +432,8 @@ enum ArcApi {
                 return "\(seat == 2 ? "副驾" : "主驾")座椅通风" + (l > 0 ? "\(l)档" : "关")
             case .wheelHeat(let l): return l > 0 ? "方向盘加热\(l)档" : "关方向盘加热"
             case .trunk(let o): return o ? "开后备箱" : "关后备箱"
+            case .frontDefrost(let o): return o ? "开前除霜" : "关前除霜"
+            case .rearDefrost(let o): return o ? "开后除霜" : "关后除霜"
             }
         }
     }

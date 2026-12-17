@@ -150,7 +150,7 @@ final class AppState: ObservableObject {
         case .window: return "window"
         case .trunk: return "trunk"
         case .find: return "find"
-        case .seatHeat, .seatVent, .wheelHeat: return nil
+        case .seatHeat, .seatVent, .wheelHeat, .frontDefrost, .rearDefrost: return nil
         }
     }
 
@@ -616,7 +616,8 @@ final class AppState: ObservableObject {
     private var lastOperateAt: [String: Date] = [:]
     private var inFlight: Set<String> = []
 
-    func operate(_ control: ArcApi.Control) async {
+    @discardableResult
+    func operate(_ control: ArcApi.Control) async -> Bool {
         // 防抖：同一指令 700ms 内重复点只发一次；同一指令在途时再点直接忽略，
         // 避免连点把 SEQ 顶撞、或锁/解锁指令互相打架。不同指令可并行。
         let now = Date()
@@ -624,9 +625,9 @@ final class AppState: ObservableObject {
             // 同一指令在途（休眠唤醒常需数秒）再点不重复下发，
             // 但要给反馈，别让用户以为点了没反应。
             showTransientStatus("\(control.name)：上一条还在执行（车辆唤醒中），稍等…")
-            return
+            return false
         }
-        if let last = lastOperateAt[control.key], now.timeIntervalSince(last) < 0.7 { return }
+        if let last = lastOperateAt[control.key], now.timeIntervalSince(last) < 0.7 { return false }
         lastOperateAt[control.key] = now
         inFlight.insert(control.key)
         defer { inFlight.remove(control.key) }
@@ -683,7 +684,7 @@ final class AppState: ObservableObject {
         case .ac(let on, _): guardKey = "ac"; guardValue = on
         case .window(let o): guardKey = "window"; guardValue = o
         case .trunk(let o): guardKey = "trunk"; guardValue = o
-        case .find, .seatHeat, .seatVent, .wheelHeat:
+        case .find, .seatHeat, .seatVent, .wheelHeat, .frontDefrost, .rearDefrost:
             guardKey = nil; guardValue = nil
         }
         if let guardKey, let guardValue {
@@ -697,7 +698,7 @@ final class AppState: ObservableObject {
             case .window(let o): c.windowOpen = o
             case .trunk(let o): trunkOpen = o
             case .find: break
-            case .seatHeat, .seatVent, .wheelHeat: break
+            case .seatHeat, .seatVent, .wheelHeat, .frontDefrost, .rearDefrost: break
             }
             car = c
         }
@@ -730,7 +731,7 @@ final class AppState: ObservableObject {
             if seat == 2 { seatHeatPassenger = level } else { seatHeatDriver = level }
         case .seatVent(let level, let seat):
             if seat == 2 { seatVentPassenger = level } else { seatVentDriver = level }
-        case .ac, .lock, .window, .find, .trunk: break
+        case .ac, .lock, .window, .find, .trunk, .frontDefrost, .rearDefrost: break
         }
         do {
             let result = try await ArcApi.operate(control, vin: Prefs.vin) { [weak self] s in
@@ -793,7 +794,7 @@ final class AppState: ObservableObject {
                     persistWidgetSnapshot(snap, previous: before, important: true)
                 }
                 Task { [weak self] in await self?.refresh(silent: true) }
-                return
+                return false
             }
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             showTransientStatus(msg)
@@ -832,6 +833,7 @@ final class AppState: ObservableObject {
                 await self?.refresh(silent: true)
                 if self?.errorText.isEmpty == true { self?.showTransientStatus(msg) }
             }
+            return true
         } catch {
             UINotificationFeedbackGenerator().notificationOccurred(.error)
             // 失败：清保护、档位与锁/空调/车窗回滚到操作前，
@@ -886,6 +888,7 @@ final class AppState: ObservableObject {
             fail(error)
             // 失败后后台刷新，把乐观更新纠正回真实状态
             Task { [weak self] in await self?.refresh(silent: true) }
+            return false
         }
     }
 

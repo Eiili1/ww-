@@ -1031,7 +1031,11 @@ struct AcPage: View {
     @State private var seatSide = 1   // 1=主驾 2=副驾，只展开当前一侧的加热/通风
     @State private var liveTask: Task<Void, Never>?      // 空调页实时刷新轮询
     @State private var tempSendTask: Task<Void, Never>?  // 温度步进防抖下发
-    @State private var placeholderNote = ""              // 前除霜/后视镜加热占位提示
+    // 前/后除霜本机下发值（云端车况暂无除霜状态字段回读，
+    // 与座椅档位同口径：显示的是本机下发、回执确认后的状态）
+    @State private var frontDefrostOn = false
+    @State private var rearDefrostOn = false
+    @State private var defrostSending: Set<String> = []
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 14) {
@@ -1090,6 +1094,24 @@ struct AcPage: View {
         }
     }
 
+    /// 前/后除霜开关：乐观切换、回执未确认/失败回滚，不假装成功。
+    /// 显示状态为本机下发值（云端暂无除霜状态回读）。
+    private func toggleDefrost(front: Bool) {
+        let key = front ? "front" : "rear"
+        guard !defrostSending.contains(key) else { return }
+        let target = front ? !frontDefrostOn : !rearDefrostOn
+        if front { frontDefrostOn = target } else { rearDefrostOn = target }
+        defrostSending.insert(key)
+        Task {
+            let ok = await state.operate(front ? .frontDefrost(on: target)
+                                               : .rearDefrost(on: target))
+            if !ok {
+                if front { frontDefrostOn = !target } else { rearDefrostOn = !target }
+            }
+            defrostSending.remove(key)
+        }
+    }
+
     /// 温度卡（保留之前样式）：设定温度小字、27℃ 大数字左、-/+ 圆钮右、
     /// 车内/车外、实时刷新绿点、开空调/一键降窗双钮并排；实色卡不用玻璃
     private func tempCard(_ car: CarState) -> some View {
@@ -1136,7 +1158,9 @@ struct AcPage: View {
                 }.buttonStyle(GrayPill(on: car.windowOpen == true)).disabled(state.busy)
             }
             // 极速降温/升温：真指令，空调开到极端温度（16℃/32℃）；
-            // 前除霜/后视镜加热：本地指令表无语义核实，不猜编码，占位明示
+            // 前除霜 CMD=3 / 后除霜 CMD=22：2026-12-17 北京汽车 App
+            // 调用处+SDK 映射双核实，真指令。后视镜加热未确认与
+            // 后除霜联动，不冒充，按钮如实叫后除霜
             HStack(spacing: 10) {
                 quickAcBtn(icon: "snowflake", title: "极速降温", sub: "16℃",
                            on: car.acOn == true && state.acTemp == 16) {
@@ -1148,19 +1172,18 @@ struct AcPage: View {
                     state.acTemp = 32
                     Task { await state.operate(.ac(on: true, temp: 32)) }
                 }
-                quickAcBtn(icon: "heat.waves", title: "前除霜", sub: "编码待核实",
-                           on: false) {
-                    placeholderNote = "前除霜：官方有此功能，编码待核实，未下发"
+                quickAcBtn(icon: "heat.waves", title: "前除霜",
+                           sub: defrostSending.contains("front") ? "执行中…"
+                               : (frontDefrostOn ? "已开" : "已关"),
+                           on: frontDefrostOn) {
+                    toggleDefrost(front: true)
                 }
-                quickAcBtn(icon: "rectangle.on.rectangle", title: "后视镜加热", sub: "编码待核实",
-                           on: false) {
-                    placeholderNote = "后视镜加热：官方有此功能，编码待核实，未下发"
+                quickAcBtn(icon: "rectangle.on.rectangle", title: "后除霜",
+                           sub: defrostSending.contains("rear") ? "执行中…"
+                               : (rearDefrostOn ? "已开" : "已关"),
+                           on: rearDefrostOn) {
+                    toggleDefrost(front: false)
                 }
-            }
-            if !placeholderNote.isEmpty {
-                Text(placeholderNote)
-                    .font(.caption).foregroundColor(Color.orange)
-                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
