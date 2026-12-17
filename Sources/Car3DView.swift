@@ -673,12 +673,10 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         let style = p.background.resolved(systemDark: p.systemDark)
         if appliedStyle != style {
             appliedStyle = style
-            let palette = p.background.palette(systemDark: p.systemDark)
-            let img = gradientImage(palette, style: style)
-            scene.background.contents = img
+            scene.background.contents = UIColor.black
             // 环境反射关: 贴图车模会被洗成镀铬斑驳
             // 反射地面颜色跟随背景档位，与渐变下部融合
-            floorMaterial.diffuse.contents = palette.floor
+            floorMaterial.diffuse.contents = UIColor.black
         }
         // 锁车折叠后视镜 / 解锁展开
         let fold: Float = p.locked ? 0.55 : 0.0
@@ -800,12 +798,11 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     /// 远处反射衰减融入背景。换色/旋转倒影自动跟随。
     private func buildGround() {
         let floor = SCNFloor()
-        floor.reflectivity = 0.05
+        floor.reflectivity = 0.0
         floor.reflectionFalloffStart = 1.8
         floor.reflectionFalloffEnd = 5.0
-        floorMaterial.lightingModel = .physicallyBased
-        floorMaterial.diffuse.contents =
-            UIColor(red: 0.05, green: 0.07, blue: 0.11, alpha: 1)
+        floorMaterial.lightingModel = .constant
+floorMaterial.diffuse.contents = UIColor.black
         floorMaterial.roughness.contents = 0.5
         floorMaterial.metalness.contents = 0.0
         floor.materials = [floorMaterial]
@@ -1034,7 +1031,8 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
 
     private func buildCar() {
         // AI 图生3D 车模四视角定版（原UV原贴图, 深玻璃黑顶白车身与预览一致）
-        bodyMaterial = pbr(UIColor.white, roughness: 0.85, metalness: 0.0)
+        bodyMaterial = SCNMaterial()
+        bodyMaterial.lightingModel = .constant // 贴图直出不打光: 法线斑驳不再镀铬
         bodyMaterial.diffuse.contents = CarModelData.makeTexture() ?? UIColor.white
         bodyMaterial.clearCoat.contents = 0.0
         bodyMaterial.specular.contents = UIColor.black

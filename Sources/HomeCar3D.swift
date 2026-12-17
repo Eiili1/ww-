@@ -156,7 +156,7 @@ final class HomeCar3DCoordinator: NSObject {
             Self.cachedGeometry = CarModelData.makeGeometry()
         }
         let bodyMat = SCNMaterial()
-        bodyMat.lightingModel = .physicallyBased
+        bodyMat.lightingModel = .constant // 贴图直出
         bodyMat.diffuse.contents = CarModelData.makeTexture() ?? UIColor.white  // 原贴图外观
         bodyMat.roughness.contents = 0.85
         bodyMat.metalness.contents = 0.0
