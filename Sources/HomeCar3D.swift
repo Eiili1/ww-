@@ -165,9 +165,9 @@ final class HomeCar3DCoordinator: NSObject {
         let glassMat = SCNMaterial()
         glassMat.lightingModel = .physicallyBased
         // 玻璃深色不透明一体(顶点色深色, 不透内饰)
-        glassMat.diffuse.contents = UIColor(white: 0.85, alpha: 1)
+        glassMat.diffuse.contents = UIColor(white: 0.30, alpha: 1)
         glassMat.transparency = 1.0
-        glassMat.roughness.contents = 0.18
+        glassMat.roughness.contents = 0.38
         glassMat.isDoubleSided = true
         glassMat.writesToDepthBuffer = true
         if let geo = Self.cachedGeometry?.copy() as? SCNGeometry {

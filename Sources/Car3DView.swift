@@ -800,7 +800,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     /// 远处反射衰减融入背景。换色/旋转倒影自动跟随。
     private func buildGround() {
         let floor = SCNFloor()
-        floor.reflectivity = 0.16
+        floor.reflectivity = 0.05
         floor.reflectionFalloffStart = 1.8
         floor.reflectionFalloffEnd = 5.0
         floorMaterial.lightingModel = .physicallyBased
@@ -828,7 +828,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         // 停车位线（参考车机原厂场景）：两条纵线 + 车尾横线，贴地薄盒
         let lineMat = SCNMaterial()
         lineMat.lightingModel = .constant
-        lineMat.diffuse.contents = UIColor.white.withAlphaComponent(0.55)
+        lineMat.diffuse.contents = UIColor.white.withAlphaComponent(0.22)
         lineMat.isDoubleSided = true
         func parkingLine(_ w: CGFloat, _ l: CGFloat, _ pos: SCNVector3) {
             let g = SCNBox(width: w, height: 0.004, length: l,
@@ -839,9 +839,9 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             n.position = pos
             scene.rootNode.addChildNode(n)
         }
-        parkingLine(5.9, 0.10, SCNVector3(0, 0.012, 1.35))
-        parkingLine(5.9, 0.10, SCNVector3(0, 0.012, -1.35))
-        parkingLine(0.10, 2.80, SCNVector3(-2.95, 0.012, 0))
+        parkingLine(5.9, 0.045, SCNVector3(0, 0.012, 1.35))
+        parkingLine(5.9, 0.045, SCNVector3(0, 0.012, -1.35))
+        parkingLine(0.045, 2.80, SCNVector3(-2.95, 0.012, 0))
     }
 
     // MARK: 材质
@@ -1042,11 +1042,11 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         // 不透明、不透内饰, 低粗糙度出玻璃高光, 与四视角版一致
         let glassMaterial = SCNMaterial()
         glassMaterial.lightingModel = .physicallyBased
-        glassMaterial.diffuse.contents = UIColor(white: 0.85, alpha: 1)
+        glassMaterial.diffuse.contents = UIColor(white: 0.30, alpha: 1)
         glassMaterial.transparency = 1.0
-        glassMaterial.roughness.contents = 0.18
+        glassMaterial.roughness.contents = 0.38
         glassMaterial.metalness.contents = 0.0
-        glassMaterial.clearCoat.contents = 0.25
+        glassMaterial.clearCoat.contents = 0.0
         glassMaterial.clearCoatRoughness.contents = 0.25
         glassMaterial.isDoubleSided = true
         glassMaterial.writesToDepthBuffer = true
