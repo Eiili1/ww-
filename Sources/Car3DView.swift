@@ -116,6 +116,7 @@ struct Car3DPage: View {
     @AppStorage("car3d.background.v4") private var backgroundIndex = Car3DBackground.sunset.rawValue
     @State private var mode: Car3DMode = .rotate
     @State private var confirm: ConfirmKind?
+    @State private var confirmPoint: CGPoint = .zero // 点击部位屏幕坐标，弹窗锚点
     @State private var brushIndex = 0
     @State private var brushSize: Double = 8
     @State private var sticker: String?
@@ -169,8 +170,10 @@ struct Car3DPage: View {
                          windowOpen: car?.windowOpen ?? false,
                          charging: car?.charging ?? false,
                          clearToken: clearToken,
-                         onPartTap: { handlePartTap($0) },
-                         onWindowSwipe: { open in confirm = .window(open) },
+                         onPartTap: { handlePartTap($0, at: $1) },
+                         onWindowSwipe: { open, pt in
+                             confirmPoint = pt; confirm = .window(open)
+                         },
                          onGraffitiSaved: { graffitiNote = "涂鸦已保存" })
                 .ignoresSafeArea()
             VStack(spacing: 10) {
@@ -197,11 +200,23 @@ struct Car3DPage: View {
         .navigationBarBackButtonHidden(true)
         .onAppear { state.immersive3D = true }
         .onDisappear { state.immersive3D = false }
-        .confirmationDialog(confirmTitle, isPresented: Binding(
-            get: { confirm != nil }, set: { if !$0 { confirm = nil } }),
-            titleVisibility: .visible) {
-            Button(confirmActionTitle) { runConfirm() }
-            Button("取消", role: .cancel) { confirm = nil }
+        // 确认弹窗跟随点击部位：隐形锚点放在点击处上方 18pt，
+        // popover 在锚点上方弹出、箭头朝下指点击处且不压部位
+        .overlay {
+            GeometryReader { _ in
+                Color.clear
+                    .frame(width: 1, height: 1)
+                    .position(x: confirmPoint.x, y: confirmPoint.y - 18)
+                    .popover(isPresented: Binding(
+                        get: { confirm != nil },
+                        set: { if !$0 { confirm = nil } }),
+                        attachmentAnchor: .point(UnitPoint(x: 0.5, y: 0.5)),
+                        arrowEdge: .bottom) {
+                        confirmPopover
+                    }
+            }
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
         }
     }
 
@@ -393,7 +408,31 @@ struct Car3DPage: View {
         }
     }
 
-    private func handlePartTap(_ part: String) {
+    private var confirmPopover: some View {
+        VStack(spacing: 12) {
+            Text(confirmTitle)
+                .font(.headline).foregroundColor(Theme.ink)
+                .multilineTextAlignment(.center)
+            Button { runConfirm() } label: {
+                Text(confirmActionTitle)
+                    .font(.body.weight(.semibold)).foregroundColor(.white)
+                    .frame(maxWidth: .infinity).padding(.vertical, 13)
+                    .background(Theme.mint, in: RoundedRectangle(cornerRadius: 12))
+            }
+            Button { confirm = nil } label: {
+                Text("取消")
+                    .font(.body.weight(.semibold)).foregroundColor(Theme.mint)
+                    .frame(maxWidth: .infinity).padding(.vertical, 13)
+                    .background(Theme.tile, in: RoundedRectangle(cornerRadius: 12))
+            }
+        }
+        .padding(16)
+        .frame(width: 260)
+        .presentationCompactAdaptation(.popover)
+    }
+
+    private func handlePartTap(_ part: String, at point: CGPoint) {
+        confirmPoint = point
         switch part {
         case "door": confirm = .lockToggle
         case "window": confirm = .window(!(car?.windowOpen ?? false))
@@ -419,8 +458,8 @@ struct CarSceneView: UIViewRepresentable {
     var windowOpen: Bool
     var charging: Bool
     var clearToken: Int
-    var onPartTap: (String) -> Void
-    var onWindowSwipe: (Bool) -> Void
+    var onPartTap: (String, CGPoint) -> Void
+    var onWindowSwipe: (Bool, CGPoint) -> Void
     var onGraffitiSaved: () -> Void
 
     func makeCoordinator() -> CarSceneCoordinator {
@@ -492,7 +531,7 @@ enum CarSceneCache {
             paint: paint.ui, background: background, systemDark: systemDark,
             mode: .rotate, brushIndex: 0, brushSize: 8, sticker: nil,
             locked: true, windowOpen: false, charging: false, clearToken: 0,
-            onPartTap: { _ in }, onWindowSwipe: { _ in },
+            onPartTap: { _, _ in }, onWindowSwipe: { _, _ in },
             onGraffitiSaved: {}))
         // 预渲染一帧：prepare 预编译 shader/上传贴图，snapshot 走完整
         // 渲染管线（含阴影/反射/MSAA），进页第一帧不再现编译
@@ -1361,7 +1400,7 @@ floorMaterial.diffuse.contents = UIColor.black
                         && abs(loc.y - panStartPoint.y) > abs(loc.x - panStartPoint.x) {
                 // 玻璃上下滑：下滑开窗 / 上滑关窗（只触发一次）
                 panStartPart = nil
-                p.onWindowSwipe(loc.y > panStartPoint.y)
+                p.onWindowSwipe(loc.y > panStartPoint.y, panStartPoint)
             } else {
                 yaw -= dx * 0.009
                 pitch -= dy * 0.007
@@ -1410,7 +1449,7 @@ floorMaterial.diffuse.contents = UIColor.black
             return
         }
         if p.mode == .control, let part = partAt(loc) {
-            p.onPartTap(part)
+            p.onPartTap(part, loc)
         }
     }
 
