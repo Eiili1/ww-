@@ -229,12 +229,13 @@ final class AppState: ObservableObject {
         WidgetCenter.shared.reloadTimelines(ofKind: "WCarWidget")
     }
 
-    /// 普通变化（电量/续航/胎压等）合并节流：60 秒内只安排一次延迟
+    /// 普通变化（电量/续航/胎压等）合并节流：15 秒内只安排一次延迟
     /// reload，不丢更新；期间有重要变化或切后台会立即 reload 并取消它。
+    /// （原 60 秒延迟实测小组件位置/数据明显滞后，缩短。）
     private func scheduleWidgetReload() {
         guard pendingWidgetReloadTask == nil else { return }
         pendingWidgetReloadTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 60_000_000_000)
+            try? await Task.sleep(nanoseconds: 15_000_000_000)
             guard !Task.isCancelled else { return }
             self?.pendingWidgetReloadTask = nil
             self?.reloadWidgetNow()
@@ -257,13 +258,9 @@ final class AppState: ObservableObject {
         if important && displayChanged {
             reloadWidgetNow()
         } else if force {
-            // 切后台：刚 reload 过且显示没变就跳过，省预算；
-            // 显示变了、或距上次 reload 已久，强制 reload 一次，
-            // 保证退回主页看到最新按钮状态
-            let recent = lastWidgetReloadAt.map {
-                Date().timeIntervalSince($0) < 30
-            } ?? false
-            if displayChanged || !recent { reloadWidgetNow() }
+            // 切后台强制 reload（实测跳过会让小组件滞后到下次刷新）：
+            // 退回主页立刻看到最新位置/数据/按钮状态
+            reloadWidgetNow()
         } else if displayChanged {
             scheduleWidgetReload()
         }
@@ -340,9 +337,11 @@ final class AppState: ObservableObject {
             || snap.trunkOpen != previous.trunkOpen
             || snap.charging != previous.charging
             || snap.ready != previous.ready
+        // 手动/冷启动刷新（reloadNow）强制落盘+reload，哪怕数值没变，
+        // 小组件更新时间也跟上，不再等下一次变化才同步
         persistWidgetSnapshot(snap, previous: previous,
                               important: reloadNow || importantChanged,
-                              force: force)
+                              force: force || reloadNow)
     }
 
     /// App 切到 inactive/background 时强制同步一次：
@@ -353,17 +352,14 @@ final class AppState: ObservableObject {
     }
 
     /// 逆地理编码地址写进小组件快照（小组件位置行显示）。
-    /// 地址变化不频繁，但刚 reload 过就延迟合并，省预算。
+    /// 地址变化不频繁，立即 reload（原节流延迟实测位置明显滞后）。
     func updateWidgetAddress(_ address: String) {
         guard !address.isEmpty else { return }
         let previous = CarSnapshot.load()
         guard previous.address != address else { return }
         var snap = previous
         snap.address = address
-        let recent = lastWidgetReloadAt.map {
-            Date().timeIntervalSince($0) < 10
-        } ?? false
-        persistWidgetSnapshot(snap, previous: previous, important: !recent)
+        persistWidgetSnapshot(snap, previous: previous, important: true)
     }
 
     /// 是否任务取消（下拉刷新松手/切页/回后台都会取消请求，不是真错误）
