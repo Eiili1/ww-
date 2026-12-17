@@ -156,17 +156,10 @@ final class HomeCar3DCoordinator: NSObject {
             Self.cachedGeometry = CarModelData.makeGeometry()
         }
         if let geo = Self.cachedGeometry?.copy() as? SCNGeometry {
-            geo.materials = [CarModelData.bodyMaterial(),
-                             CarModelData.glassMaterial()]
+            geo.materials = CarModelData.materials(
+                body: CarModelData.bodyMaterial())
             scene.rootNode.addChildNode(SCNNode(geometry: geo))
-            // 座舱深色核心体填玻璃缺口（与 3D 页一致）
-            let core = SCNSphere(radius: 1.0)
-            core.segmentCount = 48
-            core.materials = [CarModelData.glassMaterial()]
-            let coreNode = SCNNode(geometry: core)
-            coreNode.position = SCNVector3(-0.30, 1.00, 0)
-            coreNode.scale = SCNVector3(1.62, 0.44, 0.74)
-            scene.rootNode.addChildNode(coreNode)
+            // 高模自带真内饰、玻璃半透明，不再叠座舱暗芯
         }
         // 四轮：轮心按模型低点簇反推 x=±1.47、r=0.345（轴距2.94）
         for x: Float in [1.47, -1.47] {

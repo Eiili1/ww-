@@ -1071,85 +1071,6 @@ floorMaterial.diffuse.contents = UIColor.black
         return parent
     }
 
-    /// 座舱暗芯：纵剖面放样体，顶线逐段内收于车顶/前挡轮廓之下，
-    /// 横截面顶部收窄、腰线处最宽，整体藏在玻璃house内侧填缺口。
-    private func cabinCoreNode() -> SCNNode {
-        // (x, 顶高, 宽度系数)：顶高按模型实测轮廓内收 0.03~0.06
-        let sections: [(Float, Float, Float)] = [
-            (-2.02, 1.14, 0.70), (-1.85, 1.24, 0.84), (-1.60, 1.32, 0.92),
-            (-1.30, 1.40, 0.97), (-0.90, 1.44, 1.00), (-0.40, 1.45, 1.00),
-            (0.00, 1.43, 1.00), (0.25, 1.37, 0.98), (0.45, 1.27, 0.94),
-            (0.65, 1.13, 0.88), (0.85, 1.02, 0.80), (1.02, 0.97, 0.68),
-        ]
-        // 半截面轮廓 (半宽 z, 高度比例)，底边 y=0.70
-        let half: [(Float, Float)] = [
-            (0.00, 1.00), (0.30, 0.99), (0.50, 0.93), (0.58, 0.82),
-            (0.66, 0.62), (0.72, 0.38), (0.72, 0.00),
-        ]
-        let outline: [(Float, Float)] =
-            half.dropFirst().reversed().map { (-$0.0, $0.1) } + half
-        let m = outline.count
-        var vertices: [SCNVector3] = []
-        for (x, top, w) in sections {
-            for (z, frac) in outline {
-                vertices.append(SCNVector3(x, 0.70 + (top - 0.70) * frac, z * w))
-            }
-        }
-        var indices: [Int32] = []
-        for i in 0..<(sections.count - 1) {
-            for j in 0..<(m - 1) {
-                let a = Int32(i * m + j), b = a + Int32(m)
-                indices += [a, b, a + 1, b, b + 1, a + 1]
-            }
-            let a = Int32(i * m), b = a + Int32(m)
-            let c = Int32(i * m + m - 1), e = c + Int32(m)
-            indices += [a, c, b, c, e, b] // 底面
-        }
-        for (si, flip) in [(0, true), (sections.count - 1, false)] {
-            let base = si * m
-            var center = SCNVector3(0, 0, 0)
-            for j in 0..<m {
-                center.x += vertices[base + j].x / Float(m)
-                center.y += vertices[base + j].y / Float(m)
-                center.z += vertices[base + j].z / Float(m)
-            }
-            let ci = Int32(vertices.count)
-            vertices.append(center)
-            for j in 0..<(m - 1) {
-                let a = Int32(base + j)
-                indices += flip ? [ci, a + 1, a] : [ci, a, a + 1]
-            }
-        }
-        // 平滑法线（面法线按顶点累加）
-        var normals = [SCNVector3](repeating: SCNVector3(0, 0, 0),
-                                    count: vertices.count)
-        for t in stride(from: 0, to: indices.count, by: 3) {
-            let ia = Int(indices[t]), ib = Int(indices[t + 1]), ic = Int(indices[t + 2])
-            let a = vertices[ia], b = vertices[ib], c = vertices[ic]
-            let u = SCNVector3(b.x - a.x, b.y - a.y, b.z - a.z)
-            let v = SCNVector3(c.x - a.x, c.y - a.y, c.z - a.z)
-            let fn = SCNVector3(u.y * v.z - u.z * v.y,
-                                u.z * v.x - u.x * v.z,
-                                u.x * v.y - u.y * v.x)
-            for i in [ia, ib, ic] {
-                normals[i].x += fn.x; normals[i].y += fn.y; normals[i].z += fn.z
-            }
-        }
-        normals = normals.map { n in
-            let l = max(sqrt(n.x * n.x + n.y * n.y + n.z * n.z), 1e-9)
-            return SCNVector3(n.x / l, n.y / l, n.z / l)
-        }
-        let geo = SCNGeometry(
-            sources: [SCNGeometrySource(vertices: vertices),
-                      SCNGeometrySource(normals: normals)],
-            elements: [SCNGeometryElement(indices: indices,
-                                          primitiveType: .triangles)])
-        geo.materials = [CarModelData.glassMaterial()]
-        let node = SCNNode(geometry: geo)
-        node.name = "interior"
-        return node
-    }
-
     private func buildCar() {
         // AI 图生3D 车模四视角定版（原UV原贴图, 深玻璃黑顶白车身与预览一致）
         bodyMaterial = CarModelData.bodyMaterial() // PBR清漆展厅漆面
@@ -1157,15 +1078,12 @@ floorMaterial.diffuse.contents = UIColor.black
             Self.cachedGeometry = CarModelData.makeGeometry()
         }
         if let geo = Self.cachedGeometry {
-            geo.materials = [bodyMaterial, CarModelData.glassMaterial()]
+            geo.materials = CarModelData.materials(body: bodyMaterial)
             let node = SCNNode(geometry: geo)
             node.name = "body"
             node.castsShadow = true
             carNode.addChildNode(node)
-            // 座舱深色核心体：填玻璃几何缺口，透过缺口只见深色，
-            // 与玻璃house一体不透内饰。按座舱纵剖面放样（顶线内收于
-            // 车顶/前挡/后挡轮廓），旧椭球前部高出前挡形成黑包，已弃。
-            carNode.addChildNode(cabinCoreNode())
+            // 高模自带真内饰、玻璃半透明，不再叠座舱暗芯（会挡内饰）
         } else {
             // 模型解码失败兜底（界面可见，不空白）
             let fallback = box(4.82, 1.1, 1.93,
@@ -1201,7 +1119,7 @@ floorMaterial.diffuse.contents = UIColor.black
         let cl = SCNSphere(radius: 0.035)
         cl.materials = [clMat]
         let clNode = SCNNode(geometry: cl)
-        clNode.position = SCNVector3(-1.72, 0.86, 0.94)
+        clNode.position = SCNVector3(-1.56, 1.00, -0.93)
         clNode.isHidden = true
         carNode.addChildNode(clNode)
         chargeLight = clNode

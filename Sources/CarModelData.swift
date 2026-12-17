@@ -1,67 +1,74 @@
-import CoreImage
 import Foundation
 import SceneKit
 import UIKit
 
-/// AI 图生3D 车模（腾讯混元3D 多视角 V3.6，24款阿尔法S5 白车黑顶）四视角定版：
-/// 可见外壳保留原三角面/原UV/原贴图，UV感知聚类减面 516699顶点/678030面，
-/// 深色玻璃/黑顶/白车身与四视角预览一致，无顶点色无玻璃壳。
-/// 比例真车 4.82×1.48×1.93m，车头 +X、车底 y=0。单元素单贴图材质。
-/// 编码：位置12bit+UV12bit+八面体法线+索引差分varint，zlib+base64 分片。
+/// 高模车模（Blender 高模逐件减面：392234顶点/740541面，24款阿尔法S5
+/// 白车黑顶绿卡钳、真内饰透玻璃）。材质按面类别合并为 15 类多元素渲染：
+/// 车漆单独乘色换色，玻璃半透明，内饰/轮毂/灯组各归其类，无贴图。
+/// 比例真车 4.80×1.53×2.10m（含后视镜），车头 +X、车底 y=0。
+/// 编码：位置12bit+八面体法线+面类别4bit+索引差分varint，zlib+base64 分片。
 enum CarModelData {
-    static let vertexCount = 516699
-    static let faceCount = 678030
+    static let vertexCount = 392234
+    static let faceCount = 740541
+    /// 元素顺序：玻璃(1)放最后，保证半透明混合盖在内饰之上
+    static let elementOrder = [0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 1]
     static var parts: [String] {
         CarModelData2.parts + CarModelData3.parts + CarModelData4.parts
             + CarModelData5.parts + CarModelData6.parts
             + CarModelData7.parts + CarModelData8.parts
     }
 
-    static func makeTexture() -> UIImage? {
-        // 展厅贴图已离线重刷为干净底色（纯白漆/深玻璃），直出不滤镜，
-        // 光泽靠 PBR 清漆+环境反射，不再曝光洗白
-        guard let data = Data(base64Encoded: CarModelTexture.parts.joined())
-        else { return nil }
-        return UIImage(data: data)
-    }
-
-    /// 车身材质：PBR + 清漆层，漆面有环境反射光泽（展厅质感）
-    static func bodyMaterial() -> SCNMaterial {
+    private static func pbr(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat,
+                            rough: CGFloat, metal: CGFloat = 0,
+                            alpha: CGFloat = 1) -> SCNMaterial {
         let m = SCNMaterial()
         m.lightingModel = .physicallyBased
-        m.diffuse.contents = makeTexture() ?? UIColor.white
-        m.roughness.contents = 0.27
-        m.metalness.contents = 0.0
+        m.diffuse.contents = UIColor(red: r, green: g, blue: b, alpha: alpha)
+        m.roughness.contents = rough
+        m.metalness.contents = metal
+        m.isDoubleSided = true
+        return m
+    }
+
+    /// 车身材质：PBR + 清漆层，白色底乘车漆色换色
+    static func bodyMaterial() -> SCNMaterial {
+        let m = pbr(0.96, 0.97, 0.98, rough: 0.27)
         m.clearCoat.contents = 1.0
         m.clearCoatRoughness.contents = 0.05
-        m.isDoubleSided = true
         return m
     }
 
-    /// 玻璃house材质：深邃蓝黑、低粗糙高清漆，环境反射勾轮廓，一体不透内饰
+    /// 玻璃材质：深邃蓝黑半透明，透见真内饰
     static func glassMaterial() -> SCNMaterial {
-        let m = SCNMaterial()
-        m.lightingModel = .physicallyBased
-        m.diffuse.contents = UIColor(red: 0.015, green: 0.025, blue: 0.040, alpha: 1)
-        m.roughness.contents = 0.06
-        m.metalness.contents = 0.0
+        let m = pbr(0.03, 0.05, 0.07, rough: 0.06, alpha: 0.58)
         m.clearCoat.contents = 1.0
         m.clearCoatRoughness.contents = 0.04
-        m.isDoubleSided = true
+        m.isDoubleSided = false
+        m.transparencyMode = .dualLayer
+        m.writesToDepthBuffer = false
         return m
     }
 
-    /// 玻璃面掩码（与编码面序一致）
-    static func glassMask() -> [Bool]? {
-        guard let packed = Data(base64Encoded: CarModelGlass.parts.joined()),
-              packed.count > 6,
-              let raw = try? (packed.subdata(in: 2..<(packed.count - 4)) as NSData)
-                  .decompressed(using: .zlib) as Data,
-              raw.count * 8 >= faceCount
-        else { return nil }
-        return (0..<faceCount).map { i in
-            (raw[i / 8] >> UInt8(7 - i % 8)) & 1 == 1
-        }
+    /// 15 类材质，顺序与 elementOrder 对应；body 为可换色的车漆材质实例
+    static func materials(body: SCNMaterial) -> [SCNMaterial] {
+        let byClass: [Int: SCNMaterial] = [
+            0: body,
+            1: glassMaterial(),
+            2: pbr(0.035, 0.037, 0.042, rough: 0.62),          // 黑饰件/轮胎
+            3: pbr(0.78, 0.82, 0.86, rough: 0.18, metal: 0.9), // 镀铬/明银
+            4: pbr(0.16, 0.18, 0.21, rough: 0.30, metal: 0.75), // 枪灰/轮毂
+            5: pbr(0.45, 0.02, 0.03, rough: 0.25, metal: 0.2), // 红灯
+            6: pbr(0.45, 0.78, 0.08, rough: 0.30, metal: 0.1), // 绿卡钳
+            7: pbr(0.78, 0.75, 0.70, rough: 0.55),             // 内饰浅色
+            8: pbr(0.05, 0.055, 0.065, rough: 0.50),           // 内饰深色
+            9: pbr(0.62, 0.66, 0.70, rough: 0.30, metal: 0.7), // 内饰金属
+            10: pbr(0.62, 0.72, 0.78, rough: 0.20, metal: 0.3), // 光导
+            11: pbr(0.04, 0.045, 0.06, rough: 0.12, metal: 0.2), // 灯罩烟晶
+            12: pbr(0.82, 0.84, 0.86, rough: 0.35, metal: 0.2), // 牌板
+            13: pbr(0.42, 0.45, 0.49, rough: 0.32, metal: 0.5), // 冰银饰条
+            14: pbr(0.02, 0.022, 0.03, rough: 0.16, metal: 0.1), // 曜石黑/黑顶
+        ]
+        return elementOrder.map { byClass[$0] ?? body }
     }
 
     static func makeGeometry() -> SCNGeometry? {
@@ -70,22 +77,24 @@ enum CarModelData {
                   .decompressed(using: .zlib) as Data
         else { return nil }
         let nv = vertexCount, nf = faceCount
-        let posLoBytes = nv * 4, posHiBytes = nv, uvBytes = nv * 4, nrmBytes = nv * 2
-        let idxOff = posLoBytes + posHiBytes + uvBytes + nrmBytes
+        let posLoBytes = nv * 4, posHiBytes = nv, nrmBytes = nv * 2
+        let clsBytes = (nf + 1) / 2
+        let idxOff = posLoBytes + posHiBytes + nrmBytes + clsBytes
         guard raw.count > idxOff else { return nil }
         var positions = [Float](repeating: 0, count: nv * 3)
         var normals = [Float](repeating: 0, count: nv * 3)
-        var texcoords = [Float](repeating: 0, count: nv * 2)
         var indices = [UInt32](repeating: 0, count: nf * 3)
+        var faceClass = [UInt8](repeating: 0, count: nf)
         raw.withUnsafeBytes { buf in
             let base = buf.baseAddress!
             let posLo = base.assumingMemoryBound(to: UInt32.self)
             let posHi = (base + posLoBytes).assumingMemoryBound(to: UInt8.self)
-            let uvP = (base + posLoBytes + posHiBytes).assumingMemoryBound(to: UInt32.self)
-            let nq = (base + posLoBytes + posHiBytes + uvBytes)
+            let nq = (base + posLoBytes + posHiBytes)
                 .assumingMemoryBound(to: Int8.self)
-            let lo: [Float] = [-2.41, 0, -0.965]
-            let span: [Float] = [4.82, 1.48, 1.93]
+            let clsP = (base + posLoBytes + posHiBytes + nrmBytes)
+                .assumingMemoryBound(to: UInt8.self)
+            let lo: [Float] = [-2.41, 0, -1.05]
+            let span: [Float] = [4.82, 1.54, 2.10]
             for i in 0..<nv {
                 let w = posLo[i]
                 let qx = Float(w & 0xFFF), qy = Float((w >> 12) & 0xFFF)
@@ -93,9 +102,6 @@ enum CarModelData {
                 positions[i * 3] = lo[0] + qx / 4095 * span[0]
                 positions[i * 3 + 1] = lo[1] + qy / 4095 * span[1]
                 positions[i * 3 + 2] = lo[2] + qz / 4095 * span[2]
-                let uw = uvP[i]
-                texcoords[i * 2] = Float(uw & 0xFFF) / 4095
-                texcoords[i * 2 + 1] = Float((uw >> 12) & 0xFFF) / 4095
                 var ox = Float(nq[i * 2]) / 127, oy = Float(nq[i * 2 + 1]) / 127
                 var oz = 1 - abs(ox) - abs(oy)
                 if oz < 0 {
@@ -107,6 +113,10 @@ enum CarModelData {
                 normals[i * 3] = ox * il
                 normals[i * 3 + 1] = oy * il
                 normals[i * 3 + 2] = oz * il
+            }
+            for t in 0..<nf {
+                let b = clsP[t / 2]
+                faceClass[t] = t % 2 == 0 ? (b & 0x0F) : (b >> 4)
             }
             var ptr = base + idxOff
             let end = base + raw.count
@@ -141,8 +151,6 @@ enum CarModelData {
                                   dataOffset: 0, dataStride: components * 4)
             }
         }
-        // 双元素：车身面（贴图）+ 玻璃面（深色材质），玻璃不靠贴图刷，
-        // 内饰面与车漆共用贴图岛也不会透乱纹
         func element(_ idx: [UInt32]) -> SCNGeometryElement {
             idx.withUnsafeBufferPointer { buf in
                 SCNGeometryElement(
@@ -151,24 +159,14 @@ enum CarModelData {
                     primitiveCount: idx.count / 3, bytesPerIndex: 4)
             }
         }
-        var elements = [element(indices)]
-        if let mask = glassMask() {
-            var bodyIdx: [UInt32] = []
-            var glassIdx: [UInt32] = []
-            bodyIdx.reserveCapacity(nf * 2)
-            glassIdx.reserveCapacity(nf)
-            for t in 0..<nf {
-                if mask[t] {
-                    glassIdx.append(contentsOf: indices[(t * 3)..<(t * 3 + 3)])
-                } else {
-                    bodyIdx.append(contentsOf: indices[(t * 3)..<(t * 3 + 3)])
-                }
-            }
-            elements = [element(bodyIdx), element(glassIdx)]
+        var buckets: [Int: [UInt32]] = [:]
+        for t in 0..<nf {
+            buckets[Int(faceClass[t]), default: []]
+                .append(contentsOf: indices[(t * 3)..<(t * 3 + 3)])
         }
+        let elements = elementOrder.map { element(buckets[$0] ?? []) }
         return SCNGeometry(sources: [source(positions, .vertex, 3),
-                                     source(normals, .normal, 3),
-                                     source(texcoords, .texcoord, 2)],
+                                     source(normals, .normal, 3)],
                            elements: elements)
     }
 }
