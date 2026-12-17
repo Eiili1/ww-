@@ -550,7 +550,6 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     private static var gradientCache: [String: UIImage] = [:]
     /// 模型几何/贴图缓存：解码只做一次
     private static var cachedGeometry: SCNGeometry?
-    private static var cachedTexture: UIImage?
     private var graffiti: [GraffitiPoint3D] = []
 
     // MARK: 建场景
@@ -659,7 +658,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     func apply(_ p: CarSceneView) {
         let first = props == nil
         props = p
-        // AI 车模 UV 贴图乘车漆色：与白各半混合，玻璃/轮毂不被压黑。
+        // AI 车模顶点色乘车漆色：与白各半混合，玻璃/轮毂不被压黑。
         // 车漆没变不重设材质（apply 每次 SwiftUI 更新都会进来）
         var r: CGFloat = 1, g: CGFloat = 1, b: CGFloat = 1, a: CGFloat = 1
         p.paint.getRed(&r, green: &g, blue: &b, alpha: &a)
@@ -1034,32 +1033,23 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     }
 
     private func buildCar() {
-        // AI 图生3D 车模（CarModelData 内嵌，UV 贴图外观，极狐白不乘色）
+        // AI 图生3D 车模 cl12（CarModelData 内嵌，顶点色外观，diffuse 白不乘色）
         bodyMaterial = pbr(UIColor.white, roughness: 0.42, metalness: 0.0)
-        if Self.cachedTexture == nil {
-            Self.cachedTexture = CarModelData.makeTexture()
-        }
-        if let tex = Self.cachedTexture {
-            bodyMaterial.diffuse.contents = tex
-            bodyMaterial.diffuse.mipFilter = .linear
-            bodyMaterial.diffuse.minificationFilter = .linear
-            bodyMaterial.diffuse.magnificationFilter = .linear
-        }
         bodyMaterial.clearCoat.contents = 0.35
         bodyMaterial.clearCoatRoughness.contents = 0.28
         bodyMaterial.isDoubleSided = true
-        // 玻璃独立透明材质(几何第2元素, 模型自身玻璃面分类):
-        // 深灰半透明(不透明度0.38), 前挡/侧窗/全景天幕透见白座椅/方向盘, 黑顶侧围/柱仍不透明
+        // 玻璃深色不透明一体(几何第2元素, 顶点色本身深色, diffuse 略压暗):
+        // 不透明、不透内饰, 低粗糙度出玻璃高光, 与四视角版一致
         let glassMaterial = SCNMaterial()
         glassMaterial.lightingModel = .physicallyBased
-        glassMaterial.diffuse.contents = UIColor(red: 0.18, green: 0.22, blue: 0.25, alpha: 1)
-        glassMaterial.transparency = 0.38
+        glassMaterial.diffuse.contents = UIColor(white: 0.85, alpha: 1)
+        glassMaterial.transparency = 1.0
         glassMaterial.roughness.contents = 0.18
         glassMaterial.metalness.contents = 0.0
         glassMaterial.clearCoat.contents = 0.25
         glassMaterial.clearCoatRoughness.contents = 0.25
         glassMaterial.isDoubleSided = true
-        glassMaterial.writesToDepthBuffer = false
+        glassMaterial.writesToDepthBuffer = true
         if Self.cachedGeometry == nil {
             Self.cachedGeometry = CarModelData.makeGeometry()
         }
@@ -1069,7 +1059,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             node.name = "body"
             node.castsShadow = true
             carNode.addChildNode(node)
-            buildInterior()
+            // 玻璃深色一体不透内饰, 不再建程序内饰
         } else {
             // 模型解码失败兜底（界面可见，不空白）
             let fallback = box(4.82, 1.1, 1.93,

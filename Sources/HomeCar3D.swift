@@ -48,7 +48,6 @@ final class HomeCar3DCoordinator: NSObject {
 
     // 模型几何/贴图只解码一次（与 3D 页各自缓存，互不影响材质）
     private static var cachedGeometry: SCNGeometry?
-    private static var cachedTexture: UIImage?
 
     // 跑动速度：地面虚线 4.5m/s 向车尾，轮角速度 = v/r 与之匹配
     private static let speed: Float = 4.5
@@ -153,28 +152,24 @@ final class HomeCar3DCoordinator: NSObject {
     // MARK: 车身 + 程序轮
 
     private func buildCar() {
-        if Self.cachedTexture == nil {
-            Self.cachedTexture = CarModelData.makeTexture()
-        }
         if Self.cachedGeometry == nil {
             Self.cachedGeometry = CarModelData.makeGeometry()
         }
         let bodyMat = SCNMaterial()
         bodyMat.lightingModel = .physicallyBased
-        bodyMat.diffuse.contents = Self.cachedTexture ?? UIColor.white
-        bodyMat.diffuse.mipFilter = .linear
+        bodyMat.diffuse.contents = UIColor.white  // 顶点色外观
         bodyMat.roughness.contents = 0.30
         bodyMat.clearCoat.contents = 0.75
         bodyMat.clearCoatRoughness.contents = 0.16
         bodyMat.isDoubleSided = true
         let glassMat = SCNMaterial()
         glassMat.lightingModel = .physicallyBased
-        glassMat.diffuse.contents = UIColor(red: 0.40, green: 0.48,
-                                            blue: 0.49, alpha: 1)
-        glassMat.transparency = 0.42
-        glassMat.roughness.contents = 0.06
+        // 玻璃深色不透明一体(顶点色深色, 不透内饰)
+        glassMat.diffuse.contents = UIColor(white: 0.85, alpha: 1)
+        glassMat.transparency = 1.0
+        glassMat.roughness.contents = 0.18
         glassMat.isDoubleSided = true
-        glassMat.writesToDepthBuffer = false
+        glassMat.writesToDepthBuffer = true
         if let geo = Self.cachedGeometry?.copy() as? SCNGeometry {
             geo.materials = [bodyMat, glassMat]
             scene.rootNode.addChildNode(SCNNode(geometry: geo))
