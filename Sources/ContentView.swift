@@ -5,6 +5,49 @@ import CoreLocation
 import MapKit
 import Charts
 
+/// 坐标转换：车端上报原始 GPS（WGS-84）；官方/车机走高德 GCJ-02，
+/// 苹果中国区地图瓦片与逆地理同样是 GCJ-02 口径且 MapKit 不自动转换，
+/// 原始坐标直喂会偏几百米、路名与官方对不上。显示/逆地理前统一
+/// WGS-84 → GCJ-02（标准 eviltransform 公式），存储仍保留原始坐标。
+enum CoordinateTransform {
+    static func wgs84ToGCJ02(lat: Double, lon: Double)
+        -> CLLocationCoordinate2D {
+        // 中国大陆范围外不偏移
+        guard lon >= 72.004, lon <= 137.8347,
+              lat >= 0.8293, lat <= 55.8271 else {
+            return CLLocationCoordinate2D(latitude: lat, longitude: lon)
+        }
+        let a = 6378245.0
+        let ee = 0.00669342162296594323
+        var dLat = transformLat(x: lon - 105.0, y: lat - 35.0)
+        var dLon = transformLon(x: lon - 105.0, y: lat - 35.0)
+        let radLat = lat / 180.0 * .pi
+        var magic = sin(radLat)
+        magic = 1 - ee * magic * magic
+        let sqrtMagic = sqrt(magic)
+        dLat = dLat * 180.0 / ((a * (1 - ee)) / (magic * sqrtMagic) * .pi)
+        dLon = dLon * 180.0 / (a / sqrtMagic * cos(radLat) * .pi)
+        return CLLocationCoordinate2D(latitude: lat + dLat,
+                                      longitude: lon + dLon)
+    }
+    private static func transformLat(x: Double, y: Double) -> Double {
+        var ret = -100.0 + 2.0 * x + 3.0 * y + 0.2 * y * y
+            + 0.1 * x * y + 0.2 * sqrt(abs(x))
+        ret += (20.0 * sin(6.0 * x * .pi) + 20.0 * sin(2.0 * x * .pi)) * 2.0 / 3.0
+        ret += (20.0 * sin(y * .pi) + 40.0 * sin(y / 3.0 * .pi)) * 2.0 / 3.0
+        ret += (160.0 * sin(y / 12.0 * .pi) + 320.0 * sin(y * .pi / 30.0)) * 2.0 / 3.0
+        return ret
+    }
+    private static func transformLon(x: Double, y: Double) -> Double {
+        var ret = 300.0 + x + 2.0 * y + 0.1 * x * x
+            + 0.1 * x * y + 0.1 * sqrt(abs(x))
+        ret += (20.0 * sin(6.0 * x * .pi) + 20.0 * sin(2.0 * x * .pi)) * 2.0 / 3.0
+        ret += (20.0 * sin(x * .pi) + 40.0 * sin(x / 3.0 * .pi)) * 2.0 / 3.0
+        ret += (150.0 * sin(x / 12.0 * .pi) + 300.0 * sin(x / 30.0 * .pi)) * 2.0 / 3.0
+        return ret
+    }
+}
+
 // W控车结构：底部两标签「车辆 / 更多」+ 二级菜单页
 // （充电页入口在主页电量百分比、空调页入口在主页空调温度行，点按 push 进入）
 // （胎压详情 / 行程 / 小组件状态 / 设置），参考主流控车 App 的
@@ -336,11 +379,12 @@ struct MainTabView: View {
     }
     private func loadAddress() async {
         guard let lat = state.car?.latitude, let lon = state.car?.longitude else { return }
-        // 车端上报的是原始 GPS 坐标（WGS-84，TSP 标准口径）；
-        // 官方软件是转 GCJ-02 后走高德逆地理，苹果逆地理本身吃 WGS-84，
-        // 所以直接喂原始坐标。之前误以为车端是 GCJ-02 又反转一次，
-        // 偏了几百米（显示天山北路，与实际/官方都对不上），已去掉转换。
-        let loc = CLLocation(latitude: lat, longitude: lon)
+        // 车端上报原始 GPS（WGS-84）；官方/车机转 GCJ-02 走高德，
+        // 苹果中国区逆地理同为 GCJ-02 口径，直喂原始坐标偏几百米、
+        // 路名与官方对不上。统一先转 GCJ-02 再逆地理（此前误做
+        // GCJ→WGS 反转同样偏，已纠正方向）。
+        let gcj = CoordinateTransform.wgs84ToGCJ02(lat: lat, lon: lon)
+        let loc = CLLocation(latitude: gcj.latitude, longitude: gcj.longitude)
         if let place = try? await CLGeocoder().reverseGeocodeLocation(loc).first {
             // 省名占位又没信息量，去掉省，让路名+小区名（place.name）
             // 在小组件一行里露得出来，不被尾部截断
@@ -815,15 +859,16 @@ struct VehiclePage: View {
 }
 
 
-/// 软件内车辆位置地图（MapKit）：原始 WGS-84 坐标直接喂，
-/// 与逆地理一致不做转换；标记+地址，可缩放拖动，系统返回。
+/// 软件内车辆位置地图（MapKit）：车端原始 WGS-84 转 GCJ-02 后喂
+/// 苹果中国区地图（瓦片 GCJ-02、MapKit 不自动转换），与逆地理、
+/// 官方/车机口径一致；标记+地址，可缩放拖动，系统返回。
 struct VehicleMapPage: View {
     var latitude: Double
     var longitude: Double
     var address: String
     @State private var camera: MapCameraPosition = .automatic
     private var coord: CLLocationCoordinate2D {
-        CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
+        CoordinateTransform.wgs84ToGCJ02(lat: latitude, lon: longitude)
     }
     var body: some View {
         ZStack(alignment: .bottom) {
