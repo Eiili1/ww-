@@ -18,32 +18,50 @@ enum CarModelData {
     }
 
     static func makeTexture() -> UIImage? {
-        guard let data = Data(base64Encoded: CarModelTexture.parts.joined()),
-              let img = UIImage(data: data),
-              let ci = CIImage(image: img) else { return nil }
-        // 原贴图白车偏灰：曝光大幅提亮到接近纯白（真车展厅白），
-        // 曝光是乘法，黑顶/玻璃/轮胎仍深，不会被洗白
-        let e = CIFilter(name: "CIExposureAdjust")
-        e?.setValue(ci, forKey: kCIInputImageKey)
-        e?.setValue(1.35, forKey: kCIInputEVKey)
-        // 色调曲线抬中高光去灰蒙阴影: 白漆面(中高亮)推向纯白,
-        // 低端锚住黑顶/玻璃/轮胎不洗白
-        let t = CIFilter(name: "CIToneCurve")
-        t?.setValue(e?.outputImage ?? ci, forKey: kCIInputImageKey)
-        t?.setValue(CIVector(x: 0, y: 0), forKey: "inputPoint0")
-        t?.setValue(CIVector(x: 0.25, y: 0.38), forKey: "inputPoint1")
-        t?.setValue(CIVector(x: 0.5, y: 0.82), forKey: "inputPoint2")
-        t?.setValue(CIVector(x: 0.75, y: 0.97), forKey: "inputPoint3")
-        t?.setValue(CIVector(x: 1, y: 1), forKey: "inputPoint4")
-        let f = CIFilter(name: "CIColorControls")
-        f?.setValue(t?.outputImage ?? e?.outputImage ?? ci, forKey: kCIInputImageKey)
-        f?.setValue(0.02, forKey: kCIInputBrightnessKey)
-        f?.setValue(1.05, forKey: kCIInputContrastKey)
-        f?.setValue(0.92, forKey: kCIInputSaturationKey)
-        guard let out = f?.outputImage,
-              let cg = CIContext().createCGImage(out, from: out.extent)
-        else { return img }
-        return UIImage(cgImage: cg)
+        // 展厅贴图已离线重刷为干净底色（纯白漆/深玻璃），直出不滤镜，
+        // 光泽靠 PBR 清漆+环境反射，不再曝光洗白
+        guard let data = Data(base64Encoded: CarModelTexture.parts.joined())
+        else { return nil }
+        return UIImage(data: data)
+    }
+
+    /// 车身材质：PBR + 清漆层，漆面有环境反射光泽（展厅质感）
+    static func bodyMaterial() -> SCNMaterial {
+        let m = SCNMaterial()
+        m.lightingModel = .physicallyBased
+        m.diffuse.contents = makeTexture() ?? UIColor.white
+        m.roughness.contents = 0.34
+        m.metalness.contents = 0.0
+        m.clearCoat.contents = 1.0
+        m.clearCoatRoughness.contents = 0.08
+        m.isDoubleSided = true
+        return m
+    }
+
+    /// 玻璃house材质：深邃蓝黑、低粗糙高清漆，环境反射勾轮廓，一体不透内饰
+    static func glassMaterial() -> SCNMaterial {
+        let m = SCNMaterial()
+        m.lightingModel = .physicallyBased
+        m.diffuse.contents = UIColor(red: 0.015, green: 0.025, blue: 0.040, alpha: 1)
+        m.roughness.contents = 0.06
+        m.metalness.contents = 0.0
+        m.clearCoat.contents = 1.0
+        m.clearCoatRoughness.contents = 0.04
+        m.isDoubleSided = true
+        return m
+    }
+
+    /// 玻璃面掩码（与编码面序一致）
+    static func glassMask() -> [Bool]? {
+        guard let packed = Data(base64Encoded: CarModelGlass.parts.joined()),
+              packed.count > 6,
+              let raw = try? (packed.subdata(in: 2..<(packed.count - 4)) as NSData)
+                  .decompressed(using: .zlib) as Data,
+              raw.count * 8 >= faceCount
+        else { return nil }
+        return (0..<faceCount).map { i in
+            (raw[i / 8] >> UInt8(7 - i % 8)) & 1 == 1
+        }
     }
 
     static func makeGeometry() -> SCNGeometry? {
@@ -123,15 +141,34 @@ enum CarModelData {
                                   dataOffset: 0, dataStride: components * 4)
             }
         }
-        let element = indices.withUnsafeBufferPointer { buf in
-            SCNGeometryElement(
-                data: Data(bytes: buf.baseAddress!, count: nf * 3 * 4),
-                primitiveType: .triangles,
-                primitiveCount: nf, bytesPerIndex: 4)
+        // 双元素：车身面（贴图）+ 玻璃面（深色材质），玻璃不靠贴图刷，
+        // 内饰面与车漆共用贴图岛也不会透乱纹
+        func element(_ idx: [UInt32]) -> SCNGeometryElement {
+            idx.withUnsafeBufferPointer { buf in
+                SCNGeometryElement(
+                    data: Data(bytes: buf.baseAddress!, count: idx.count * 4),
+                    primitiveType: .triangles,
+                    primitiveCount: idx.count / 3, bytesPerIndex: 4)
+            }
+        }
+        var elements = [element(indices)]
+        if let mask = glassMask() {
+            var bodyIdx: [UInt32] = []
+            var glassIdx: [UInt32] = []
+            bodyIdx.reserveCapacity(nf * 2)
+            glassIdx.reserveCapacity(nf)
+            for t in 0..<nf {
+                if mask[t] {
+                    glassIdx.append(contentsOf: indices[(t * 3)..<(t * 3 + 3)])
+                } else {
+                    bodyIdx.append(contentsOf: indices[(t * 3)..<(t * 3 + 3)])
+                }
+            }
+            elements = [element(bodyIdx), element(glassIdx)]
         }
         return SCNGeometry(sources: [source(positions, .vertex, 3),
                                      source(normals, .normal, 3),
                                      source(texcoords, .texcoord, 2)],
-                           elements: [element])
+                           elements: elements)
     }
 }

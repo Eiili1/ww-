@@ -26,53 +26,46 @@ let carPaints: [CarPaint] = [
 /// 3D 页背景档位（悬浮按钮循环切换，AppStorage 记住）
 /// 程序化渐变 + 光效绘制：极光带 / 星野 / 落日光晕
 enum Car3DBackground: Int, CaseIterable, Identifiable {
-    case auto, aurora, deepSpace, sunset, lightHall
+    case sunset, mist, deepSpace, lightHall
     var id: Int { rawValue }
     var title: String {
         switch self {
-        case .auto: return "自动"
-        case .aurora: return "极光夜景"
+        case .sunset: return "晚霞场景"
+        case .mist: return "雾面场景"
         case .deepSpace: return "纯黑展厅"
-        case .sunset: return "落日余晖"
         case .lightHall: return "浅色展厅"
         }
     }
     var icon: String {
         switch self {
-        case .auto: return "circle.lefthalf.filled"
-        case .aurora: return "waveform.path.ecg"
-        case .deepSpace: return "sparkles"
         case .sunset: return "sunset.fill"
+        case .mist: return "cloud.fog.fill"
+        case .deepSpace: return "sparkles"
         case .lightHall: return "sun.max.fill"
         }
     }
-    /// 自动档解析成实际样式（深色→深空星野，浅色→浅色展厅）
-    func resolved(systemDark: Bool) -> Car3DBackground {
-        self == .auto ? (systemDark ? .deepSpace : .lightHall) : self
-    }
-    /// 渐变三色 + 反射地面色 + 是否深色（环境高光强度用）
+    func resolved(systemDark: Bool) -> Car3DBackground { self }
+    /// 渐变三色 + 反射地面色 + 是否深色（环境反射强度用）
     func palette(systemDark: Bool)
         -> (top: UIColor, mid: UIColor, bot: UIColor, floor: UIColor, dark: Bool) {
         func c(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat) -> UIColor {
             UIColor(red: r, green: g, blue: b, alpha: 1)
         }
-        switch resolved(systemDark: systemDark) {
-        case .aurora:
-            return (c(0.02, 0.05, 0.13), c(0.04, 0.18, 0.20),
-                    c(0.02, 0.04, 0.08), c(0.03, 0.08, 0.11), true)
-        case .deepSpace:
-            // 纯黑中性展厅：无蓝绿渐变，车身白色跳出来
-            return (c(0.02, 0.02, 0.02), c(0.07, 0.07, 0.07),
-                    c(0.01, 0.01, 0.01), c(0.05, 0.05, 0.05), true)
+        switch self {
         case .sunset:
-            return (c(0.20, 0.12, 0.30), c(0.72, 0.36, 0.28),
-                    c(0.12, 0.07, 0.13), c(0.16, 0.10, 0.14), true)
+            // 紫粉晚霞: 天顶深紫 -> 霞光橙粉 -> 地面深梅, 地面与下部融合
+            return (c(0.16, 0.10, 0.30), c(0.78, 0.38, 0.36),
+                    c(0.20, 0.11, 0.18), c(0.20, 0.11, 0.18), true)
+        case .mist:
+            // 蓝灰雾面: 冷灰渐变, 白车靠清漆反射勾边
+            return (c(0.42, 0.50, 0.60), c(0.62, 0.68, 0.75),
+                    c(0.36, 0.42, 0.50), c(0.36, 0.42, 0.50), false)
+        case .deepSpace:
+            return (c(0.02, 0.02, 0.02), c(0.07, 0.07, 0.07),
+                    c(0.01, 0.01, 0.01), c(0.03, 0.03, 0.03), true)
         case .lightHall:
             return (c(0.82, 0.87, 0.92), c(0.93, 0.95, 0.96),
-                    c(0.78, 0.81, 0.84), c(0.80, 0.83, 0.86), false)
-        case .auto:
-            return (c(0.02, 0.02, 0.02), c(0.07, 0.07, 0.07),
-                    c(0.01, 0.01, 0.01), c(0.05, 0.05, 0.05), true)
+                    c(0.78, 0.81, 0.84), c(0.78, 0.81, 0.84), false)
         }
     }
 }
@@ -120,7 +113,7 @@ struct Car3DPage: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dismiss) private var dismiss
     @AppStorage("car3d.paint.v2") private var paintIndex = 1
-    @AppStorage("car3d.background.v3") private var backgroundIndex = Car3DBackground.deepSpace.rawValue
+    @AppStorage("car3d.background.v4") private var backgroundIndex = Car3DBackground.sunset.rawValue
     @State private var mode: Car3DMode = .rotate
     @State private var confirm: ConfirmKind?
     @State private var brushIndex = 0
@@ -145,7 +138,7 @@ struct Car3DPage: View {
         carPaints[min(max(paintIndex, 0), carPaints.count - 1)]
     }
     private var background: Car3DBackground {
-        Car3DBackground(rawValue: backgroundIndex) ?? .auto
+        Car3DBackground(rawValue: backgroundIndex) ?? .sunset
     }
     /// 悬浮控件前景跟随当前 3D 背景明暗（浅色展厅深字、夜景白字），
     /// 不能写死白字：浅色背景下返回/模式/芯片全看不见（实测）。
@@ -488,9 +481,9 @@ enum CarSceneCache {
         let defaults = UserDefaults.standard
         let paintIndex = defaults.object(forKey: "car3d.paint.v2") as? Int ?? 1
         let paint = carPaints[min(max(paintIndex, 0), carPaints.count - 1)]
-        let bgIndex = defaults.object(forKey: "car3d.background.v3") as? Int
-            ?? Car3DBackground.deepSpace.rawValue
-        let background = Car3DBackground(rawValue: bgIndex) ?? .deepSpace
+        let bgIndex = defaults.object(forKey: "car3d.background.v4") as? Int
+            ?? Car3DBackground.sunset.rawValue
+        let background = Car3DBackground(rawValue: bgIndex) ?? .sunset
         let systemDark = UITraitCollection.current.userInterfaceStyle == .dark
         let cached = obtain()
         cached.view.frame = UIScreen.main.bounds
@@ -578,13 +571,13 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         let ambient = SCNNode()
         ambient.light = SCNLight()
         ambient.light?.type = .ambient
-        ambient.light?.intensity = 650
+        ambient.light?.intensity = 520
         scene.rootNode.addChildNode(ambient)
 
         let sun = SCNNode()
         sun.light = SCNLight()
         sun.light?.type = .directional
-        sun.light?.intensity = 250
+        sun.light?.intensity = 1150
         sun.light?.castsShadow = false // 自阴影把整车压黑，改假阴影
         sun.light?.shadowRadius = 6
         sun.light?.shadowSampleCount = 16
@@ -595,7 +588,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         let fill = SCNNode()
         fill.light = SCNLight()
         fill.light?.type = .omni
-        fill.light?.intensity = 120
+        fill.light?.intensity = 260
         fill.position = SCNVector3(-6, 3, -5)
         scene.rootNode.addChildNode(fill)
 
@@ -603,7 +596,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         let rim = SCNNode()
         rim.light = SCNLight()
         rim.light?.type = .directional
-        rim.light?.intensity = 120
+        rim.light?.intensity = 520
         rim.light?.color = UIColor.white
         rim.position = SCNVector3(-7, 4, -6)
         rim.look(at: SCNVector3(0, 0.6, 0))
@@ -666,15 +659,18 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         if appliedPaintKey != paintKey {
             appliedPaintKey = paintKey
             bodyMaterial.multiply.contents = UIColor(
-                red: 0.68 + 0.32 * r, green: 0.68 + 0.32 * g,
-                blue: 0.68 + 0.32 * b, alpha: 1)
+                red: min(r / 0.94, 1), green: min(g / 0.94, 1),
+                blue: min(b / 0.94, 1), alpha: 1)
         }
         // 背景档位没变不重生成/重设渐变图与地面色
         let style = p.background.resolved(systemDark: p.systemDark)
         if appliedStyle != style {
             appliedStyle = style
             let palette = style.palette(systemDark: p.systemDark)
-            scene.background.contents = gradientImage(palette, style: style)
+            let env = gradientImage(palette, style: style)
+            scene.background.contents = env
+            scene.lightingEnvironment.contents = env
+            scene.lightingEnvironment.intensity = palette.dark ? 0.85 : 0.65
             // 地面颜色跟随背景档位，与渐变下部融合
             floorMaterial.diffuse.contents = palette.floor
         }
@@ -739,34 +735,28 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
                 }
             }
             switch style {
-            case .deepSpace:
+            case .deepSpace, .lightHall:
                 break
-            case .aurora:
-                stars(count: 90, maxY: size.height * 0.6, alpha: 0.7)
-                // 三层极光波浪带（薄荷→青→紫，半透明叠加）
-                let layers: [(UIColor, CGFloat, CGFloat)] = [
-                    (UIColor(red: 0.25, green: 0.95, blue: 0.65, alpha: 0.30), 46, 34),
-                    (UIColor(red: 0.20, green: 0.75, blue: 0.90, alpha: 0.22), 72, 44),
-                    (UIColor(red: 0.55, green: 0.40, blue: 0.95, alpha: 0.16), 100, 54),
-                ]
-                for (color, baseY, amp) in layers {
-                    g.setFillColor(color.cgColor)
-                    let path = CGMutablePath()
-                    path.move(to: CGPoint(x: -20, y: baseY + amp))
-                    path.addCurve(to: CGPoint(x: 180, y: baseY - amp * 0.4),
-                                  control1: CGPoint(x: 60, y: baseY - amp),
-                                  control2: CGPoint(x: 120, y: baseY + amp * 0.6))
-                    path.addCurve(to: CGPoint(x: 380, y: baseY + amp * 0.5),
-                                  control1: CGPoint(x: 250, y: baseY - amp * 1.1),
-                                  control2: CGPoint(x: 320, y: baseY + amp))
-                    path.addCurve(to: CGPoint(x: 532, y: baseY - amp * 0.3),
-                                  control1: CGPoint(x: 440, y: baseY),
-                                  control2: CGPoint(x: 490, y: baseY - amp * 0.8))
-                    path.addLine(to: CGPoint(x: 532, y: baseY + amp * 1.6))
-                    path.addLine(to: CGPoint(x: -20, y: baseY + amp * 1.6))
-                    path.closeSubpath()
-                    g.addPath(path); g.fillPath()
+            case .mist:
+                // 横向雾带: 多层半透明椭圆雾团, 远近错落
+                var seed: UInt64 = 0x2545F4914F6CDD1D
+                func rand() -> CGFloat {
+                    seed = seed &* 6364136223846793005 &+ 1442695040888963407
+                    return CGFloat(seed >> 33) / CGFloat(1 << 31)
                 }
+                for i in 0..<26 {
+                    let w = 130 + rand() * 260
+                    let h = 12 + rand() * 26
+                    let x = rand() * size.width - w / 2
+                    let y = size.height * (0.30 + 0.62 * CGFloat(i) / 26) + rand() * 10
+                    g.setFillColor(UIColor.white
+                        .withAlphaComponent(0.05 + rand() * 0.10).cgColor)
+                    g.fillEllipse(in: CGRect(x: x, y: y, width: w, height: h))
+                }
+                // 雾中淡日
+                let c = CGPoint(x: size.width * 0.70, y: size.height * 0.34)
+                g.setFillColor(UIColor.white.withAlphaComponent(0.35).cgColor)
+                g.fillEllipse(in: CGRect(x: c.x - 26, y: c.y - 26, width: 52, height: 52))
             case .sunset:
                 // 落日光晕 + 日轮
                 let center = CGPoint(x: size.width * 0.72, y: size.height * 0.62)
@@ -785,8 +775,21 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
                                        alpha: 0.95).cgColor)
                 g.fillEllipse(in: CGRect(x: center.x - 34, y: center.y - 34,
                                          width: 68, height: 68))
-            case .auto, .lightHall:
-                break
+                // 落叶粒子: 暖色小点散布下半部
+                var seed: UInt64 = 0x9E3779B97F4A7C15
+                func rand() -> CGFloat {
+                    seed = seed &* 6364136223846793005 &+ 1442695040888963407
+                    return CGFloat(seed >> 33) / CGFloat(1 << 31)
+                }
+                for _ in 0..<130 {
+                    let x = rand() * size.width
+                    let y = size.height * (0.42 + rand() * 0.56)
+                    let r = 1.2 + rand() * 2.6
+                    g.setFillColor(UIColor(red: 0.95, green: 0.55 + rand() * 0.25,
+                                           blue: 0.22,
+                                           alpha: 0.25 + rand() * 0.5).cgColor)
+                    g.fillEllipse(in: CGRect(x: x, y: y, width: r * 1.6, height: r))
+                }
             }
             // 环境高光带已移除：会被地面反射成大面积过曝白光柱
         }
@@ -1031,23 +1034,26 @@ floorMaterial.diffuse.contents = UIColor.black
 
     private func buildCar() {
         // AI 图生3D 车模四视角定版（原UV原贴图, 深玻璃黑顶白车身与预览一致）
-        bodyMaterial = SCNMaterial()
-        bodyMaterial.lightingModel = .constant // 贴图直出不打光: 法线斑驳不再镀铬
-        bodyMaterial.diffuse.contents = CarModelData.makeTexture() ?? UIColor.white
-        bodyMaterial.clearCoat.contents = 0.0
-        bodyMaterial.specular.contents = UIColor.black
-        bodyMaterial.clearCoatRoughness.contents = 1.0
-        bodyMaterial.isDoubleSided = true
+        bodyMaterial = CarModelData.bodyMaterial() // PBR清漆展厅漆面
         if Self.cachedGeometry == nil {
             Self.cachedGeometry = CarModelData.makeGeometry()
         }
         if let geo = Self.cachedGeometry {
-            geo.materials = [bodyMaterial]
+            geo.materials = [bodyMaterial, CarModelData.glassMaterial()]
             let node = SCNNode(geometry: geo)
             node.name = "body"
             node.castsShadow = true
             carNode.addChildNode(node)
-            // 玻璃深色一体不透内饰, 不再建程序内饰
+            // 座舱深色核心体：填玻璃几何缺口，透过缺口只见深色，
+            // 与玻璃house一体不透内饰（椭球内收于座舱轮廓）
+            let core = SCNSphere(radius: 1.0)
+            core.segmentCount = 48
+            core.materials = [CarModelData.glassMaterial()]
+            let coreNode = SCNNode(geometry: core)
+            coreNode.name = "interior"
+            coreNode.position = SCNVector3(-0.30, 1.00, 0)
+            coreNode.scale = SCNVector3(1.62, 0.44, 0.74)
+            carNode.addChildNode(coreNode)
         } else {
             // 模型解码失败兜底（界面可见，不空白）
             let fallback = box(4.82, 1.1, 1.93,

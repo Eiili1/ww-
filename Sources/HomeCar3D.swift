@@ -79,19 +79,19 @@ final class HomeCar3DCoordinator: NSObject {
         let ambient = SCNNode()
         ambient.light = SCNLight()
         ambient.light?.type = .ambient
-        ambient.light?.intensity = 650
+        ambient.light?.intensity = 560
         scene.rootNode.addChildNode(ambient)
         let sun = SCNNode()
         sun.light = SCNLight()
         sun.light?.type = .directional
-        sun.light?.intensity = 250
+        sun.light?.intensity = 1100
         sun.position = SCNVector3(5, 8, 4)
         sun.look(at: SCNVector3(0, 0, 0))
         scene.rootNode.addChildNode(sun)
         let fill = SCNNode()
         fill.light = SCNLight()
         fill.light?.type = .omni
-        fill.light?.intensity = 120
+        fill.light?.intensity = 260
         fill.position = SCNVector3(-6, 3, -5)
         scene.rootNode.addChildNode(fill)
 
@@ -155,18 +155,18 @@ final class HomeCar3DCoordinator: NSObject {
         if Self.cachedGeometry == nil {
             Self.cachedGeometry = CarModelData.makeGeometry()
         }
-        let bodyMat = SCNMaterial()
-        bodyMat.lightingModel = .constant // 贴图直出
-        bodyMat.diffuse.contents = CarModelData.makeTexture() ?? UIColor.white  // 原贴图外观
-        bodyMat.roughness.contents = 0.85
-        bodyMat.metalness.contents = 0.0
-        bodyMat.specular.contents = UIColor.black
-        bodyMat.clearCoat.contents = 0.0
-        bodyMat.clearCoatRoughness.contents = 1.0
-        bodyMat.isDoubleSided = true
         if let geo = Self.cachedGeometry?.copy() as? SCNGeometry {
-            geo.materials = [bodyMat]
+            geo.materials = [CarModelData.bodyMaterial(),
+                             CarModelData.glassMaterial()]
             scene.rootNode.addChildNode(SCNNode(geometry: geo))
+            // 座舱深色核心体填玻璃缺口（与 3D 页一致）
+            let core = SCNSphere(radius: 1.0)
+            core.segmentCount = 48
+            core.materials = [CarModelData.glassMaterial()]
+            let coreNode = SCNNode(geometry: core)
+            coreNode.position = SCNVector3(-0.30, 1.00, 0)
+            coreNode.scale = SCNVector3(1.62, 0.44, 0.74)
+            scene.rootNode.addChildNode(coreNode)
         }
         // 四轮：轮心按模型低点簇反推 x=±1.47、r=0.345（轴距2.94）
         for x: Float in [1.47, -1.47] {
