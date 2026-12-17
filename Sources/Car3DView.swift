@@ -673,10 +673,10 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         let style = p.background.resolved(systemDark: p.systemDark)
         if appliedStyle != style {
             appliedStyle = style
-            scene.background.contents = UIColor.black
-            // 环境反射关: 贴图车模会被洗成镀铬斑驳
-            // 反射地面颜色跟随背景档位，与渐变下部融合
-            floorMaterial.diffuse.contents = UIColor.black
+            let palette = style.palette(systemDark: p.systemDark)
+            scene.background.contents = gradientImage(palette, style: style)
+            // 地面颜色跟随背景档位，与渐变下部融合
+            floorMaterial.diffuse.contents = palette.floor
         }
         // 锁车折叠后视镜 / 解锁展开
         let fold: Float = p.locked ? 0.55 : 0.0
