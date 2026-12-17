@@ -1042,7 +1042,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         // 不透明、不透内饰, 低粗糙度出玻璃高光, 与四视角版一致
         let glassMaterial = SCNMaterial()
         glassMaterial.lightingModel = .physicallyBased
-        glassMaterial.diffuse.contents = UIColor(white: 0.30, alpha: 1)
+        glassMaterial.diffuse.contents = UIColor.white // 顶点色即深色玻璃
         glassMaterial.transparency = 1.0
         glassMaterial.roughness.contents = 0.38
         glassMaterial.metalness.contents = 0.0

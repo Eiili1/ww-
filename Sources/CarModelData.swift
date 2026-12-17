@@ -5,14 +5,14 @@ import UIKit
 /// AI 图生3D 车模（腾讯混元3D 多视角 V3.6，24款阿尔法S5 白车黑顶）：
 /// cl12 可见外壳顶点聚类减面 222558顶点/355753面，顶点色外观（无UV贴图，无裂纹），
 /// 比例真车 4.82×1.48×1.93m，车头 +X、车底 y=0。
-/// 玻璃面(43253面)单独第2元素走深色不透明一体材质，不透内饰（四视角版效果）。
+/// 玻璃面(104688面,几何包围盒扩分类含内层)单独第2元素,内饰面已删走深色不透明一体材质，不透内饰（四视角版效果）。
 /// 编码：位置12bit+顶点色RGB8+八面体法线+索引差分varint(玻璃段重置)，
 /// zlib+base64 分片 CarModelData2-8（勿用 + 拼接字符串，编译会挂）。
 enum CarModelData {
     static let vertexCount = 222558
-    static let faceCount = 355753
-    static let opaqueFaceCount = 312500
-    static let glassFaceCount = 43253
+    static let faceCount = 317277
+    static let opaqueFaceCount = 212589
+    static let glassFaceCount = 104688
     static var parts: [String] {
         CarModelData2.parts + CarModelData3.parts + CarModelData4.parts
             + CarModelData5.parts + CarModelData6.parts
