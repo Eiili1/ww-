@@ -11,7 +11,7 @@ enum CarModelData {
     static let vertexCount = 392234
     static let faceCount = 740541
     /// 元素顺序：玻璃(1)放最后，保证半透明混合盖在内饰之上
-    static let elementOrder = [0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 1]
+    static let elementOrder = [0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 11, 1]
     static var parts: [String] {
         CarModelData2.parts + CarModelData3.parts + CarModelData4.parts
             + CarModelData5.parts + CarModelData6.parts
@@ -20,13 +20,26 @@ enum CarModelData {
 
     private static func pbr(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat,
                             rough: CGFloat, metal: CGFloat = 0,
-                            alpha: CGFloat = 1) -> SCNMaterial {
+                            alpha: CGFloat = 1,
+                            emission: UIColor? = nil) -> SCNMaterial {
         let m = SCNMaterial()
         m.lightingModel = .physicallyBased
         m.diffuse.contents = UIColor(red: r, green: g, blue: b, alpha: alpha)
         m.roughness.contents = rough
         m.metalness.contents = metal
         m.isDoubleSided = true
+        if let emission { m.emission.contents = emission }
+        return m
+    }
+
+    /// 灯罩烟晶：半透明盖在光导/红灯之上，透出灯光不全黑
+    static func lampLensMaterial() -> SCNMaterial {
+        let m = pbr(0.05, 0.06, 0.08, rough: 0.08, metal: 0.2, alpha: 0.32)
+        m.clearCoat.contents = 1.0
+        m.clearCoatRoughness.contents = 0.04
+        m.isDoubleSided = false
+        m.transparencyMode = .dualLayer
+        m.writesToDepthBuffer = false
         return m
     }
 
@@ -57,13 +70,15 @@ enum CarModelData {
             2: pbr(0.035, 0.037, 0.042, rough: 0.62),          // 黑饰件/轮胎
             3: pbr(0.78, 0.82, 0.86, rough: 0.18, metal: 0.9), // 镀铬/明银
             4: pbr(0.16, 0.18, 0.21, rough: 0.30, metal: 0.75), // 枪灰/轮毂
-            5: pbr(0.45, 0.02, 0.03, rough: 0.25, metal: 0.2), // 红灯
+            5: pbr(0.62, 0.03, 0.04, rough: 0.22, metal: 0.1,
+                   emission: UIColor(red: 0.85, green: 0.04, blue: 0.05, alpha: 1)), // 尾灯亮红
             6: pbr(0.45, 0.78, 0.08, rough: 0.30, metal: 0.1), // 绿卡钳
             7: pbr(0.78, 0.75, 0.70, rough: 0.55),             // 内饰浅色
             8: pbr(0.05, 0.055, 0.065, rough: 0.50),           // 内饰深色
             9: pbr(0.62, 0.66, 0.70, rough: 0.30, metal: 0.7), // 内饰金属
-            10: pbr(0.62, 0.72, 0.78, rough: 0.20, metal: 0.3), // 光导
-            11: pbr(0.04, 0.045, 0.06, rough: 0.12, metal: 0.2), // 灯罩烟晶
+            10: pbr(0.88, 0.94, 1.0, rough: 0.15, metal: 0.1,
+                    emission: UIColor(red: 0.82, green: 0.90, blue: 1.0, alpha: 1)), // 日行灯/光导亮
+            11: lampLensMaterial(), // 灯罩烟晶半透
             12: pbr(0.82, 0.84, 0.86, rough: 0.35, metal: 0.2), // 牌板
             13: pbr(0.42, 0.45, 0.49, rough: 0.32, metal: 0.5), // 冰银饰条
             14: pbr(0.02, 0.022, 0.03, rough: 0.16, metal: 0.1), // 曜石黑/黑顶
