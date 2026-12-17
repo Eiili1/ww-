@@ -347,7 +347,9 @@ enum ArcApi {
     //   空调 CMD=2：开 C=1 P1=温度 / 关 C=2
     //   锁车 CMD=4：锁 C=2 / 解锁 C=1，P1=1
     //   寻车 CMD=5：C=1，P1=3（鸣笛+闪灯）
-    //   车窗 CMD=6：开 C=1 / 关 C=2，P1=1
+    //   车窗 CMD=6：开 C=1 / 关 C=2 / 通风留缝 C=3，P1=1
+    //   （C=3 为 SDK 映射 1006010301，官方 App 有通风留缝选项，
+    //     Yard 2026-12-17 确认；非比例控制，无开度回读）
     // 以下 2026-12-15 拆官方极狐 3.4.37 未加固 SDK 映射表 +
     // 同系北京汽车 App 调用处交叉核实（非猜测）：
     //   座椅加热 CMD=7 / 通风 CMD=8：开 C=1 / 关 C=2，
@@ -369,6 +371,7 @@ enum ArcApi {
         case lock(Bool)          // true=锁车 false=解锁
         case ac(on: Bool, temp: Int)
         case window(open: Bool)
+        case windowVent          // 通风留缝 CMD=6 C=3
         case find
         case seatHeat(level: Int, seat: Int)   // seat 1=主驾 2=副驾，level 0=关 1/2/3 档
         case seatVent(level: Int, seat: Int)
@@ -382,7 +385,7 @@ enum ArcApi {
             case .ac: return "2"
             case .lock: return "4"
             case .find: return "5"
-            case .window: return "6"
+            case .window, .windowVent: return "6"
             case .seatHeat: return "7"
             case .seatVent: return "8"
             case .wheelHeat: return "17"
@@ -401,6 +404,8 @@ enum ArcApi {
                 return ["C": "1", "P1": "3"]
             case .window(let open):
                 return ["C": open ? "1" : "2", "P1": "1"]
+            case .windowVent:
+                return ["C": "3", "P1": "1"]
             case .seatHeat(let level, let seat), .seatVent(let level, let seat):
                 // 档位字段：主驾 P3，副驾 P8（官方 SDK 映射表）
                 let levelKey = seat == 2 ? "P8" : "P3"
@@ -425,6 +430,7 @@ enum ArcApi {
             case .lock(let l): return l ? "锁车" : "解锁"
             case .ac(let on, _): return on ? "开空调" : "关空调"
             case .window(let o): return o ? "开窗" : "关窗"
+            case .windowVent: return "通风留缝"
             case .find: return "寻车"
             case .seatHeat(let l, let seat):
                 return "\(seat == 2 ? "副驾" : "主驾")座椅加热" + (l > 0 ? "\(l)档" : "关")

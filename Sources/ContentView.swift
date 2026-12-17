@@ -917,6 +917,9 @@ struct VehicleMapPage: View {
     var longitude: Double
     var address: String
     @State private var camera: MapCameraPosition = .automatic
+    @State private var showNavPicker = false
+    @State private var showModePicker = false
+    @State private var navWalking = true   // 默认步行，可选驾车（打车去取车）
     @StateObject private var phone = PhoneLocation()
     private var coord: CLLocationCoordinate2D {
         CoordinateTransform.wgs84ToGCJ02(lat: latitude, lon: longitude)
@@ -934,8 +937,18 @@ struct VehicleMapPage: View {
     var body: some View {
         ZStack(alignment: .bottom) {
             Map(position: $camera) {
-                Marker("车辆位置", systemImage: "car.fill", coordinate: coord)
-                    .tint(Theme.mint)
+                // 点车辆标记弹导航软件选择（与地址条「导航」钮同入口）
+                Annotation("车辆位置", coordinate: coord) {
+                    Button { showModePicker = true } label: {
+                        Image(systemName: "car.fill")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundColor(.white)
+                            .frame(width: 38, height: 38)
+                            .background(Theme.mint, in: Circle())
+                            .overlay(Circle().stroke(.white, lineWidth: 2))
+                            .shadow(radius: 3)
+                    }
+                }
                 UserAnnotation()
             }
             .mapControls {
@@ -956,6 +969,13 @@ struct VehicleMapPage: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundColor(Theme.mint)
                     .lineLimit(1).fixedSize()
+                Button { showModePicker = true } label: {
+                    Label("导航", systemImage: "location.north.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 12).padding(.vertical, 8)
+                        .background(Theme.mint, in: Capsule())
+                }.fixedSize()
             }
             .padding(14)
             .liquidGlass(cornerRadius: 16)
@@ -971,6 +991,83 @@ struct VehicleMapPage: View {
             phone.start()
         }
         .onDisappear { phone.stop() }
+        .confirmationDialog("导航方式", isPresented: $showModePicker,
+                            titleVisibility: .visible) {
+            Button("步行导航") { navWalking = true; presentNavPicker() }
+            Button("驾车导航") { navWalking = false; presentNavPicker() }
+            Button("取消", role: .cancel) {}
+        }
+        .confirmationDialog(navWalking ? "步行导航到车辆位置"
+                                       : "驾车导航到车辆位置",
+                            isPresented: $showNavPicker,
+                            titleVisibility: .visible) {
+            Button("苹果地图") { openAppleMaps() }
+            if canOpen("iosamap://") {
+                Button("高德地图") { openGaode() }
+            }
+            if canOpen("baidumap://") {
+                Button("百度地图") { openBaidu() }
+            }
+            if canOpen("qqmap://") {
+                Button("腾讯地图") { openTencent() }
+            }
+            Button("取消", role: .cancel) {}
+        }
+    }
+
+    // 导航跳转（步行默认/驾车可选）：目的地统一 GCJ-02（coord 已转换），各家 scheme
+    // 按其坐标口径声明，避免二次偏移。未装的软件不出现在选择里
+    // （canOpenURL 需 project.yml 的 LSApplicationQueriesSchemes）。
+    private func presentNavPicker() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            showNavPicker = true
+        }
+    }
+    private func canOpen(_ scheme: String) -> Bool {
+        guard let url = URL(string: scheme) else { return false }
+        return UIApplication.shared.canOpenURL(url)
+    }
+    private func open(_ urlString: String) {
+        let encoded = urlString.addingPercentEncoding(
+            withAllowedCharacters: .urlQueryAllowed) ?? urlString
+        if let url = URL(string: encoded) {
+            UIApplication.shared.open(url)
+        }
+    }
+    private var destName: String {
+        address.isEmpty ? "车辆位置" : address
+    }
+    private func openAppleMaps() {
+        // 苹果中国区地图 GCJ-02 口径，直接喂转换后坐标
+        let item = MKMapItem(placemark: MKPlacemark(coordinate: coord))
+        item.name = destName
+        item.openInMaps(launchOptions: [
+            MKLaunchOptionsDirectionsModeKey: navWalking
+                ? MKLaunchOptionsDirectionsModeWalking
+                : MKLaunchOptionsDirectionsModeDriving])
+    }
+    private func openGaode() {
+        // dev=0 表示坐标已是 GCJ-02（高德加密口径）
+        open("iosamap://path?sourceApplication=WCar&sid=BGVIS1"
+             + "&sname=我的位置&did=BGVIS2"
+             + "&dlat=\(coord.latitude)&dlon=\(coord.longitude)"
+             + "&dname=\(destName)&dev=0&t=\(navWalking ? 2 : 0)")
+    }
+    private func openBaidu() {
+        // coord_type=gcj02 声明坐标口径，百度自行转 BD-09
+        open("baidumap://map/direction?origin=我的位置"
+             + "&destination=latlng:\(coord.latitude),\(coord.longitude)"
+             + "|name:\(destName)&coord_type=gcj02"
+             + "&mode=\(navWalking ? "walking" : "driving")"
+             + "&src=com.wcard.arcfox")
+    }
+    private func openTencent() {
+        // 腾讯地图默认 GCJ-02 口径
+        open("qqmap://map/routeplan?type=\(navWalking ? "walk" : "drive")"
+             + "&from=我的位置"
+             + "&to=\(destName)"
+             + "&tocoord=\(coord.latitude),\(coord.longitude)"
+             + "&referer=WCar")
     }
 }
 
@@ -1279,6 +1376,11 @@ struct AcPage: View {
                 Button(car.windowOpen == true ? "关窗" : "一键降窗") {
                     Task { await state.operate(.window(open: !(car.windowOpen ?? false))) }
                 }.buttonStyle(GrayPill(on: car.windowOpen == true)).disabled(state.busy)
+                // 通风留缝 CMD=6 C=3 真指令；车况无开度回读，
+                // 不高亮冒充已留缝，结果以回执提示为准
+                Button("通风留缝") {
+                    Task { await state.operate(.windowVent) }
+                }.buttonStyle(GrayPill(on: false)).disabled(state.busy)
             }
             // 极速降温/升温：真指令，空调开到极端温度（16℃/32℃）；
             // 前除霜 CMD=3 / 后除霜 CMD=22：2026-12-17 北京汽车 App

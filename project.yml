@@ -39,6 +39,10 @@ targets:
       properties:
         CFBundleDisplayName: W控车
         CFBundleShortVersionString: "1.0"
+        LSApplicationQueriesSchemes:
+          - iosamap
+          - baidumap
+          - qqmap
         NSLocationWhenInUseUsageDescription: W控车需要你的位置，在车辆位置页显示车辆与你的大约距离
         NSBluetoothAlwaysUsageDescription: W控车需要蓝牙扫描车辆广播，验证蓝牙钥匙通道（只扫描读取，不解锁车辆）
         NSBluetoothPeripheralUsageDescription: W控车需要蓝牙扫描车辆广播，验证蓝牙钥匙通道（只扫描读取，不解锁车辆）
