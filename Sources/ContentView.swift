@@ -260,24 +260,34 @@ struct MainTabView: View {
     @State private var confirm: ArcApi.Control?
     @State private var address = ""
     var body: some View {
-        VStack(spacing: 0) {
-            if !state.immersive3D
-                && (state.busy || !state.errorText.isEmpty || !state.statusText.isEmpty) {
-                statusLine.padding(.horizontal, 16).padding(.top, 8)
-            }
+        ZStack(alignment: .top) {
             TabView(selection: $tab) {
                 NavigationStack {
                     VehiclePage(confirm: $confirm, address: address)
                         .toolbar(.hidden, for: .navigationBar)
+                        .toolbar(.visible, for: .tabBar)
                 }
                 .tabItem { Label("车辆", systemImage: "car.fill") }.tag(0)
                 NavigationStack {
                     MorePage().toolbar(.hidden, for: .navigationBar)
+                        .toolbar(.visible, for: .tabBar)
                 }
                 .tabItem { Label("更多", systemImage: "ellipsis.circle.fill") }.tag(1)
             }
             .tint(Theme.mint)
+            // 顶部反馈悬浮不占布局, 显示/消失不挤压页面
+            if !state.immersive3D
+                && (state.busy || !state.errorText.isEmpty || !state.statusText.isEmpty) {
+                statusLine
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .liquidGlass(cornerRadius: 12)
+                    .padding(.horizontal, 16).padding(.top, 4)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
         }
+        .animation(.easeInOut(duration: 0.25),
+                   value: state.busy || !state.errorText.isEmpty
+                       || !state.statusText.isEmpty)
         .task {
             // 只冷启动自动刷新一次；之后切页/回前台都不自动刷，
             // 靠右上角刷新按钮或下拉手动刷新
@@ -697,7 +707,7 @@ struct VehiclePage: View {
             .accessibilityLabel("胎压卡片，点击查看胎压详情")
             Spacer(minLength: 0)
             NavigationLink {
-                Car3DPage().car3DZoomDestination(car3DZoom)
+                Car3DPage()
             } label: {
                 HomeCarRoadView(dark: scheme == .dark)
                     .car3DZoomSource(car3DZoom)

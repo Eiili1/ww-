@@ -26,11 +26,20 @@ enum CarModelData {
         let e = CIFilter(name: "CIExposureAdjust")
         e?.setValue(ci, forKey: kCIInputImageKey)
         e?.setValue(1.35, forKey: kCIInputEVKey)
+        // 色调曲线抬中高光去灰蒙阴影: 白漆面(中高亮)推向纯白,
+        // 低端锚住黑顶/玻璃/轮胎不洗白
+        let t = CIFilter(name: "CIToneCurve")
+        t?.setValue(e?.outputImage ?? ci, forKey: kCIInputImageKey)
+        t?.setValue(CIVector(x: 0, y: 0), forKey: "inputPoint0")
+        t?.setValue(CIVector(x: 0.25, y: 0.38), forKey: "inputPoint1")
+        t?.setValue(CIVector(x: 0.5, y: 0.82), forKey: "inputPoint2")
+        t?.setValue(CIVector(x: 0.75, y: 0.97), forKey: "inputPoint3")
+        t?.setValue(CIVector(x: 1, y: 1), forKey: "inputPoint4")
         let f = CIFilter(name: "CIColorControls")
-        f?.setValue(e?.outputImage ?? ci, forKey: kCIInputImageKey)
-        f?.setValue(0.04, forKey: kCIInputBrightnessKey)
-        f?.setValue(1.08, forKey: kCIInputContrastKey)
-        f?.setValue(1.0, forKey: kCIInputSaturationKey)
+        f?.setValue(t?.outputImage ?? e?.outputImage ?? ci, forKey: kCIInputImageKey)
+        f?.setValue(0.02, forKey: kCIInputBrightnessKey)
+        f?.setValue(1.05, forKey: kCIInputContrastKey)
+        f?.setValue(0.92, forKey: kCIInputSaturationKey)
         guard let out = f?.outputImage,
               let cg = CIContext().createCGImage(out, from: out.extent)
         else { return img }
