@@ -4,13 +4,13 @@ import SceneKit
 import UIKit
 
 /// AI 图生3D 车模（腾讯混元3D 多视角 V3.6，24款阿尔法S5 白车黑顶）四视角定版：
-/// 可见外壳保留原三角面/原UV/原贴图，UV感知聚类减面 560271顶点/684459面，
+/// 可见外壳保留原三角面/原UV/原贴图，UV感知聚类减面 516699顶点/678030面，
 /// 深色玻璃/黑顶/白车身与四视角预览一致，无顶点色无玻璃壳。
 /// 比例真车 4.82×1.48×1.93m，车头 +X、车底 y=0。单元素单贴图材质。
 /// 编码：位置12bit+UV12bit+八面体法线+索引差分varint，zlib+base64 分片。
 enum CarModelData {
-    static let vertexCount = 560271
-    static let faceCount = 684459
+    static let vertexCount = 516699
+    static let faceCount = 678030
     static var parts: [String] {
         CarModelData2.parts + CarModelData3.parts + CarModelData4.parts
             + CarModelData5.parts + CarModelData6.parts
