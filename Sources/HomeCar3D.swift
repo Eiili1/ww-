@@ -157,21 +157,13 @@ final class HomeCar3DCoordinator: NSObject {
         }
         let bodyMat = SCNMaterial()
         bodyMat.lightingModel = .physicallyBased
-        bodyMat.diffuse.contents = UIColor.white  // 顶点色外观
+        bodyMat.diffuse.contents = CarModelData.makeTexture() ?? UIColor.white  // 原贴图外观
         bodyMat.roughness.contents = 0.30
         bodyMat.clearCoat.contents = 0.75
         bodyMat.clearCoatRoughness.contents = 0.16
         bodyMat.isDoubleSided = true
-        let glassMat = SCNMaterial()
-        glassMat.lightingModel = .physicallyBased
-        // 玻璃深色不透明一体(顶点色深色, 不透内饰)
-        glassMat.diffuse.contents = UIColor(white: 0.45, alpha: 1) // 压暗防发白
-        glassMat.transparency = 1.0
-        glassMat.roughness.contents = 0.55
-        glassMat.isDoubleSided = true
-        glassMat.writesToDepthBuffer = true
         if let geo = Self.cachedGeometry?.copy() as? SCNGeometry {
-            geo.materials = [bodyMat, glassMat]
+            geo.materials = [bodyMat]
             scene.rootNode.addChildNode(SCNNode(geometry: geo))
         }
         // 四轮：轮心按模型低点簇反推 x=±1.47、r=0.345（轴距2.94）

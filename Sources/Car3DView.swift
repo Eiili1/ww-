@@ -1033,28 +1033,17 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     }
 
     private func buildCar() {
-        // AI 图生3D 车模 cl12（CarModelData 内嵌，顶点色外观，diffuse 白不乘色）
+        // AI 图生3D 车模四视角定版（原UV原贴图, 深玻璃黑顶白车身与预览一致）
         bodyMaterial = pbr(UIColor.white, roughness: 0.42, metalness: 0.0)
+        bodyMaterial.diffuse.contents = CarModelData.makeTexture() ?? UIColor.white
         bodyMaterial.clearCoat.contents = 0.35
         bodyMaterial.clearCoatRoughness.contents = 0.28
         bodyMaterial.isDoubleSided = true
-        // 玻璃深色不透明一体(几何第2元素, 顶点色本身深色, diffuse 略压暗):
-        // 不透明、不透内饰, 低粗糙度出玻璃高光, 与四视角版一致
-        let glassMaterial = SCNMaterial()
-        glassMaterial.lightingModel = .physicallyBased
-        glassMaterial.diffuse.contents = UIColor(white: 0.45, alpha: 1) // 压暗防PBR环境反射发白, 顶点色含黑顶/深玻璃
-        glassMaterial.transparency = 1.0
-        glassMaterial.roughness.contents = 0.55
-        glassMaterial.metalness.contents = 0.0
-        glassMaterial.clearCoat.contents = 0.0
-        glassMaterial.clearCoatRoughness.contents = 0.25
-        glassMaterial.isDoubleSided = true
-        glassMaterial.writesToDepthBuffer = true
         if Self.cachedGeometry == nil {
             Self.cachedGeometry = CarModelData.makeGeometry()
         }
         if let geo = Self.cachedGeometry {
-            geo.materials = [bodyMaterial, glassMaterial]
+            geo.materials = [bodyMaterial]
             let node = SCNNode(geometry: geo)
             node.name = "body"
             node.castsShadow = true
