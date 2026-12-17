@@ -949,7 +949,7 @@ struct VehicleMapPage: View {
                             .shadow(radius: 3)
                     }
                     .popover(isPresented: $showNavFromMarker,
-                             attachmentAnchor: .point(.center),
+                             attachmentAnchor: .point(UnitPoint(x: 0.5, y: -0.45)), // 锚点移到触发点上方留间距，箭头不压图标/文字
                              arrowEdge: .bottom) { navPopover }
                 }
                 UserAnnotation()
@@ -980,7 +980,7 @@ struct VehicleMapPage: View {
                         .background(Theme.mint, in: Capsule())
                 }.fixedSize()
                 .popover(isPresented: $showNavFromButton,
-                         attachmentAnchor: .point(.center),
+                         attachmentAnchor: .point(UnitPoint(x: 0.5, y: -0.45)), // 锚点移到触发点上方留间距，箭头不压图标/文字
                          arrowEdge: .bottom) { navPopover }
             }
             .padding(14)
