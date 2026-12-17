@@ -386,16 +386,23 @@ struct MainTabView: View {
         let gcj = CoordinateTransform.wgs84ToGCJ02(lat: lat, lon: lon)
         let loc = CLLocation(latitude: gcj.latitude, longitude: gcj.longitude)
         if let place = try? await CLGeocoder().reverseGeocodeLocation(loc).first {
-            // 省名占位又没信息量，去掉省，让路名+小区名（place.name）
-            // 在小组件一行里露得出来，不被尾部截断
-            var parts = [place.locality, place.subLocality,
-                         place.thoroughfare, place.subThoroughfare, place.name]
+            // 详细度对齐官方：省+市+区+街道/路名+门牌+附近地标全拼
+            // （如「四川省德阳市旌阳区东湖街道澜沧江路金科·集美公馆」；
+            // 街道在苹果逆地理里可能落在 subLocality/thoroughfare，
+            // 地标落在 areasOfInterest/name，有什么拼什么、不编造）。
+            let parts = [place.administrativeArea, place.locality,
+                         place.subLocality, place.thoroughfare,
+                         place.subThoroughfare,
+                         place.areasOfInterest?.first, place.name]
                 .compactMap { $0 }
-            if parts.isEmpty, let admin = place.administrativeArea {
-                parts = [admin]
-            }
+                .filter { !$0.isEmpty }
             var seen: [String] = []
-            for p in parts where !seen.contains(p) { seen.append(p) }
+            for p in parts {
+                // 去重：完全相同、或已被前面拼出的地址包含（如地标
+                // name 与路名重复）的不再拼，避免「澜沧江路澜沧江路」
+                if seen.contains(p) || seen.joined().contains(p) { continue }
+                seen.append(p)
+            }
             address = seen.joined()
             state.updateWidgetAddress(address)
         }
@@ -859,22 +866,77 @@ struct VehiclePage: View {
 }
 
 
+/// 手机定位（仅车辆位置页用）：进页请求授权、持续更新算与车的
+/// 直线距离，离页停止。中国区 CoreLocation 返回 GCJ-02 口径，
+/// 与车坐标转换后的 GCJ-02 同口径，距离不带坐标偏移误差。
+final class PhoneLocation: NSObject, ObservableObject,
+                           CLLocationManagerDelegate {
+    @Published var coordinate: CLLocationCoordinate2D?
+    @Published var denied = false
+    private let manager = CLLocationManager()
+    override init() {
+        super.init()
+        manager.delegate = self
+        manager.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
+        manager.distanceFilter = 5
+    }
+    func start() {
+        switch manager.authorizationStatus {
+        case .notDetermined:
+            manager.requestWhenInUseAuthorization()
+        case .denied, .restricted:
+            denied = true
+        default:
+            denied = false
+            manager.startUpdatingLocation()
+        }
+    }
+    func stop() { manager.stopUpdatingLocation() }
+    func locationManagerDidChangeAuthorization(_ m: CLLocationManager) {
+        switch m.authorizationStatus {
+        case .authorizedWhenInUse, .authorizedAlways:
+            denied = false
+            m.startUpdatingLocation()
+        case .denied, .restricted:
+            denied = true
+        default:
+            break
+        }
+    }
+    func locationManager(_ m: CLLocationManager,
+                         didUpdateLocations locations: [CLLocation]) {
+        coordinate = locations.last?.coordinate
+    }
+}
+
 /// 软件内车辆位置地图（MapKit）：车端原始 WGS-84 转 GCJ-02 后喂
 /// 苹果中国区地图（瓦片 GCJ-02、MapKit 不自动转换），与逆地理、
-/// 官方/车机口径一致；标记+地址，可缩放拖动，系统返回。
+/// 官方/车机口径一致；标记+地址+与手机大约距离，可缩放拖动，系统返回。
 struct VehicleMapPage: View {
     var latitude: Double
     var longitude: Double
     var address: String
     @State private var camera: MapCameraPosition = .automatic
+    @StateObject private var phone = PhoneLocation()
     private var coord: CLLocationCoordinate2D {
         CoordinateTransform.wgs84ToGCJ02(lat: latitude, lon: longitude)
+    }
+    /// 与手机的直线距离文案；没拿到定位/未授权如实显示，不猜数字。
+    private var distanceText: String {
+        if phone.denied { return "定位未授权" }
+        guard let p = phone.coordinate else { return "定位中…" }
+        let d = CLLocation(latitude: p.latitude, longitude: p.longitude)
+            .distance(from: CLLocation(latitude: coord.latitude,
+                                       longitude: coord.longitude))
+        if d < 1000 { return "距你约 \(Int(d.rounded()))m" }
+        return String(format: "距你约 %.1fkm", d / 1000)
     }
     var body: some View {
         ZStack(alignment: .bottom) {
             Map(position: $camera) {
                 Marker("车辆位置", systemImage: "car.fill", coordinate: coord)
                     .tint(Theme.mint)
+                UserAnnotation()
             }
             .mapControls {
                 MapCompass()
@@ -890,6 +952,10 @@ struct VehicleMapPage: View {
                     .font(.subheadline).foregroundColor(Theme.ink)
                     .lineLimit(2)
                 Spacer(minLength: 0)
+                Text(distanceText)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundColor(Theme.mint)
+                    .lineLimit(1).fixedSize()
             }
             .padding(14)
             .liquidGlass(cornerRadius: 16)
@@ -902,7 +968,9 @@ struct VehicleMapPage: View {
                 center: coord,
                 span: MKCoordinateSpan(latitudeDelta: 0.01,
                                        longitudeDelta: 0.01)))
+            phone.start()
         }
+        .onDisappear { phone.stop() }
     }
 }
 
