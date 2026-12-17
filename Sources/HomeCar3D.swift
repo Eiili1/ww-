@@ -79,19 +79,19 @@ final class HomeCar3DCoordinator: NSObject {
         let ambient = SCNNode()
         ambient.light = SCNLight()
         ambient.light?.type = .ambient
-        ambient.light?.intensity = 520
+        ambient.light?.intensity = 650
         scene.rootNode.addChildNode(ambient)
         let sun = SCNNode()
         sun.light = SCNLight()
         sun.light?.type = .directional
-        sun.light?.intensity = 700
+        sun.light?.intensity = 250
         sun.position = SCNVector3(5, 8, 4)
         sun.look(at: SCNVector3(0, 0, 0))
         scene.rootNode.addChildNode(sun)
         let fill = SCNNode()
         fill.light = SCNLight()
         fill.light?.type = .omni
-        fill.light?.intensity = 180
+        fill.light?.intensity = 120
         fill.position = SCNVector3(-6, 3, -5)
         scene.rootNode.addChildNode(fill)
 
@@ -158,9 +158,11 @@ final class HomeCar3DCoordinator: NSObject {
         let bodyMat = SCNMaterial()
         bodyMat.lightingModel = .physicallyBased
         bodyMat.diffuse.contents = CarModelData.makeTexture() ?? UIColor.white  // 原贴图外观
-        bodyMat.roughness.contents = 0.30
-        bodyMat.clearCoat.contents = 0.75
-        bodyMat.clearCoatRoughness.contents = 0.16
+        bodyMat.roughness.contents = 0.85
+        bodyMat.metalness.contents = 0.0
+        bodyMat.specular.contents = UIColor.black
+        bodyMat.clearCoat.contents = 0.0
+        bodyMat.clearCoatRoughness.contents = 1.0
         bodyMat.isDoubleSided = true
         if let geo = Self.cachedGeometry?.copy() as? SCNGeometry {
             geo.materials = [bodyMat]

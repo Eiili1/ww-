@@ -560,7 +560,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         view.backgroundColor = .clear
         // 背景/环境图由紧接着的 apply 按当前档位设置（渐变图有缓存），
         // setup 不再预先生成两张深空渐变图白白耗时
-        scene.lightingEnvironment.intensity = 0.75
+        scene.lightingEnvironment.intensity = 0.0
 
         let cam = SCNCamera()
         cam.fieldOfView = 50
@@ -578,13 +578,13 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         let ambient = SCNNode()
         ambient.light = SCNLight()
         ambient.light?.type = .ambient
-        ambient.light?.intensity = 300
+        ambient.light?.intensity = 650
         scene.rootNode.addChildNode(ambient)
 
         let sun = SCNNode()
         sun.light = SCNLight()
         sun.light?.type = .directional
-        sun.light?.intensity = 470
+        sun.light?.intensity = 250
         sun.light?.castsShadow = false // 自阴影把整车压黑，改假阴影
         sun.light?.shadowRadius = 6
         sun.light?.shadowSampleCount = 16
@@ -595,7 +595,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         let fill = SCNNode()
         fill.light = SCNLight()
         fill.light?.type = .omni
-        fill.light?.intensity = 180
+        fill.light?.intensity = 120
         fill.position = SCNVector3(-6, 3, -5)
         scene.rootNode.addChildNode(fill)
 
@@ -603,7 +603,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         let rim = SCNNode()
         rim.light = SCNLight()
         rim.light?.type = .directional
-        rim.light?.intensity = 300
+        rim.light?.intensity = 120
         rim.light?.color = UIColor.white
         rim.position = SCNVector3(-7, 4, -6)
         rim.look(at: SCNVector3(0, 0.6, 0))
@@ -676,7 +676,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             let palette = p.background.palette(systemDark: p.systemDark)
             let img = gradientImage(palette, style: style)
             scene.background.contents = img
-            scene.lightingEnvironment.contents = img
+            // 环境反射关: 贴图车模会被洗成镀铬斑驳
             // 反射地面颜色跟随背景档位，与渐变下部融合
             floorMaterial.diffuse.contents = palette.floor
         }
@@ -1034,10 +1034,11 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
 
     private func buildCar() {
         // AI 图生3D 车模四视角定版（原UV原贴图, 深玻璃黑顶白车身与预览一致）
-        bodyMaterial = pbr(UIColor.white, roughness: 0.42, metalness: 0.0)
+        bodyMaterial = pbr(UIColor.white, roughness: 0.85, metalness: 0.0)
         bodyMaterial.diffuse.contents = CarModelData.makeTexture() ?? UIColor.white
-        bodyMaterial.clearCoat.contents = 0.35
-        bodyMaterial.clearCoatRoughness.contents = 0.28
+        bodyMaterial.clearCoat.contents = 0.0
+        bodyMaterial.specular.contents = UIColor.black
+        bodyMaterial.clearCoatRoughness.contents = 1.0
         bodyMaterial.isDoubleSided = true
         if Self.cachedGeometry == nil {
             Self.cachedGeometry = CarModelData.makeGeometry()
