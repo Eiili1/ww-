@@ -9,10 +9,10 @@ import UIKit
 /// 编码：位置12bit+顶点色RGB8+八面体法线+索引差分varint(玻璃段重置)，
 /// zlib+base64 分片 CarModelData2-8（勿用 + 拼接字符串，编译会挂）。
 enum CarModelData {
-    static let vertexCount = 222558
-    static let faceCount = 317277
-    static let opaqueFaceCount = 212589
-    static let glassFaceCount = 104688
+    static let vertexCount = 224733
+    static let faceCount = 203154
+    static let opaqueFaceCount = 198912
+    static let glassFaceCount = 4242
     static var parts: [String] {
         CarModelData2.parts + CarModelData3.parts + CarModelData4.parts
             + CarModelData5.parts + CarModelData6.parts
