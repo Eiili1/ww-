@@ -917,7 +917,8 @@ struct VehicleMapPage: View {
     var longitude: Double
     var address: String
     @State private var camera: MapCameraPosition = .automatic
-    @State private var showNavSheet = false
+    @State private var showNavFromMarker = false
+    @State private var showNavFromButton = false
     @State private var navWalking = true   // 默认步行，可选驾车（打车去取车）
     @StateObject private var phone = PhoneLocation()
     private var coord: CLLocationCoordinate2D {
@@ -938,7 +939,7 @@ struct VehicleMapPage: View {
             Map(position: $camera) {
                 // 点车辆标记弹导航软件选择（与地址条「导航」钮同入口）
                 Annotation("车辆位置", coordinate: coord) {
-                    Button { showNavSheet = true } label: {
+                    Button { showNavFromMarker = true } label: {
                         Image(systemName: "car.fill")
                             .font(.system(size: 16, weight: .semibold))
                             .foregroundColor(.white)
@@ -947,6 +948,9 @@ struct VehicleMapPage: View {
                             .overlay(Circle().stroke(.white, lineWidth: 2))
                             .shadow(radius: 3)
                     }
+                    .popover(isPresented: $showNavFromMarker,
+                             attachmentAnchor: .point(.center),
+                             arrowEdge: .bottom) { navPopover }
                 }
                 UserAnnotation()
             }
@@ -968,13 +972,16 @@ struct VehicleMapPage: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundColor(Theme.mint)
                     .lineLimit(1).fixedSize()
-                Button { showNavSheet = true } label: {
+                Button { showNavFromButton = true } label: {
                     Label("导航", systemImage: "location.north.fill")
                         .font(.subheadline.weight(.semibold))
                         .foregroundColor(.white)
                         .padding(.horizontal, 12).padding(.vertical, 8)
                         .background(Theme.mint, in: Capsule())
                 }.fixedSize()
+                .popover(isPresented: $showNavFromButton,
+                         attachmentAnchor: .point(.center),
+                         arrowEdge: .bottom) { navPopover }
             }
             .padding(14)
             .liquidGlass(cornerRadius: 16)
@@ -990,51 +997,43 @@ struct VehicleMapPage: View {
             phone.start()
         }
         .onDisappear { phone.stop() }
-        // 底部 sheet（不用 confirmationDialog：iOS 26+ 它变成锚定
-        // 挂载视图的 popover，挂在全屏 ZStack 上飘到顶部、离点击处
-        // 很远）。方式+软件一屏选完，贴底部地址条/导航钮。
-        .sheet(isPresented: $showNavSheet) {
-            VStack(spacing: 14) {
-                Text("导航到车辆")
-                    .font(.headline).foregroundColor(Theme.ink)
-                Picker("导航方式", selection: $navWalking) {
-                    Text("步行").tag(true)
-                    Text("驾车").tag(false)
-                }
-                .pickerStyle(.segmented)
-                navAppButton("苹果地图") { openAppleMaps() }
-                if canOpen("iosamap://") {
-                    navAppButton("高德地图") { openGaode() }
-                }
-                if canOpen("baidumap://") {
-                    navAppButton("百度地图") { openBaidu() }
-                }
-                if canOpen("qqmap://") {
-                    navAppButton("腾讯地图") { openTencent() }
-                }
-                Button("取消") { showNavSheet = false }
-                    .font(.body).foregroundColor(Theme.ink2)
-                    .padding(.top, 2)
-            }
-            .padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 8)
-            .presentationDetents([.height(navSheetHeight)])
-            .presentationDragIndicator(.visible)
-        }
     }
 
     // 导航跳转（步行默认/驾车可选）：目的地统一 GCJ-02（coord 已转换），各家 scheme
     // 按其坐标口径声明，避免二次偏移。未装的软件不出现在选择里
     // （canOpenURL 需 project.yml 的 LSApplicationQueriesSchemes）。
-    /// sheet 高度随已装地图数（苹果常显+其余检测），不留大空白。
-    private var navSheetHeight: CGFloat {
-        let apps = 1 + ["iosamap://", "baidumap://", "qqmap://"]
-            .filter { canOpen($0) }.count
-        return CGFloat(190 + apps * 62)
+    /// 导航选择 popover：分别锚定车辆标记/导航钮（点哪弹哪旁），
+    /// presentationCompactAdaptation(.popover) 阻止 iPhone 上退化成
+    /// sheet。方式+软件一屏选完。
+    private var navPopover: some View {
+        VStack(spacing: 12) {
+            Text("导航到车辆")
+                .font(.headline).foregroundColor(Theme.ink)
+            Picker("导航方式", selection: $navWalking) {
+                Text("步行").tag(true)
+                Text("驾车").tag(false)
+            }
+            .pickerStyle(.segmented)
+            navAppButton("苹果地图") { openAppleMaps() }
+            if canOpen("iosamap://") {
+                navAppButton("高德地图") { openGaode() }
+            }
+            if canOpen("baidumap://") {
+                navAppButton("百度地图") { openBaidu() }
+            }
+            if canOpen("qqmap://") {
+                navAppButton("腾讯地图") { openTencent() }
+            }
+        }
+        .padding(16)
+        .frame(width: 260)
+        .presentationCompactAdaptation(.popover)
     }
     private func navAppButton(_ title: String,
                               action: @escaping () -> Void) -> some View {
         Button {
-            showNavSheet = false
+            showNavFromMarker = false
+            showNavFromButton = false
             action()
         } label: {
             Text(title)
