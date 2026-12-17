@@ -2,14 +2,14 @@ import Foundation
 import SceneKit
 import UIKit
 
-/// 高模车模（Blender 高模逐件减面：392234顶点/740541面，24款阿尔法S5
+/// 高模车模（Blender 高模逐件减面：445203顶点/847771面，灯组保面，24款阿尔法S5
 /// 白车黑顶绿卡钳、真内饰透玻璃）。材质按面类别合并为 15 类多元素渲染：
 /// 车漆单独乘色换色，玻璃半透明，内饰/轮毂/灯组各归其类，无贴图。
 /// 比例真车 4.80×1.53×2.10m（含后视镜），车头 +X、车底 y=0。
 /// 编码：位置12bit+八面体法线+面类别4bit+索引差分varint，zlib+base64 分片。
 enum CarModelData {
-    static let vertexCount = 392234
-    static let faceCount = 740541
+    static let vertexCount = 445203
+    static let faceCount = 847771
     /// 元素顺序：玻璃(1)放最后，保证半透明混合盖在内饰之上
     static let elementOrder = [0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 11, 1]
     static var parts: [String] {
