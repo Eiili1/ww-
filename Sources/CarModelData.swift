@@ -21,11 +21,15 @@ enum CarModelData {
         guard let data = Data(base64Encoded: CarModelTexture.parts.joined()),
               let img = UIImage(data: data),
               let ci = CIImage(image: img) else { return nil }
-        // 原贴图白车偏灰：提亮+微对比，白漆更白，黑顶/玻璃仍深
+        // 原贴图白车偏灰：曝光大幅提亮到接近纯白（真车展厅白），
+        // 曝光是乘法，黑顶/玻璃/轮胎仍深，不会被洗白
+        let e = CIFilter(name: "CIExposureAdjust")
+        e?.setValue(ci, forKey: kCIInputImageKey)
+        e?.setValue(1.35, forKey: kCIInputEVKey)
         let f = CIFilter(name: "CIColorControls")
-        f?.setValue(ci, forKey: kCIInputImageKey)
-        f?.setValue(0.16, forKey: kCIInputBrightnessKey)
-        f?.setValue(1.06, forKey: kCIInputContrastKey)
+        f?.setValue(e?.outputImage ?? ci, forKey: kCIInputImageKey)
+        f?.setValue(0.04, forKey: kCIInputBrightnessKey)
+        f?.setValue(1.08, forKey: kCIInputContrastKey)
         f?.setValue(1.0, forKey: kCIInputSaturationKey)
         guard let out = f?.outputImage,
               let cg = CIContext().createCGImage(out, from: out.extent)
