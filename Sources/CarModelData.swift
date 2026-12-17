@@ -1,3 +1,4 @@
+import CoreImage
 import Foundation
 import SceneKit
 import UIKit
@@ -17,9 +18,19 @@ enum CarModelData {
     }
 
     static func makeTexture() -> UIImage? {
-        guard let data = Data(base64Encoded: CarModelTexture.parts.joined())
-        else { return nil }
-        return UIImage(data: data)
+        guard let data = Data(base64Encoded: CarModelTexture.parts.joined()),
+              let img = UIImage(data: data),
+              let ci = CIImage(image: img) else { return nil }
+        // 原贴图白车偏灰：提亮+微对比，白漆更白，黑顶/玻璃仍深
+        let f = CIFilter(name: "CIColorControls")
+        f?.setValue(ci, forKey: kCIInputImageKey)
+        f?.setValue(0.16, forKey: kCIInputBrightnessKey)
+        f?.setValue(1.06, forKey: kCIInputContrastKey)
+        f?.setValue(1.0, forKey: kCIInputSaturationKey)
+        guard let out = f?.outputImage,
+              let cg = CIContext().createCGImage(out, from: out.extent)
+        else { return img }
+        return UIImage(cgImage: cg)
     }
 
     static func makeGeometry() -> SCNGeometry? {

@@ -798,9 +798,9 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     /// 远处反射衰减融入背景。换色/旋转倒影自动跟随。
     private func buildGround() {
         let floor = SCNFloor()
-        floor.reflectivity = 0.0
-        floor.reflectionFalloffStart = 1.8
-        floor.reflectionFalloffEnd = 5.0
+        floor.reflectivity = 0.32 // 车子镜像倒影（环境高光带已移除，不再过曝）
+        floor.reflectionFalloffStart = 1.2
+        floor.reflectionFalloffEnd = 4.5
         floorMaterial.lightingModel = .constant
 floorMaterial.diffuse.contents = UIColor.black
         floorMaterial.roughness.contents = 0.5
@@ -813,7 +813,7 @@ floorMaterial.diffuse.contents = UIColor.black
         // 假阴影：柔边椭圆贴地（替代实时自阴影，避免整车压黑）
         let shadowMat = SCNMaterial()
         shadowMat.lightingModel = .constant
-        shadowMat.diffuse.contents = UIColor.black.withAlphaComponent(0.42)
+        shadowMat.diffuse.contents = UIColor.black.withAlphaComponent(0.20)
         shadowMat.isDoubleSided = true
         let disc = SCNCylinder(radius: 1.0, height: 0.005)
         disc.materials = [shadowMat]
