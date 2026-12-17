@@ -610,13 +610,13 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         let ambient = SCNNode()
         ambient.light = SCNLight()
         ambient.light?.type = .ambient
-        ambient.light?.intensity = 520
+        ambient.light?.intensity = 430
         scene.rootNode.addChildNode(ambient)
 
         let sun = SCNNode()
         sun.light = SCNLight()
         sun.light?.type = .directional
-        sun.light?.intensity = 1150
+        sun.light?.intensity = 940
         sun.light?.castsShadow = false // 自阴影把整车压黑，改假阴影
         sun.light?.shadowRadius = 6
         sun.light?.shadowSampleCount = 16

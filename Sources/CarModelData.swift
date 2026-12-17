@@ -30,10 +30,10 @@ enum CarModelData {
         let m = SCNMaterial()
         m.lightingModel = .physicallyBased
         m.diffuse.contents = makeTexture() ?? UIColor.white
-        m.roughness.contents = 0.34
+        m.roughness.contents = 0.27
         m.metalness.contents = 0.0
         m.clearCoat.contents = 1.0
-        m.clearCoatRoughness.contents = 0.08
+        m.clearCoatRoughness.contents = 0.05
         m.isDoubleSided = true
         return m
     }
