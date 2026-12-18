@@ -2,14 +2,14 @@ import Foundation
 import SceneKit
 import UIKit
 
-/// 高模车模（Blender 高模逐件减面：445419顶点/847887面，灯组保面，24款阿尔法S5
+/// 高模车模（Blender 高模逐件减面：445203顶点/847771面，灯组保面+去前后灯罩面露原光导，24款阿尔法S5
 /// 白车黑顶绿卡钳、真内饰透玻璃）。材质按面类别合并为 15 类多元素渲染：
 /// 车漆单独乘色换色，玻璃半透明，内饰/轮毂/灯组各归其类，无贴图。
 /// 比例真车 4.80×1.53×2.10m（含后视镜），车头 +X、车底 y=0。
 /// 编码：位置12bit+八面体法线+面类别4bit+索引差分varint，zlib+base64 分片。
 enum CarModelData {
-    static let vertexCount = 445419
-    static let faceCount = 847887
+    static let vertexCount = 445203
+    static let faceCount = 847771
     /// 元素顺序：玻璃(1)放最后，保证半透明混合盖在内饰之上
     static let elementOrder = [0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 11, 1]
     static var parts: [String] {
@@ -21,20 +21,21 @@ enum CarModelData {
     private static func pbr(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat,
                             rough: CGFloat, metal: CGFloat = 0,
                             alpha: CGFloat = 1,
-                            emission: UIColor? = nil) -> SCNMaterial {
+                            emission: UIColor? = nil,
+                            emissionIntensity: CGFloat = 2.2) -> SCNMaterial {
         let m = SCNMaterial()
         m.lightingModel = .physicallyBased
         m.diffuse.contents = UIColor(red: r, green: g, blue: b, alpha: alpha)
         m.roughness.contents = rough
         m.metalness.contents = metal
         m.isDoubleSided = true
-        if let emission { m.emission.contents = emission; m.emission.intensity = 2.2 }
+        if let emission { m.emission.contents = emission; m.emission.intensity = emissionIntensity }
         return m
     }
 
-    /// 灯罩烟晶：半透明盖在光导/红灯之上，透出灯光不全黑
+    /// 灯罩烟晶：前后灯罩面已在几何中剔除、原光导直接露出；剩余灯罩面高透，不遮原灯
     static func lampLensMaterial() -> SCNMaterial {
-        let m = pbr(0.05, 0.06, 0.08, rough: 0.08, metal: 0.2, alpha: 0.32)
+        let m = pbr(0.05, 0.06, 0.08, rough: 0.08, metal: 0.2, alpha: 0.18)
         m.clearCoat.contents = 1.0
         m.clearCoatRoughness.contents = 0.04
         m.isDoubleSided = false
@@ -70,14 +71,16 @@ enum CarModelData {
             2: pbr(0.035, 0.037, 0.042, rough: 0.62),          // 黑饰件/轮胎
             3: pbr(0.78, 0.82, 0.86, rough: 0.18, metal: 0.9), // 镀铬/明银
             4: pbr(0.16, 0.18, 0.21, rough: 0.30, metal: 0.75), // 枪灰/轮毂
-            5: pbr(0.62, 0.03, 0.04, rough: 0.22, metal: 0.1,
-                   emission: UIColor(red: 0.85, green: 0.04, blue: 0.05, alpha: 1)), // 尾灯亮红
+            5: pbr(0.45, 0.02, 0.03, rough: 0.22, metal: 0.1,
+                   emission: UIColor(red: 0.80, green: 0.03, blue: 0.04, alpha: 1),
+                   emissionIntensity: 1.9), // 尾灯原光导深超红
             6: pbr(0.45, 0.78, 0.08, rough: 0.30, metal: 0.1), // 绿卡钳
             7: pbr(0.78, 0.75, 0.70, rough: 0.55),             // 内饰浅色
             8: pbr(0.05, 0.055, 0.065, rough: 0.50),           // 内饰深色
             9: pbr(0.62, 0.66, 0.70, rough: 0.30, metal: 0.7), // 内饰金属
             10: pbr(0.88, 0.94, 1.0, rough: 0.15, metal: 0.1,
-                    emission: UIColor(red: 0.82, green: 0.90, blue: 1.0, alpha: 1)), // 日行灯/光导亮
+                    emission: UIColor(red: 0.82, green: 0.90, blue: 1.0, alpha: 1),
+                    emissionIntensity: 2.6), // 日行灯/原光导亮
             11: lampLensMaterial(), // 灯罩烟晶半透
             12: pbr(0.82, 0.84, 0.86, rough: 0.35, metal: 0.2), // 牌板
             13: pbr(0.42, 0.45, 0.49, rough: 0.32, metal: 0.5), // 冰银饰条
