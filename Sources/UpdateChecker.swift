@@ -43,7 +43,7 @@ final class UpdateChecker: ObservableObject {
     var currentBuild: Int {
         Int(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1") ?? 1
     }
-    var currentVersionText: String { "v\(currentVersion) (\(currentBuild))" }
+    var currentVersionText: String { "v\(currentVersion)" }
 
     /// 启动自动检查：只查一次；同一新版点过「稍后」不再重复弹
     func checkOnLaunch() async {

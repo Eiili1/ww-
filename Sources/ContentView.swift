@@ -198,7 +198,7 @@ struct ContentView: View {
             Button("稍后", role: .cancel) { updater.dismissLater() }
         } message: {
             if let info = updater.available {
-                Text("v\(info.version)（\(info.build)）\n\(info.notes)")
+                Text("v\(info.version)\n\(info.notes)")
             }
         }
         .alert("检查更新", isPresented: Binding(
