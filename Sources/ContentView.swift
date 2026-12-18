@@ -1354,9 +1354,9 @@ struct ChargePage: View {
             }.padding(.horizontal, 16).padding(.vertical, 12)
         }
         .background {
-            // 充电时整页背景光影（极光光晕漂移呼吸）；未充电纯色无效果
+            // 充电时整页背景光影（按电量分段换风格/颜色）；未充电纯色无效果
             if state.car?.charging == true {
-                ChargeBgLight().ignoresSafeArea()
+                ChargeBgLight(soc: state.car?.soc).ignoresSafeArea()
             } else {
                 Theme.bg.ignoresSafeArea()
             }
@@ -1558,45 +1558,117 @@ struct ChargeCarAnim: View {
     }
 }
 
-/// 充电时整页极光背景（参考车友车机充电动画：青绿极光幕帘在深空底上流动）：
-/// 深蓝绿底+三层极光带（薄荷绿/青/蓝）斜向漂移呼吸+竖向光幕细纹缓慢横移，
-/// 压暗保证大数字和卡片可读；浅色只加淡绿极光。未充电不显示（ChargePage 控制）。
+/// 充电时整页背景光影，按电量分段换风格与颜色（与主页电量分段色同口径）：
+/// 0-20 红·余烬（深红底+上升火星）/ 21-40 橙·晨曦（暖橙横带）/
+/// 41-60 蓝·深海（蓝青斜带）/ 61-80 紫·星云（紫幕+星点）/
+/// 81-100 绿·极光（现行青绿极光幕帘）。跨段时颜色平滑过渡；
+/// 浅色只加同色淡光晕。未充电不显示（ChargePage 控制），布局/功率图不变。
 struct ChargeBgLight: View {
     @Environment(\.colorScheme) private var scheme
     @State private var drift = false
+    var soc: Double?
+
+    /// 分段调色板：底色渐变 / 四层光带色 / 光幕细纹色 / 带倾角 / 漂移周期 / 点缀元素
+    private struct Palette {
+        var base: [Color]
+        var bands: [Color]
+        var curtain: Color
+        var angle: Double
+        var duration: Double
+        var sparkle: Bool   // 余烬火星 / 星云星点
+    }
+    private var stage: Int {
+        switch soc ?? 100 {
+        case ...20: return 0
+        case ...40: return 1
+        case ...60: return 2
+        case ...80: return 3
+        default:    return 4
+        }
+    }
+    private var palette: Palette {
+        switch stage {
+        case 0:  // 余烬红
+            return Palette(
+                base: [Color(red: 0.20, green: 0.04, blue: 0.03),
+                       Color(red: 0.10, green: 0.02, blue: 0.02), .black],
+                bands: [Color(red: 0.95, green: 0.30, blue: 0.15),
+                        Color(red: 0.90, green: 0.45, blue: 0.10),
+                        Color(red: 0.75, green: 0.15, blue: 0.20),
+                        Color(red: 0.95, green: 0.55, blue: 0.20)],
+                curtain: Color(red: 1.0, green: 0.45, blue: 0.25),
+                angle: -12, duration: 12, sparkle: true)
+        case 1:  // 晨曦橙
+            return Palette(
+                base: [Color(red: 0.20, green: 0.10, blue: 0.02),
+                       Color(red: 0.10, green: 0.05, blue: 0.02), .black],
+                bands: [Color(red: 0.98, green: 0.60, blue: 0.15),
+                        Color(red: 0.95, green: 0.45, blue: 0.20),
+                        Color(red: 0.90, green: 0.70, blue: 0.25),
+                        Color(red: 0.85, green: 0.35, blue: 0.30)],
+                curtain: Color(red: 1.0, green: 0.65, blue: 0.30),
+                angle: -8, duration: 11, sparkle: false)
+        case 2:  // 深海蓝
+            return Palette(
+                base: [Color(red: 0.02, green: 0.10, blue: 0.22),
+                       Color(red: 0.01, green: 0.05, blue: 0.12), .black],
+                bands: [Color(red: 0.15, green: 0.55, blue: 0.95),
+                        Color(red: 0.10, green: 0.75, blue: 0.85),
+                        Color(red: 0.20, green: 0.40, blue: 0.90),
+                        Color(red: 0.15, green: 0.65, blue: 0.75)],
+                curtain: Color(red: 0.35, green: 0.75, blue: 1.0),
+                angle: -30, duration: 10, sparkle: false)
+        case 3:  // 星云紫
+            return Palette(
+                base: [Color(red: 0.13, green: 0.05, blue: 0.22),
+                       Color(red: 0.06, green: 0.03, blue: 0.12), .black],
+                bands: [Color(red: 0.60, green: 0.35, blue: 0.95),
+                        Color(red: 0.80, green: 0.30, blue: 0.85),
+                        Color(red: 0.35, green: 0.30, blue: 0.90),
+                        Color(red: 0.70, green: 0.45, blue: 0.95)],
+                curtain: Color(red: 0.75, green: 0.55, blue: 1.0),
+                angle: -20, duration: 9, sparkle: true)
+        default: // 极光绿（现行版）
+            return Palette(
+                base: [Color(red: 0.02, green: 0.16, blue: 0.18),
+                       Color(red: 0.01, green: 0.07, blue: 0.10), .black],
+                bands: [Color(red: 0.15, green: 0.95, blue: 0.55),
+                        Color(red: 0.10, green: 0.75, blue: 0.85),
+                        Color(red: 0.20, green: 0.45, blue: 0.95),
+                        Theme.mint],
+                curtain: Color(red: 0.3, green: 1.0, blue: 0.7),
+                angle: -24, duration: 9, sparkle: false)
+        }
+    }
+
     var body: some View {
+        let pal = palette
         ZStack {
-            // 深空底：上深蓝绿、下近黑（浅色保持纯白）
+            // 深空底（浅色保持纯白，只透淡色光晕）
             if scheme == .dark {
-                LinearGradient(colors: [Color(red: 0.02, green: 0.16, blue: 0.18),
-                                        Color(red: 0.01, green: 0.07, blue: 0.10),
-                                        .black],
+                LinearGradient(colors: pal.base,
                                startPoint: .top, endPoint: .bottom)
             } else {
                 Theme.bg
             }
-            // 极光带：长椭圆光带斜铺，缓慢漂移+呼吸
-            auroraBand(Color(red: 0.15, green: 0.95, blue: 0.55),
-                       width: 560, height: 190, angle: -24,
+            // 光带：长椭圆斜铺，缓慢漂移+呼吸；倾角/周期随分段变
+            auroraBand(pal.bands[0], width: 560, height: 190, angle: pal.angle,
                        x: drift ? -40 : -130, y: drift ? -300 : -370,
                        opacity: scheme == .dark ? 0.42 : 0.14)
-            auroraBand(Color(red: 0.10, green: 0.75, blue: 0.85),
-                       width: 620, height: 220, angle: -18,
+            auroraBand(pal.bands[1], width: 620, height: 220, angle: pal.angle + 6,
                        x: drift ? 90 : 10, y: drift ? -170 : -240,
                        opacity: scheme == .dark ? 0.34 : 0.11)
-            auroraBand(Color(red: 0.20, green: 0.45, blue: 0.95),
-                       width: 540, height: 200, angle: -28,
+            auroraBand(pal.bands[2], width: 540, height: 200, angle: pal.angle - 4,
                        x: drift ? -90 : -10, y: drift ? 40 : -30,
                        opacity: scheme == .dark ? 0.26 : 0.08)
-            auroraBand(Theme.mint,
-                       width: 520, height: 170, angle: -20,
+            auroraBand(pal.bands[3], width: 520, height: 170, angle: pal.angle + 4,
                        x: drift ? 60 : -50, y: drift ? 330 : 270,
                        opacity: scheme == .dark ? 0.20 : 0.07)
-            // 光幕细纹：竖向半透明光柱组，缓慢横移，像极光幕帘垂落
+            // 光幕细纹：竖向半透明光柱组，缓慢横移
             HStack(spacing: 26) {
                 ForEach(0..<9, id: \.self) { i in
                     LinearGradient(colors: [.clear,
-                                            Color(red: 0.3, green: 1.0, blue: 0.7)
+                                            pal.curtain
                                                 .opacity(scheme == .dark ? (i % 2 == 0 ? 0.16 : 0.08) : 0.04),
                                             .clear],
                                    startPoint: .top, endPoint: .bottom)
@@ -1606,10 +1678,25 @@ struct ChargeBgLight: View {
             .rotationEffect(.degrees(14))
             .offset(x: drift ? 46 : -46, y: -190)
             .blur(radius: 16)
+            // 点缀：余烬火星上升 / 星云星点闪烁（位置由序号确定，不随机跳）
+            if pal.sparkle && scheme == .dark {
+                ForEach(0..<26, id: \.self) { i in
+                    Circle()
+                        .fill(pal.curtain.opacity(0.55))
+                        .frame(width: i % 3 == 0 ? 3.5 : 2, height: i % 3 == 0 ? 3.5 : 2)
+                        .offset(x: CGFloat((i * 67) % 340) - 170,
+                                y: CGFloat((i * 113) % 640) - 360
+                                   + (stage == 0 ? (drift ? -46 : 46) : 0))
+                        .opacity(i % 2 == 0 ? (drift ? 0.25 : 0.8) : (drift ? 0.8 : 0.25))
+                }
+            }
         }
         .clipped()
+        // 跨电量段时整套颜色平滑过渡，不硬切
+        .animation(.easeInOut(duration: 1.4), value: stage)
         .onAppear {
-            withAnimation(.easeInOut(duration: 9).repeatForever(autoreverses: true)) {
+            withAnimation(.easeInOut(duration: palette.duration)
+                            .repeatForever(autoreverses: true)) {
                 drift = true
             }
         }
