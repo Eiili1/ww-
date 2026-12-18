@@ -192,6 +192,9 @@ struct TripRecord {
     /// 后台 GPS 自采集（轨迹点密、贴路）；false=刷新快照推算（估算）
     var gps: Bool = false
     var maxSpeedKmh: Double?
+    /// 正在记录、尚未收段的 GPS 行程（停车静止满 5 分钟才落库，
+    /// 收段前也要能看路线，不然刚停车打开只看到估算直线）
+    var live: Bool = false
     var hasRoute: Bool { points.count >= 2 }
     var startText: String {
         let f = DateFormatter(); f.dateFormat = "M月d日 HH:mm"
@@ -206,7 +209,7 @@ struct TripRecord {
             if let m = maxSpeedKmh, m > 0 {
                 s += " · 最高\(Int(m.rounded()))km/h"
             }
-            s += " · GPS记录"
+            s += live ? " · GPS记录中" : " · GPS记录"
         }
         if socDrop > 0 { s += " · 电量 -\(Int(socDrop.rounded()))%" }
         if socDrop > 0, distanceKm >= 1 {

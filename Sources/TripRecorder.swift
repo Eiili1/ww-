@@ -1,6 +1,7 @@
 import Foundation
 import CoreLocation
 import Combine
+import UIKit
 
 /// 后台定位行程记录：官方云端不下发行程轨迹，真路线只能像车友
 /// 安卓版那样靠手机 GPS 自采集。手机在车上时，后台按速度阈值
@@ -53,6 +54,9 @@ final class TripRecorder: NSObject, ObservableObject,
     @Published private(set) var authStatus: CLAuthorizationStatus =
         CLLocationManager().authorizationStatus
     @Published private(set) var recording = false
+    /// 正在记的轨迹点数/里程，行程页实时显示，让人能确认真在记
+    @Published private(set) var livePointCount = 0
+    @Published private(set) var liveKm = 0.0
     @Published private(set) var enabled =
         UserDefaults.standard.bool(forKey: "tripGPSEnabled")
 
@@ -74,8 +78,8 @@ final class TripRecorder: NSObject, ObservableObject,
     override init() {
         super.init()
         manager.delegate = self
-        manager.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
-        manager.distanceFilter = 15
+        manager.desiredAccuracy = kCLLocationAccuracyBest
+        manager.distanceFilter = 10
         manager.activityType = .automotiveNavigation
         // 开车途中停等红灯不能被系统暂停后醒不过来；静止时靠
         // 收段逻辑结束行程，代价是开启期间更耗电，说明里写清。
@@ -83,17 +87,79 @@ final class TripRecorder: NSObject, ObservableObject,
         manager.showsBackgroundLocationIndicator = true
         authStatus = manager.authorizationStatus
         restore()
+        // 去系统设置改定位权限后回 App：授权回调不一定送达，
+        // 回前台时主动恢复一次，不然改成「始终」也起不来记录
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.didBecomeActiveNotification,
+            object: nil, queue: .main) { [weak self] _ in
+            self?.resume()
+        }
     }
 
     /// 冷启动调用：已开启且有始终权限就恢复后台记录
     func resume() {
         authStatus = manager.authorizationStatus
+        // 停车后隔一阵才打开 App：静止已满 5 分钟的直接收段落库，
+        // 不用再等下一个定位点
+        if recording, let lm = lastMoving,
+           Date().timeIntervalSince(lm) >= 300 {
+            finishCurrent()
+            saveState()
+        }
         if enabled { startUpdates() }
+    }
+
+    /// 手动结束并保存当前行程（行程页按钮），不用等静止满 5 分钟
+    func finishNow() {
+        if !recording, pending.count >= 2 {
+            current = pending; pending = []; recording = true
+            lastMoving = current.last?.t
+        }
+        finishCurrent()
+        saveState()
+    }
+
+    /// 正在记（或刚起步确认中）的行程，未收段也先给列表/路线看。
+    /// 手机定位在中国区返回 GCJ-02，存的也是 GCJ-02，路线页
+    /// 对 GPS 行程不再做 WGS-84 转换（车端坐标才需要转）。
+    func liveRecord() -> TripRecord? {
+        let pts = recording ? current : pending
+        guard pts.count >= 2, let first = pts.first,
+              let last = pts.last else { return nil }
+        let km = Self.distanceKm(pts)
+        guard km >= 0.05 else { return nil }
+        return TripRecord(start: first.t, end: last.t,
+                          distanceKm: km, socDrop: 0,
+                          points: pts.map {
+                              TripTrackPoint(t: $0.t, lat: $0.lat,
+                                             lon: $0.lon)
+                          },
+                          gps: true,
+                          maxSpeedKmh: pts.map(\.speedKmh).max(),
+                          live: true)
+    }
+
+    private static func distanceKm(_ pts: [GPSPoint]) -> Double {
+        var dist = 0.0
+        for i in 1..<max(pts.count, 1) where pts.count > 1 {
+            dist += CLLocation(latitude: pts[i].lat,
+                               longitude: pts[i].lon)
+                .distance(from: CLLocation(latitude: pts[i - 1].lat,
+                                           longitude: pts[i - 1].lon))
+        }
+        return dist / 1000
+    }
+
+    private func publishLive() {
+        let pts = recording ? current : pending
+        livePointCount = pts.count
+        liveKm = pts.count >= 2 ? Self.distanceKm(pts) : 0
     }
 
     /// 用户在行程页确认说明后调用：先要「使用期间」，拿到后再
     /// 升级「始终」（iOS 规定不能一步到位，说明弹窗已提前告知）。
     func enable() {
+        askedAlways = false
         enabled = true
         UserDefaults.standard.set(true, forKey: "tripGPSEnabled")
         switch manager.authorizationStatus {
@@ -115,6 +181,7 @@ final class TripRecorder: NSObject, ObservableObject,
         UserDefaults.standard.set(false, forKey: "tripGPSEnabled")
         finishCurrent()          // 正在记的先收尾保存，不丢
         pending = []
+        publishLive()
         manager.stopUpdatingLocation()
         manager.stopMonitoringSignificantLocationChanges()
         saveState()
@@ -128,10 +195,9 @@ final class TripRecorder: NSObject, ObservableObject,
         // 界面会如实提示去改成始终，不假装后台在记。
         manager.allowsBackgroundLocationUpdates = (s == .authorizedAlways)
         manager.startUpdatingLocation()
-        if s == .authorizedAlways {
-            // 显著位置变化兜底唤醒：App 被杀后移动时系统拉起续记
-            manager.startMonitoringSignificantLocationChanges()
-        }
+        // 显著位置变化兜底唤醒：App 被杀后移动时系统拉起续记。
+        // 「使用期间」时也先注册：之后升级「始终」不用再等下次打开
+        manager.startMonitoringSignificantLocationChanges()
     }
 
     func locationManagerDidChangeAuthorization(_ m: CLLocationManager) {
@@ -154,17 +220,20 @@ final class TripRecorder: NSObject, ObservableObject,
 
     // MARK: 切段（同车友安卓版口径）
     // 速度 >10km/h 持续 30 秒开段；<5km/h 满 5 分钟收段；
-    // 间隔 >10 分钟断段；精度 >50m 的点丢弃；不足 1km 的段丢弃。
+    // 间隔 >10 分钟断段；精度 >50m 的点丢弃；不足 0.3km 的段丢弃。
     private func feed(_ loc: CLLocation) {
         guard loc.horizontalAccuracy >= 0,
               loc.horizontalAccuracy <= 50 else { return }
         var speed = loc.speed >= 0 ? loc.speed * 3.6 : 0
-        if loc.speed < 0, let prev = lastFix {
+        // 速度字段偶尔无效/为 0（刚起步、信号弱），用相邻点位移
+        // 兜底取大者，不然明明在开车却迟迟不开段
+        if let prev = lastFix {
             let dt = loc.timestamp.timeIntervalSince(prev.t)
-            if dt > 0 {
+            if dt >= 2 {
                 let d = loc.distance(from: CLLocation(
                     latitude: prev.lat, longitude: prev.lon))
-                speed = d / dt * 3.6
+                let derived = d / dt * 3.6
+                if derived <= 200 { speed = max(speed, derived) }
             }
         }
         if speed > 200 { return }        // 漂移点
@@ -189,16 +258,29 @@ final class TripRecorder: NSObject, ObservableObject,
                 finishCurrent()          // 静止满 5 分钟收段
             }
         } else if speed > 10 {
+            // 起步后长时间没再动过：旧的确认中轨迹作废重来
+            if let last = pending.last,
+               pt.t.timeIntervalSince(last.t) > 180 {
+                pending = []
+            }
             appendPoint(pt, to: &pending)
+            // 速度 >10 持续 30 秒开段；市区堵车速度起不来时，
+            // 累计走满 250 米也开段，不丢开头一段
             if let first = pending.first,
-               pt.t.timeIntervalSince(first.t) >= 30 {
+               pt.t.timeIntervalSince(first.t) >= 30
+                || Self.distanceKm(pending) >= 0.25 {
                 current = pending; pending = []
                 recording = true
                 lastMoving = pt.t
             }
         } else if speed < 5 {
-            pending = []                 // 没起来就停了，不开段
+            // 起步确认中途等个红灯不该清掉，3 分钟没动静才清
+            if let last = pending.last,
+               pt.t.timeIntervalSince(last.t) > 180 {
+                pending = []
+            }
         }
+        publishLive()
         saveState()
     }
 
@@ -214,19 +296,17 @@ final class TripRecorder: NSObject, ObservableObject,
     }
 
     private func finishCurrent() {
-        defer { current = []; recording = false; lastMoving = nil }
+        defer {
+            current = []; recording = false; lastMoving = nil
+            publishLive()
+        }
         guard current.count >= 2,
               let first = current.first, let last = current.last
         else { return }
-        var dist = 0.0
-        for i in 1..<current.count {
-            dist += CLLocation(latitude: current[i].lat,
-                               longitude: current[i].lon)
-                .distance(from: CLLocation(latitude: current[i - 1].lat,
-                                           longitude: current[i - 1].lon))
-        }
-        let km = dist / 1000
-        guard km >= 1, last.t.timeIntervalSince(first.t) >= 60
+        let km = Self.distanceKm(current)
+        // 与估算行程同口径（>0.3km 就留）：短途试开也要能看到，
+        // 1km 门槛会让人以为后台记录没生效
+        guard km >= 0.3, last.t.timeIntervalSince(first.t) >= 45
         else { return }                  // 太短的段丢弃
         GPSTripStore.append(GPSTrip(
             start: first.t, end: lastMoving ?? last.t,
@@ -251,6 +331,7 @@ final class TripRecorder: NSObject, ObservableObject,
         pending = s.pending; current = s.current
         lastMoving = s.lastMoving; lastFix = s.lastFix
         recording = !current.isEmpty
+        publishLive()
         // 上次记录已是 10 分钟前：该收尾的收尾，不挂着假行程
         if recording, let last = current.last,
            Date().timeIntervalSince(last.t) > 600 {

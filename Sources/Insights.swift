@@ -114,12 +114,17 @@ struct TripHistoryPage: View {
     @State private var selectedDay: Date?
 
     private var trips: [TripRecord] {
+        _ = recorder.livePointCount   // 记录中点数变化时刷新列表
         let gps = GPSTripStore.records()
+        // 未收段的 GPS 行程也先显示：停车静止满 5 分钟才落库，
+        // 不显示的话刚停车打开只看到估算的直线，像没在记
+        let live = recorder.liveRecord()
+        let gpsAll = (live.map { [$0] } ?? []) + gps
         // 日历要能翻到旧日子，估算行程多取一些（快照上限内）
         let est = TripStore.tripHistory(limit: 200).filter { e in
-            !gps.contains { e.start < $0.end && e.end > $0.start }
+            !gpsAll.contains { e.start < $0.end && e.end > $0.start }
         }
-        return (gps + est).sorted { $0.start > $1.start }
+        return (gpsAll + est).sorted { $0.start > $1.start }
     }
 
     /// 按出发日分组（跨零点的行程算出发那天）
@@ -132,7 +137,15 @@ struct TripHistoryPage: View {
         if !recorder.enabled { return "未开启" }
         switch recorder.authStatus {
         case .authorizedAlways:
-            return recorder.recording ? "记录中…" : "已开启，开车时自动记录"
+            if recorder.recording {
+                return "记录中 · 已记 \(recorder.livePointCount) 个轨迹点"
+                    + " · " + String(format: "%.1f km", recorder.liveKm)
+                    + "，停车静止 5 分钟自动收段"
+            }
+            if recorder.livePointCount >= 2 {
+                return "检测到移动，正在确认行程…"
+            }
+            return "已开启，开车时自动记录"
         case .authorizedWhenInUse:
             return "只有「使用期间」权限，后台记不了，请改成「始终」"
         case .denied, .restricted:
@@ -172,12 +185,16 @@ struct TripHistoryPage: View {
                         }
                     }.font(.subheadline).foregroundColor(Theme.mint)
                 }
+                if recorder.recording {
+                    Button("结束并保存当前行程") { recorder.finishNow() }
+                        .font(.subheadline).foregroundColor(Theme.mint)
+                }
             }.card()
             .alert("后台记录行程", isPresented: $showExplain) {
                 Button("开启并授权") { recorder.enable() }
                 Button("取消", role: .cancel) {}
             } message: {
-                Text("定位权限只用来在后台记录开车轨迹、生成行程路线，数据只存手机本地、不上传。系统会先问「使用期间」，允许后还会问一次，请选「始终」，否则后台记不了。")
+                Text("定位权限只用来在后台记录开车轨迹、生成行程路线，数据只存手机本地、不上传。系统会先问「使用期间」，允许后还会问一次，请选「始终」，否则后台记不了。如果是去系统设置里改的「始终」，改完先打开一次 W控车再开车，不然后台记录起不来。")
             }
             TripCalendarCard(trips: all,
                              displayedMonth: $displayedMonth,
@@ -382,8 +399,14 @@ struct TripRoutePage: View {
     @State private var camera: MapCameraPosition = .automatic
 
     private var coords: [CLLocationCoordinate2D] {
+        // 车端坐标是 WGS-84，要转 GCJ-02；手机 GPS 在中国区
+        // 本来就是 GCJ-02，再转一次路线会偏出几百米
         trip.points.map {
-            CoordinateTransform.wgs84ToGCJ02(lat: $0.lat, lon: $0.lon)
+            trip.gps
+                ? CLLocationCoordinate2D(latitude: $0.lat,
+                                         longitude: $0.lon)
+                : CoordinateTransform.wgs84ToGCJ02(lat: $0.lat,
+                                                   lon: $0.lon)
         }
     }
 
@@ -424,7 +447,9 @@ struct TripRoutePage: View {
                         Text("\(trip.detailText) · 轨迹点 \(trip.points.count) 个")
                             .font(.caption).foregroundColor(Theme.ink2)
                         Text(trip.gps
-                             ? "后台 GPS 记录的真实轨迹，只存手机本地。"
+                             ? (trip.live
+                                ? "后台 GPS 正在记录的真实轨迹，只存手机本地；停车静止 5 分钟自动收段，也可在行程页手动结束保存。"
+                                : "后台 GPS 记录的真实轨迹，只存手机本地。")
                              : "轨迹点在 App 刷新时记录，连线为点间直线；没打开 App 的时段点稀疏，路线可能抄近道，不代表真实行驶道路。开启后台记录后可记真实轨迹。")
                             .font(.footnote).foregroundColor(Theme.ink3)
                     }
