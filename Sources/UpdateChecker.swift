@@ -17,8 +17,8 @@ import UIKit
 // 判定有新版：build 大于当前，或 build 相同但 version 大于当前。
 @MainActor
 final class UpdateChecker: ObservableObject {
-    /// 版本文件地址（占位常量，后续替换为 Yard 网盘/托管直链）
-    static let versionFileURLString = "https://example.com/wcar/version.json"
+    /// 版本文件地址：GitHub 公开仓库直链（只放版本文件，不放代码）。发新版同步改该文件 version/build/notes/url。
+    static let versionFileURLString = "https://raw.githubusercontent.com/Eiili1/-/main/wcar-version.json"
 
     struct UpdateInfo: Decodable, Identifiable {
         var version: String
@@ -60,9 +60,7 @@ final class UpdateChecker: ObservableObject {
         checking = true
         defer { checking = false }
         guard let info = await fetch() else {
-            manualMessage = Self.versionFileURLString.contains("example.com")
-                ? "更新服务暂未配置"
-                : "检查失败，请稍后再试"
+            manualMessage = "检查失败，请稍后再试"
             return
         }
         if isNewer(info) {
@@ -86,8 +84,7 @@ final class UpdateChecker: ObservableObject {
     }
 
     private func fetch() async -> UpdateInfo? {
-        guard !Self.versionFileURLString.contains("example.com"),
-              let url = URL(string: Self.versionFileURLString) else { return nil }
+        guard let url = URL(string: Self.versionFileURLString) else { return nil }
         var request = URLRequest(url: url)
         request.timeoutInterval = 8
         request.cachePolicy = .reloadIgnoringLocalCacheData
