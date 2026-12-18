@@ -591,7 +591,7 @@ struct VehiclePage: View {
     var isActive: Bool = true   // 当前是否停在「车辆」标签（切到「更多」停轮询）
     @Environment(\.scenePhase) private var scenePhase
     @State private var liveTask: Task<Void, Never>?  // 主页实时刷新轮询
-    @AppStorage("homeAutoRefresh") private var autoRefresh = true  // 自动/手动刷新开关，默认自动
+    @AppStorage("homeAutoRefresh") private var autoRefresh = true  // 自动/手动刷新开关（在「更多→设置」里），默认自动
     @Environment(\.colorScheme) private var scheme
     @Namespace private var car3DZoom   // 主页车图 → 全屏3D车模 zoom 转场
     // 主页双风格：0=现行大数字，1=旧版卡片（Yard 2026-12-18 要求加回）
@@ -644,7 +644,10 @@ struct VehiclePage: View {
     }
     /// 实时刷新指示行（与空调页同款）：绿点+「实时刷新中 · 时间更新」；
     /// 刷新失败变橙点+人话小字，不弹顶部提示、不假装在刷。
-    private var liveRefreshLine: some View {
+    /// 顶部精简（Yard 2026-12-19）：自动刷新开关移「更多→设置」，
+    /// 原标题下单独的锁车/驻车行并到本行右侧，顶部少一行。
+    /// 经典风格已有锁车/驻车标签，传 showStatus=false 不重复。
+    private func liveRefreshLine(showStatus: Bool = true) -> some View {
         HStack(spacing: 5) {
             Circle().fill(!state.acLiveError.isEmpty ? Color.orange
                           : (autoRefresh
@@ -656,15 +659,13 @@ struct VehiclePage: View {
                                 : "手动刷新\(liveUpdatedText)"))
                 .font(.caption2).foregroundColor(Theme.ink3)
                 .lineLimit(1).minimumScaleFactor(0.85)
+                .layoutPriority(1)
             Spacer(minLength: 8)
-            Text("自动刷新").font(.caption2).foregroundColor(Theme.ink3)
-            Toggle("", isOn: $autoRefresh)
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .tint(Theme.mint)
-                .scaleEffect(0.75)
-                .frame(width: 38, height: 22)
-                .accessibilityLabel("自动刷新开关")
+            if showStatus, let car = state.car {
+                Text(headerStatus(car))
+                    .font(.caption2).foregroundColor(Theme.ink3)
+                    .lineLimit(1).minimumScaleFactor(0.85)
+            }
         }
     }
     private var liveUpdatedText: String {
@@ -679,10 +680,10 @@ struct VehiclePage: View {
             GeometryReader { geo in
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 0) {
-                    PageHeader(title: "车况", status: state.car.map(headerStatus) ?? "",
+                    PageHeader(title: "车况",
                                onToggleHomeStyle: { homeStyle = 1 },
                                liveRefresh: true)
-                    liveRefreshLine.padding(.top, 6)
+                    liveRefreshLine().padding(.top, 8)
                     if let car = state.car {
                         Spacer(minLength: 12)
                         // 点电量百分比进充电页（底部充电标签已删）
@@ -739,7 +740,7 @@ struct VehiclePage: View {
             .refreshable { await state.refresh(silent: true, quietFail: true, manual: true) }
             }
             if let car = state.car {
-                socPillar(car).padding(.trailing, 14).padding(.top, 100)  // +18 跟随实时刷新行下移，与电量行对齐
+                socPillar(car).padding(.trailing, 14).padding(.top, 84)  // 顶部少一行锁车/驻车后上移，与电量行对齐
             }
         }
         .background(Theme.bg.ignoresSafeArea())
@@ -756,7 +757,7 @@ struct VehiclePage: View {
                 PageHeader(title: "车辆",
                            onToggleHomeStyle: { homeStyle = 0 },
                            liveRefresh: true)
-                liveRefreshLine
+                liveRefreshLine(showStatus: false)
                 if let car = state.car {
                     classicHero(car)
                     sectionTitle("快捷控车")
@@ -1040,7 +1041,7 @@ struct VehiclePage: View {
     private func odoCaption(_ car: CarState) -> String {
         return "总里程"
     }
-    /// 顶部「车况」下方状态行：锁车/驻车（更新时间在实时刷新行）
+    /// 实时刷新行右侧状态：锁车/驻车（原标题下单独一行已并入）
     private func headerStatus(_ car: CarState) -> String {
         // 更新时间由下方「实时刷新中」行显示（带秒），这里不重复
         let parts = [car.locked == true ? "已锁车" : "未锁车",
@@ -2276,6 +2277,7 @@ struct MorePage: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var updater: UpdateChecker
     @State private var confirmTrunk = false
+    @AppStorage("homeAutoRefresh") private var autoRefresh = true  // 主页自动刷新开关（原在主页顶部，Yard 2026-12-19 移到这里）
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 16) {
@@ -2333,6 +2335,27 @@ struct MorePage: View {
                 }.card()
                 sectionTitle("设置")
                 VStack(spacing: 0) {
+                    HStack(spacing: 12) {
+                        Image(systemName: "arrow.clockwise.circle.fill")
+                            .font(.system(size: 16))
+                            .foregroundColor(Theme.mint)
+                            .frame(width: 36, height: 36)
+                            .background(Theme.tile).cornerRadius(10)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("主页自动刷新").font(.body)
+                                .foregroundColor(Theme.ink)
+                            Text(autoRefresh ? "停留主页每5秒刷新，耗电快可关"
+                                             : "已关，主页靠手动刷新")
+                                .font(.caption2).foregroundColor(Theme.ink3)
+                                .lineLimit(1)
+                        }
+                        Spacer()
+                        Toggle("", isOn: $autoRefresh)
+                            .labelsHidden()
+                            .tint(Theme.mint)
+                            .accessibilityLabel("主页自动刷新开关")
+                    }.padding(.vertical, 10)
+                    menuDivider()
                     MenuLink(icon: "gearshape.fill", title: "外观与关于", note: "") {
                         SettingsPage()
                     }
