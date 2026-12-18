@@ -426,9 +426,10 @@ func carImage(_ img: UIImage?, height: CGFloat) -> some View {
 struct HomeCarRoadView: View {
     let dark: Bool
     var body: some View {
+        // 新图比例 1.76:1（旧图 2.07:1）：高 68→78 保持宽度相近，不拉伸
         carImage(dark ? CarFront45Image.front45Dark : CarFront45Image.front45,
-                 height: 68)
-            .frame(width: 150, height: 68)
+                 height: 78)
+            .frame(width: 150, height: 78)
     }
 }
 func tireBar(_ kpa: Double?) -> String {
