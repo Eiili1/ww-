@@ -1461,6 +1461,7 @@ struct ChargePage: View {
 
 struct ChargeContentView: View {
     @EnvironmentObject var state: AppState
+    @Environment(\.colorScheme) private var scheme
     @State private var liveTask: Task<Void, Never>?  // 充电页实时刷新轮询
     var car: CarState
     var body: some View {
@@ -1568,14 +1569,20 @@ struct ChargeContentView: View {
         }.padding(.vertical, 10)
     }
 
+    /// 功率图 A 方案（同色融合）：充电时曲线/面积/当前值/端点/卡片描边
+    /// 全部跟随当前电量段颜色（与背景光影同一套五段），卡片改同色调半透明
+    /// 让背景光透进来；实时刷新电量跨段时整图 1.4 秒平滑过渡到新段颜色，
+    /// 与背景同节奏。未充电保持现行薄荷绿+实色卡，不假装在充。
     private func curveCard(_ car: CarState) -> some View {
         let samples = state.chargeSamples
+        let charging = car.charging == true
+        let accent = charging ? ChargeStage.accent(soc: car.soc, scheme: scheme) : Theme.mint
         return VStack(alignment: .leading, spacing: 8) {
             if samples.count >= 2 {
                 HStack(alignment: .firstTextBaseline) {
                     if car.charging == true, let kw = car.effectivePowerKw {
                         Text(String(format: "当前 %.1f kW", kw))
-                            .font(.headline).foregroundColor(Theme.mint)
+                            .font(.headline).foregroundColor(accent)
                         if car.powerEstimated {
                             Text("电流×电压估算").font(.caption2).foregroundColor(Theme.ink3)
                         }
@@ -1589,17 +1596,25 @@ struct ChargeContentView: View {
                 }
                 Chart(samples) { s in
                     AreaMark(x: .value("时间", s.t), y: .value("kW", s.kw))
-                        .foregroundStyle(Theme.mint.opacity(0.15))
+                        .foregroundStyle(LinearGradient(
+                            colors: [accent.opacity(0.30), accent.opacity(0.02)],
+                            startPoint: .top, endPoint: .bottom))
                     LineMark(x: .value("时间", s.t), y: .value("kW", s.kw))
-                        .foregroundStyle(Theme.mint)
-                        .lineStyle(StrokeStyle(lineWidth: 2))
+                        .foregroundStyle(accent)
+                        .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round,
+                                               lineJoin: .round))
                     if s.id == samples.last?.id {
+                        // 端点光晕+实心点，与曲线同色
                         PointMark(x: .value("时间", s.t), y: .value("kW", s.kw))
-                            .foregroundStyle(Theme.mint)
+                            .foregroundStyle(accent.opacity(0.25))
+                            .symbolSize(220)
+                        PointMark(x: .value("时间", s.t), y: .value("kW", s.kw))
+                            .foregroundStyle(accent)
+                            .symbolSize(64)
                             .annotation(position: .top) {
                                 Text(String(format: "%.1f kW", s.kw))
                                     .font(.caption2.weight(.semibold))
-                                    .foregroundColor(Theme.mint)
+                                    .foregroundColor(accent)
                             }
                     }
                 }
@@ -1629,7 +1644,28 @@ struct ChargeContentView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(16).solidCard(translucent: car.charging == true)
+        .padding(16)
+        // 与 solidCard 同尺寸口径（内边距/圆角不变），只是充电时底色改
+        // 同段色半透明叠在半透实色上、描边换段色，让背景光影透进来融合；
+        // 未充电与原 solidCard 完全一致
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(18)
+        .background {
+            RoundedRectangle(cornerRadius: 20)
+                .fill(Theme.cardSolid.opacity(charging ? 0.55 : 1))
+                .overlay {
+                    if charging {
+                        RoundedRectangle(cornerRadius: 20)
+                            .fill(accent.opacity(scheme == .dark ? 0.10 : 0.07))
+                    }
+                }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 20))
+        .overlay(RoundedRectangle(cornerRadius: 20)
+            .stroke(charging ? accent.opacity(0.45) : Theme.stroke, lineWidth: 1))
+        // 跨电量段时整图颜色与背景同节奏平滑过渡，不硬切
+        .animation(.easeInOut(duration: 1.4), value: ChargeStage.index(soc: car.soc))
+        .animation(.easeInOut(duration: 0.6), value: charging)
     }
 }
 
@@ -1723,6 +1759,35 @@ struct ChargeCarAnim: View {
     }
 }
 
+/// 充电电量五段：背景光影与功率图共用同一套分段口径，保证永远同色。
+/// 0-20 红·余烬 / 21-40 橙·晨曦 / 41-60 蓝·深海 / 61-80 紫·星云 / 81-100 绿·极光。
+/// accent 取各段光幕色（浅色压深保对比），功率图曲线/端点/描边用它。
+enum ChargeStage {
+    static func index(soc: Double?) -> Int {
+        switch soc ?? 100 {
+        case ...20: return 0
+        case ...40: return 1
+        case ...60: return 2
+        case ...80: return 3
+        default:    return 4
+        }
+    }
+    static func accent(soc: Double?, scheme: ColorScheme) -> Color {
+        // 深色用光幕亮色，浅色压深一档，同一色相；
+        // 返回静态 Color，跨段时才能被 animation 平滑插值过渡
+        let pair: ((Double, Double, Double), (Double, Double, Double))
+        switch index(soc: soc) {
+        case 0:  pair = ((0.85, 0.22, 0.12), (1.00, 0.45, 0.25))  // 余烬红
+        case 1:  pair = ((0.90, 0.45, 0.05), (1.00, 0.65, 0.30))  // 晨曦橙
+        case 2:  pair = ((0.05, 0.45, 0.90), (0.35, 0.75, 1.00))  // 深海蓝
+        case 3:  pair = ((0.50, 0.30, 0.90), (0.75, 0.55, 1.00))  // 星云紫
+        default: pair = ((0.10, 0.65, 0.40), (0.30, 1.00, 0.70))  // 极光绿
+        }
+        let c = scheme == .dark ? pair.1 : pair.0
+        return Color(red: c.0, green: c.1, blue: c.2)
+    }
+}
+
 /// 充电时整页背景光影，按电量分段换风格与颜色（与主页电量分段色同口径）：
 /// 0-20 红·余烬（深红底+上升火星）/ 21-40 橙·晨曦（暖橙横带）/
 /// 41-60 蓝·深海（蓝青斜带）/ 61-80 紫·星云（紫幕+星点）/
@@ -1742,15 +1807,7 @@ struct ChargeBgLight: View {
         var duration: Double
         var sparkle: Bool   // 余烬火星 / 星云星点
     }
-    private var stage: Int {
-        switch soc ?? 100 {
-        case ...20: return 0
-        case ...40: return 1
-        case ...60: return 2
-        case ...80: return 3
-        default:    return 4
-        }
-    }
+    private var stage: Int { ChargeStage.index(soc: soc) }
     private var palette: Palette {
         switch stage {
         case 0:  // 余烬红
