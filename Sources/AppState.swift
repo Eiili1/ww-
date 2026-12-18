@@ -239,13 +239,13 @@ final class AppState: ObservableObject {
         WidgetCenter.shared.reloadTimelines(ofKind: "WCarWidget")
     }
 
-    /// 普通变化（电量/续航/胎压等）合并节流：15 秒内只安排一次延迟
+    /// 普通变化（电量/续航/胎压等）合并节流：只安排一次延迟
     /// reload，不丢更新；期间有重要变化或切后台会立即 reload 并取消它。
-    /// （原 60 秒延迟实测小组件位置/数据明显滞后，缩短。）
+    /// （60→5→2 秒逐步缩短；锁/后备箱等重要变化本来就立即 reload。）
     private func scheduleWidgetReload() {
         guard pendingWidgetReloadTask == nil else { return }
         pendingWidgetReloadTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
             guard !Task.isCancelled else { return }
             self?.pendingWidgetReloadTask = nil
             self?.reloadWidgetNow()
@@ -323,6 +323,12 @@ final class AppState: ObservableObject {
             case "trunk": snap.trunkOpen = g.value
             default: break
             }
+        }
+        // 行驶中后备箱必然已关（无保护时）：快照与软件一起纠正，
+        // 不让小组件残留假显已开
+        if controlGuards["trunk"] == nil, (state?.speedKmh ?? 0) > 5 {
+            snap.trunkOpen = false
+            trunkOpen = false
         }
         exportControlGuards(to: &snap)
         snap.modelName = Prefs.modelName.isEmpty ? snap.modelName : Prefs.modelName
@@ -577,6 +583,18 @@ final class AppState: ObservableObject {
             // 界面与小组件保持一致（空调页 5 秒轮询同样受保护）
             applyControlGuards(to: &state)
             car = state
+            // 后备箱云端无字段：以共享快照为准（小组件/快捷指令
+            // 开的后备箱，软件里要跟上；以前 trunkOpen 只在启动时
+            // 读一次快照，之后永不刷新，与小组件不一致）。
+            // 行驶中必然已关，清残留假显（保护期内除外）。
+            let snapNow = CarSnapshot.load()
+            if let g = controlGuards["trunk"], g.until > Date() {
+                trunkOpen = g.value
+            } else if (state.speedKmh ?? 0) > 5 {
+                trunkOpen = false
+            } else if snapNow.trunkOpen != nil {
+                trunkOpen = snapNow.trunkOpen
+            }
             syncComfort(from: state)
             if let d = try? JSONEncoder().encode(state) {
                 UserDefaults.standard.set(d, forKey: "carStateCache")

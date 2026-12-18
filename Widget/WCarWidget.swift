@@ -39,9 +39,10 @@ struct Provider: TimelineProvider {
                      completion: @escaping (Timeline<Entry>) -> Void) {
         // 小组件自拉云端车况（2026-12-18）：以前只读 App 写的快照、
         // 30 分钟重排，行驶中自动锁车等车端变化要等开 App 手动刷新
-        // 才同步。现在每次 timeline 先拉一次真值（8 秒超时退回快照），
-        // 5 分钟后请求系统再排（WidgetKit 预算内系统自行节流，
-        // 做不到秒级实时，但锁/电量等不再滞后半小时）。
+        // 才同步。现在每次 timeline 先拉一次真值（5 秒超时退回快照），
+        // 2 分钟后请求系统再排（原 5 分钟，Yard 反馈锁车/后备箱
+        // 与软件不一致；WidgetKit 预算内系统自行节流，做不到秒级
+        // 实时，间隔再短只会更快耗光预算被系统拉长）。
         Task {
             let snap = await Self.fetchFreshSnapshot()
             Self.finish(snap: snap, completion: completion)
@@ -67,6 +68,12 @@ struct Provider: TimelineProvider {
             return first
         }
         guard let st = fetched else { return snap }
+        // 拉云端这几秒里 App/小组件可能刚下发指令写了乐观状态
+        // （锁车/后备箱等）：以最新快照为底合并，只覆盖云端字段，
+        // 保留最新快照的保护表/pending/后备箱/提示。以前直接拿
+        // 拉取前的旧快照保存，会把刚点的锁车/后备箱打回旧状态，
+        // 表现为小组件与软件锁车、后备箱状态不一致。
+        snap = CarSnapshot.load()
         snap.soc = st.soc.map { $0.rounded() } ?? snap.soc
         snap.rangeKm = st.rangeKm.map { $0.rounded() } ?? snap.rangeKm
         snap.odoKm = st.odoKm.map { $0.rounded() } ?? snap.odoKm
@@ -89,6 +96,14 @@ struct Provider: TimelineProvider {
                 }
             }
         }
+        // 后备箱云端无字段、只靠下发乐观值：车已行驶（>5km/h）
+        // 后备箱必然关着，清掉残留的「已开」（保护期内刚下发开
+        // 后备箱除外，上面保护已覆盖）。手动关后备箱再开车，
+        // 小组件不再一直假显已开。
+        let trunkGuarded = (snap.controlGuardUntil?["trunk"] ?? .distantPast) > now
+        if !trunkGuarded, (st.speedKmh ?? 0) > 5 {
+            snap.trunkOpen = false
+        }
         snap.updatedAt = now
         snap.save()
         return snap
@@ -108,7 +123,7 @@ struct Provider: TimelineProvider {
                 entries.append(Entry(date: expiry, snap: snap))
             }
         }
-        let next = Calendar.current.date(byAdding: .minute, value: 5,
+        let next = Calendar.current.date(byAdding: .minute, value: 2,
                                          to: now) ?? now
         completion(Timeline(entries: entries, policy: .after(next)))
     }
