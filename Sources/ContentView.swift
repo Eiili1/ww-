@@ -1371,8 +1371,10 @@ struct ChargePage: View {
 
 struct ChargeContentView: View {
     @EnvironmentObject var state: AppState
+    @State private var liveTask: Task<Void, Never>?  // 充电页实时刷新轮询
     var car: CarState
     var body: some View {
+        ZStack(alignment: .topTrailing) {
         VStack(alignment: .leading, spacing: 24) {
             chargeBig(icon: "battery.50", value: intText(car.soc), unit: "%",
                       caption: "电量 · \(car.charging == true ? "充电中" : (car.plugged == true ? "已插枪未充电" : "未充电"))")
@@ -1401,6 +1403,24 @@ struct ChargeContentView: View {
             }.solidCard()
             Text("数据来自车辆上报，仅作参考。")
                 .font(.footnote).foregroundColor(Theme.ink3)
+        }
+        // 右上角空白区车图充电动画（覆盖层，不占布局、不改页面结构）
+        ChargeCarAnim(charging: car.charging == true, plugged: car.plugged == true)
+            .padding(.top, 18)
+        }
+        .onAppear { startLiveRefresh() }
+        .onDisappear { liveTask?.cancel(); liveTask = nil }
+    }
+
+    /// 充电页实时刷新：与空调页同口径，只在本页停留时每5秒静默回读
+    /// （电量/功率/剩余时间/功率曲线采样点自动更新），离开立即停。
+    private func startLiveRefresh() {
+        liveTask?.cancel()
+        liveTask = Task {
+            while !Task.isCancelled {
+                await state.refresh(silent: true, quietFail: true)
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+            }
         }
     }
     private func chargeBig(icon: String, value: String, unit: String,
@@ -1480,12 +1500,12 @@ struct ChargeContentView: View {
                 }
                 .frame(height: 170)
                 Text(car.charging == true
-                     ? "充电中每次刷新车况记一个采样点；点右上角刷新可多记几点。"
+                     ? "实时刷新中，每5秒自动记一个采样点。"
                      : "非充电状态显示上次充电曲线；下次充电打开 App 会继续记录。")
                     .font(.footnote).foregroundColor(Theme.ink3)
             } else {
                 Text(car.charging == true
-                     ? "正在记录充电功率，攒够两个点就画曲线（每次刷新记一个点）。"
+                     ? "正在记录充电功率，实时刷新中，攒够两个点就画曲线。"
                      : "暂无充电曲线。下次充电时打开 App 并刷新车况，会记录功率曲线。")
                     .font(.subheadline).foregroundColor(Theme.ink3)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1493,6 +1513,67 @@ struct ChargeContentView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16).solidCard()
+    }
+}
+
+/// 充电页右上角车图：S5 侧面图（白车黑顶绿卡钳）+ 后翼子板充电口插枪，
+/// 充电中枪口薄荷绿光晕呼吸、线缆光点流动；未插枪只显示车图。
+struct ChargeCarAnim: View {
+    var charging: Bool
+    var plugged: Bool
+    @State private var pulse = false
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width, h = geo.size.height
+            let port = CGPoint(x: w * 0.845, y: h * 0.42)  // 后翼子板充电口
+            ZStack {
+                if let img = CarImages.side {
+                    Image(uiImage: img).resizable().aspectRatio(contentMode: .fit)
+                }
+                if plugged || charging {
+                    // 线缆：枪口垂下向右拖出
+                    Path { p in
+                        p.move(to: port)
+                        p.addCurve(to: CGPoint(x: w * 1.02, y: h * 0.97),
+                                   control1: CGPoint(x: w * 0.90, y: h * 0.95),
+                                   control2: CGPoint(x: w * 0.96, y: h * 0.90))
+                    }
+                    .stroke(Color.primary.opacity(0.55),
+                            style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
+                    if charging {
+                        // 光点沿线流动
+                        Path { p in
+                            p.move(to: CGPoint(x: w * 1.02, y: h * 0.97))
+                            p.addCurve(to: port,
+                                       control1: CGPoint(x: w * 0.96, y: h * 0.90),
+                                       control2: CGPoint(x: w * 0.90, y: h * 0.95))
+                        }
+                        .trim(from: pulse ? 0.75 : 0, to: pulse ? 1 : 0.25)
+                        .stroke(Theme.mint,
+                                style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
+                        // 枪口呼吸光晕
+                        Circle().fill(Theme.mint.opacity(pulse ? 0.10 : 0.35))
+                            .frame(width: pulse ? 34 : 16, height: pulse ? 34 : 16)
+                            .position(port)
+                        Circle().fill(Theme.mint)
+                            .frame(width: 5, height: 5).position(port)
+                    }
+                    // 充电枪：小圆角块斜插进口
+                    RoundedRectangle(cornerRadius: 2.5)
+                        .fill(Color.primary.opacity(0.75))
+                        .frame(width: 13, height: 6)
+                        .rotationEffect(.degrees(28))
+                        .position(x: port.x + 4, y: port.y + 2)
+                }
+            }
+        }
+        .frame(width: 178, height: 59)
+        .allowsHitTesting(false)
+        .onAppear {
+            withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: false)) {
+                pulse = true
+            }
+        }
     }
 }
 
