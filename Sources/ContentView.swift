@@ -1383,10 +1383,11 @@ struct ChargeContentView: View {
     var body: some View {
         ZStack(alignment: .topTrailing) {
         VStack(alignment: .leading, spacing: 24) {
-            chargeBig(icon: "battery.50", value: intText(car.soc), unit: "%",
-                      caption: "电量 · \(car.charging == true ? "充电中" : (car.plugged == true ? "已插枪未充电" : "未充电"))")
+            // Yard 定版：续航挪到原百分比位置（上），百分比+车图挪到原续航位置（下）
             chargeBig(icon: "gauge.medium", value: intText(car.rangeKm), unit: "km",
                       caption: "续航里程 · 总里程 \(intText(car.odoKm)) km")
+            chargeBig(icon: "battery.50", value: intText(car.soc), unit: "%",
+                      caption: "电量 · \(car.charging == true ? "充电中" : (car.plugged == true ? "已插枪未充电" : "未充电"))")
             VStack(alignment: .leading, spacing: 8) {
                 Text(car.charging == true ? "实时充电功率" : "充电功率曲线")
                     .font(.subheadline).foregroundColor(Theme.ink3)
@@ -1411,9 +1412,9 @@ struct ChargeContentView: View {
             Text("数据来自车辆上报，仅作参考。")
                 .font(.footnote).foregroundColor(Theme.ink3)
         }
-        // 右上角空白区车图充电动画（覆盖层，不占布局、不改页面结构）
+        // 百分比行右侧空白区车图（覆盖层，不占布局）；与百分比同行对齐
         ChargeCarAnim(charging: car.charging == true, plugged: car.plugged == true)
-            .padding(.top, 18)
+            .padding(.top, 112)
         }
         .onAppear { startLiveRefresh() }
         .onDisappear { liveTask?.cancel(); liveTask = nil }
@@ -1523,58 +1524,106 @@ struct ChargeContentView: View {
     }
 }
 
-/// 充电页右上角车图：充电/已插枪用 Yard 新图（侧面插枪+充电桩，原样等比例），
-/// 未插枪用无枪侧面图。枪口不再叠加动画，光影在整页背景（ChargeBgLight）。
+/// 充电页百分比行右侧车图：充电/已插枪用 Yard 新图（侧面插枪+充电桩，原样等比例），
+/// 未插枪用无枪侧面图。车图放大，底部原图地面阴影块用渐变遮罩淡掉，
+/// 下方叠翻转倒影（渐隐），不再留一块突兀的影子。
 struct ChargeCarAnim: View {
     var charging: Bool
     var plugged: Bool
+    private var img: UIImage? {
+        (plugged || charging) ? (CarChargeImage.plugged ?? CarImages.side) : CarImages.side
+    }
     var body: some View {
         Group {
-            if plugged || charging, let img = CarChargeImage.plugged {
-                Image(uiImage: img).resizable().aspectRatio(contentMode: .fit)
-            } else if let img = CarImages.side {
-                Image(uiImage: img).resizable().aspectRatio(contentMode: .fit)
+            if let img {
+                VStack(spacing: 1) {
+                    Image(uiImage: img).resizable().aspectRatio(contentMode: .fit)
+                        .frame(width: 204, height: 70)
+                        // 底部地面阴影块渐隐，融进倒影
+                        .mask(LinearGradient(colors: [.black, .black, .clear],
+                                             startPoint: .top, endPoint: .bottom))
+                    // 倒影：垂直翻转+渐隐+轻微模糊
+                    Image(uiImage: img).resizable().aspectRatio(contentMode: .fit)
+                        .frame(width: 204, height: 70)
+                        .scaleEffect(x: 1, y: -1)
+                        .frame(height: 26, alignment: .top)
+                        .clipped()
+                        .mask(LinearGradient(colors: [.black.opacity(0.45), .clear],
+                                             startPoint: .top, endPoint: .bottom))
+                        .blur(radius: 1)
+                }
             }
         }
-        .frame(width: 186, height: 64)
         .allowsHitTesting(false)
     }
 }
 
-/// 充电时整页背景光影：深色纯黑底上薄荷绿/青蓝光晕缓慢漂移呼吸+斜向光带，
-/// 压暗克制；浅色纯白底只加淡绿光晕。未充电不显示（ChargePage 控制）。
+/// 充电时整页极光背景（参考车友车机充电动画：青绿极光幕帘在深空底上流动）：
+/// 深蓝绿底+三层极光带（薄荷绿/青/蓝）斜向漂移呼吸+竖向光幕细纹缓慢横移，
+/// 压暗保证大数字和卡片可读；浅色只加淡绿极光。未充电不显示（ChargePage 控制）。
 struct ChargeBgLight: View {
     @Environment(\.colorScheme) private var scheme
     @State private var drift = false
     var body: some View {
         ZStack {
-            Theme.bg
-            blob(Theme.mint, size: 420, x: drift ? -70 : -150, y: drift ? -260 : -340,
-                 opacity: scheme == .dark ? 0.34 : 0.16)
-            blob(Color(red: 0.10, green: 0.55, blue: 0.75), size: 460,
-                 x: drift ? 170 : 90, y: drift ? -60 : -150,
-                 opacity: scheme == .dark ? 0.30 : 0.12)
-            blob(Theme.mintSoft, size: 380, x: drift ? -120 : -40, y: drift ? 300 : 380,
-                 opacity: scheme == .dark ? 0.22 : 0.10)
-            // 斜向光带缓慢扫过
-            LinearGradient(colors: [.clear, Theme.mint.opacity(scheme == .dark ? 0.10 : 0.05), .clear],
-                           startPoint: .topLeading, endPoint: .bottomTrailing)
-                .rotationEffect(.degrees(-18))
-                .offset(x: drift ? 160 : -160)
-                .blur(radius: 30)
+            // 深空底：上深蓝绿、下近黑（浅色保持纯白）
+            if scheme == .dark {
+                LinearGradient(colors: [Color(red: 0.02, green: 0.16, blue: 0.18),
+                                        Color(red: 0.01, green: 0.07, blue: 0.10),
+                                        .black],
+                               startPoint: .top, endPoint: .bottom)
+            } else {
+                Theme.bg
+            }
+            // 极光带：长椭圆光带斜铺，缓慢漂移+呼吸
+            auroraBand(Color(red: 0.15, green: 0.95, blue: 0.55),
+                       width: 560, height: 190, angle: -24,
+                       x: drift ? -40 : -130, y: drift ? -300 : -370,
+                       opacity: scheme == .dark ? 0.42 : 0.14)
+            auroraBand(Color(red: 0.10, green: 0.75, blue: 0.85),
+                       width: 620, height: 220, angle: -18,
+                       x: drift ? 90 : 10, y: drift ? -170 : -240,
+                       opacity: scheme == .dark ? 0.34 : 0.11)
+            auroraBand(Color(red: 0.20, green: 0.45, blue: 0.95),
+                       width: 540, height: 200, angle: -28,
+                       x: drift ? -90 : -10, y: drift ? 40 : -30,
+                       opacity: scheme == .dark ? 0.26 : 0.08)
+            auroraBand(Theme.mint,
+                       width: 520, height: 170, angle: -20,
+                       x: drift ? 60 : -50, y: drift ? 330 : 270,
+                       opacity: scheme == .dark ? 0.20 : 0.07)
+            // 光幕细纹：竖向半透明光柱组，缓慢横移，像极光幕帘垂落
+            HStack(spacing: 26) {
+                ForEach(0..<9, id: \.self) { i in
+                    LinearGradient(colors: [.clear,
+                                            Color(red: 0.3, green: 1.0, blue: 0.7)
+                                                .opacity(scheme == .dark ? (i % 2 == 0 ? 0.16 : 0.08) : 0.04),
+                                            .clear],
+                                   startPoint: .top, endPoint: .bottom)
+                        .frame(width: i % 2 == 0 ? 34 : 18, height: 620)
+                }
+            }
+            .rotationEffect(.degrees(14))
+            .offset(x: drift ? 46 : -46, y: -190)
+            .blur(radius: 16)
         }
         .clipped()
         .onAppear {
-            withAnimation(.easeInOut(duration: 7).repeatForever(autoreverses: true)) {
+            withAnimation(.easeInOut(duration: 9).repeatForever(autoreverses: true)) {
                 drift = true
             }
         }
     }
-    private func blob(_ color: Color, size: CGFloat, x: CGFloat, y: CGFloat,
-                      opacity: Double) -> some View {
-        Circle().fill(color.opacity(opacity))
-            .frame(width: size, height: size)
-            .blur(radius: 70)
+    private func auroraBand(_ color: Color, width: CGFloat, height: CGFloat,
+                            angle: Double, x: CGFloat, y: CGFloat,
+                            opacity: Double) -> some View {
+        Ellipse()
+            .fill(LinearGradient(colors: [color.opacity(0), color.opacity(opacity),
+                                          color.opacity(opacity * 0.55), color.opacity(0)],
+                                 startPoint: .leading, endPoint: .trailing))
+            .frame(width: width, height: height)
+            .rotationEffect(.degrees(angle))
+            .blur(radius: 42)
             .offset(x: x, y: y)
     }
 }
