@@ -105,13 +105,27 @@ struct ChargeReminderPage: View {
 struct TripHistoryPage: View {
     @ObservedObject private var recorder = TripRecorder.shared
     @State private var showExplain = false
+    /// 日历当前显示的月份（该月 1 日零点）；selectedDay=nil 表示看全部
+    @State private var displayedMonth: Date = {
+        let cal = Calendar.current
+        return cal.date(from: cal.dateComponents([.year, .month],
+                                                 from: Date())) ?? Date()
+    }()
+    @State private var selectedDay: Date?
 
     private var trips: [TripRecord] {
         let gps = GPSTripStore.records()
-        let est = TripStore.tripHistory().filter { e in
+        // 日历要能翻到旧日子，估算行程多取一些（快照上限内）
+        let est = TripStore.tripHistory(limit: 200).filter { e in
             !gps.contains { e.start < $0.end && e.end > $0.start }
         }
         return (gps + est).sorted { $0.start > $1.start }
+    }
+
+    /// 按出发日分组（跨零点的行程算出发那天）
+    private func trips(on day: Date, from all: [TripRecord]) -> [TripRecord] {
+        let cal = Calendar.current
+        return all.filter { cal.isDate($0.start, inSameDayAs: day) }
     }
 
     private var statusText: String {
@@ -129,7 +143,9 @@ struct TripHistoryPage: View {
     }
 
     var body: some View {
-        DetailPage(title: "行程记录") {
+        let all = trips
+        let shown = selectedDay.map { trips(on: $0, from: all) } ?? all
+        return DetailPage(title: "行程记录") {
             VStack(alignment: .leading, spacing: 8) {
                 Toggle(isOn: Binding(
                     get: { recorder.enabled },
@@ -163,11 +179,25 @@ struct TripHistoryPage: View {
             } message: {
                 Text("定位权限只用来在后台记录开车轨迹、生成行程路线，数据只存手机本地、不上传。系统会先问「使用期间」，允许后还会问一次，请选「始终」，否则后台记不了。")
             }
-            if trips.isEmpty {
-                Text("暂无记录。开启上面的后台记录，开车时手机放车上，就会自动记下行程和路线。")
+            TripCalendarCard(trips: all,
+                             displayedMonth: $displayedMonth,
+                             selectedDay: $selectedDay)
+            HStack(spacing: 8) {
+                Text(listTitle(shown: shown))
+                    .font(.headline).foregroundColor(Theme.ink)
+                Spacer()
+                if selectedDay != nil {
+                    Button("全部") { selectedDay = nil }
+                        .font(.subheadline).foregroundColor(Theme.mint)
+                }
+            }
+            if shown.isEmpty {
+                Text(selectedDay == nil
+                     ? "暂无记录。开启上面的后台记录，开车时手机放车上，就会自动记下行程和路线。"
+                     : "这一天没有行程记录。点日历里的其他日子，或点「全部」看所有行程。")
                     .font(.subheadline).foregroundColor(Theme.ink2).card()
             } else {
-                ForEach(Array(trips.enumerated()), id: \.offset) { _, t in
+                ForEach(Array(shown.enumerated()), id: \.offset) { _, t in
                     NavigationLink { TripRoutePage(trip: t) } label: {
                         VStack(alignment: .leading, spacing: 4) {
                             HStack {
@@ -192,10 +222,155 @@ struct TripHistoryPage: View {
                         }.card()
                     }.buttonStyle(.plain)
                 }
-                Text("标「GPS记录」的是后台定位记下的真实轨迹；其余是本地快照推算（估算），没打开 App 的时段可能漏记或合并。")
+                Text("标「GPS记录」的是后台定位记下的真实轨迹；其余是本地快照推算（估算），没打开 App 的时段可能漏记或合并。日历按出发日归类，跨零点的行程算出发那天。")
                     .font(.footnote).foregroundColor(Theme.ink3)
             }
         }
+    }
+}
+
+extension TripHistoryPage {
+    fileprivate func listTitle(shown: [TripRecord]) -> String {
+        let km = shown.reduce(0) { $0 + $1.distanceKm }
+        if let day = selectedDay {
+            let f = DateFormatter(); f.dateFormat = "M月d日"
+            if shown.isEmpty { return f.string(from: day) }
+            return "\(f.string(from: day)) · \(shown.count)段 · 共 "
+                + String(format: "%.1f km", km)
+        }
+        return "全部行程 · \(shown.count)段"
+    }
+}
+
+/// 行程月历：翻月看每一天，有行程的日子下方标当天总里程，
+/// 点某天只看那天的行程，再点一次或点「全部」恢复。周一为一周开始。
+struct TripCalendarCard: View {
+    var trips: [TripRecord]
+    @Binding var displayedMonth: Date
+    @Binding var selectedDay: Date?
+
+    private var cal: Calendar { Calendar.current }
+
+    /// 某天的行程总里程（按出发日），无行程为 nil
+    private func dayKm(_ day: Date) -> Double? {
+        let list = trips.filter { cal.isDate($0.start, inSameDayAs: day) }
+        guard !list.isEmpty else { return nil }
+        return list.reduce(0) { $0 + $1.distanceKm }
+    }
+
+    private var monthTitle: String {
+        let f = DateFormatter(); f.dateFormat = "yyyy年M月"
+        return f.string(from: displayedMonth)
+    }
+
+    private var isCurrentMonth: Bool {
+        cal.isDate(displayedMonth, equalTo: Date(), toGranularity: .month)
+    }
+
+    /// 本月格子：月初空白（周一开头）+ 每一天
+    private var cells: [Date?] {
+        guard let range = cal.range(of: .day, in: .month,
+                                    for: displayedMonth),
+              let first = cal.date(from: cal.dateComponents(
+                [.year, .month], from: displayedMonth)) else { return [] }
+        // weekday: 1=周日 … 7=周六；换算成周一开头的偏移
+        let offset = (cal.component(.weekday, from: first) + 5) % 7
+        var out: [Date?] = Array(repeating: nil, count: offset)
+        for d in range {
+            out.append(cal.date(byAdding: .day, value: d - 1, to: first))
+        }
+        return out
+    }
+
+    var body: some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 12) {
+                Button { moveMonth(-1) } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(width: 32, height: 32)
+                }.foregroundColor(Theme.ink2)
+                Text(monthTitle).font(.headline).foregroundColor(Theme.ink)
+                Button { moveMonth(1) } label: {
+                    Image(systemName: "chevron.right")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(width: 32, height: 32)
+                }.foregroundColor(isCurrentMonth ? Theme.ink3 : Theme.ink2)
+                    .disabled(isCurrentMonth)
+                Spacer()
+                if !isCurrentMonth || selectedDay != nil {
+                    Button("今天") {
+                        displayedMonth = cal.date(from: cal.dateComponents(
+                            [.year, .month], from: Date())) ?? Date()
+                        selectedDay = cal.startOfDay(for: Date())
+                    }.font(.subheadline).foregroundColor(Theme.mint)
+                }
+            }
+            HStack(spacing: 4) {
+                ForEach(["一", "二", "三", "四", "五", "六", "日"],
+                        id: \.self) { w in
+                    Text(w).font(.caption).foregroundColor(Theme.ink3)
+                        .frame(maxWidth: .infinity)
+                }
+            }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(),
+                                                         spacing: 4),
+                                     count: 7), spacing: 4) {
+                ForEach(Array(cells.enumerated()), id: \.offset) { _, day in
+                    if let day {
+                        dayCell(day)
+                    } else {
+                        Color.clear.frame(height: 44)
+                    }
+                }
+            }
+        }.card()
+    }
+
+    private func moveMonth(_ delta: Int) {
+        if let m = cal.date(byAdding: .month, value: delta,
+                            to: displayedMonth) {
+            displayedMonth = m
+        }
+    }
+
+    private func dayCell(_ day: Date) -> some View {
+        let km = dayKm(day)
+        let selected = selectedDay.map {
+            cal.isDate($0, inSameDayAs: day)
+        } ?? false
+        let isToday = cal.isDateInToday(day)
+        let future = day > cal.startOfDay(for: Date())
+        return Button {
+            // 再点已选中的日子 = 取消筛选，看全部
+            selectedDay = selected ? nil : cal.startOfDay(for: day)
+        } label: {
+            VStack(spacing: 1) {
+                Text("\(cal.component(.day, from: day))")
+                    .font(.subheadline.weight(isToday || selected
+                                              ? .bold : .regular))
+                    .foregroundColor(selected ? .white
+                                     : future ? Theme.ink3 : Theme.ink)
+                if let km {
+                    Text(km >= 100 ? String(format: "%.0fkm", km)
+                         : String(format: "%.1fkm", km))
+                        .font(.system(size: 9))
+                        .foregroundColor(selected ? .white : Theme.mint)
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                } else {
+                    Text(" ").font(.system(size: 9))
+                }
+            }
+            .frame(maxWidth: .infinity).frame(height: 44)
+            .background(selected ? Theme.mint : Color.clear,
+                        in: RoundedRectangle(cornerRadius: 10))
+            .overlay {
+                if isToday && !selected {
+                    RoundedRectangle(cornerRadius: 10)
+                        .stroke(Theme.mint, lineWidth: 1)
+                }
+            }
+        }.buttonStyle(.plain)
     }
 }
 
