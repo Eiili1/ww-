@@ -104,7 +104,7 @@ final class AppState: ObservableObject {
     /// App Group 探针结果缓存：探针每次写共享区，不能每次同步都写
     private var cachedGroupWritable: Bool?
 
-    /// 刷新成功提示只显示 3 秒就消失（冷启动自动刷新/手动刷新），
+    /// 刷新成功提示只显示 3 秒就消失（非静默手动刷新），
     /// 不常显在顶部——从 3D 页返回时不再弹旧提示显得动画不流畅。
     private func showTransientStatus(_ text: String) {
         statusText = text
@@ -115,7 +115,7 @@ final class AppState: ObservableObject {
             if self?.statusText == text { self?.statusText = "" }
         }
     }
-    /// 冷启动自动刷新只做一次（进程被清后重进才再来）；之后只手动刷新
+    /// 冷启动静默刷新只做一次；之后主页停留期间每5秒实时轮询
     private var didColdStartRefresh = false
 
     init() {
@@ -141,13 +141,13 @@ final class AppState: ObservableObject {
         syncWidgetSnapshot(car: nil)
     }
 
-    /// 冷启动自动刷新一次：后台被清、重新进入软件时拉一次最新车况。
-    /// 之后不再自动刷新（无定时/切页/回前台补刷），靠右上角刷新按钮
-    /// 或下拉手动刷新。同一进程内重复出现主界面也不会再刷。
+    /// 冷启动静默刷新一次（不弹顶部提示）：后台被清、重新进入
+    /// 软件时先拉一次最新车况并立即同步小组件；之后主页停留期间
+    /// 每5秒实时轮询（VehiclePage），切走/切后台停。
     func refreshOnColdStart() async {
         guard !didColdStartRefresh else { return }
         didColdStartRefresh = true
-        await refresh()
+        await refresh(silent: true, quietFail: true, manual: true)
     }
 
     // MARK: 小组件同步（节流 + 控车保护）
@@ -551,17 +551,23 @@ final class AppState: ObservableObject {
     }
 
     // MARK: 车况刷新（含 tspToken 续期）
-    /// quietFail: 空调页实时轮询用，失败只记 acLiveError 小字，
+    /// quietFail: 主页/空调/充电实时轮询用，失败只记 acLiveError 小字，
     /// 不弹顶部错误/不覆盖状态（每5秒弹一次错很恼火）。
-    func refresh(silent: Bool = false, quietFail: Bool = false) async {
+    /// manual: 用户明确要看真值（主页点刷新/下拉/冷启动）——即使
+    /// 静默不弹窗，也走锁车保护真值覆盖+小组件立即同步，
+    /// 不回退 v1.1.2「车内手动锁车后刷新立刻同步」修复。
+    func refresh(silent: Bool = false, quietFail: Bool = false,
+                 manual: Bool = false) async {
         // 用非结构化 Task 跑：下拉刷新松手/切标签/页面消失取消调用方时，
         // 不连带取消网络请求（此前会报 cancelled 且数据时间不更新）
         await Task { @MainActor [weak self] in
-            await self?.performRefresh(silent: silent, quietFail: quietFail)
+            await self?.performRefresh(silent: silent, quietFail: quietFail,
+                                       manual: manual)
         }.value
     }
 
-    private func performRefresh(silent: Bool = false, quietFail: Bool = false) async {
+    private func performRefresh(silent: Bool = false, quietFail: Bool = false,
+                                manual: Bool = false) async {
         guard phase == .ready else { return }
         if refreshing {
             if !silent { statusText = "正在刷新车况…" }
@@ -579,7 +585,7 @@ final class AppState: ObservableObject {
                 // 先试续期再重试一次
                 let rt = Keychain.get("refreshToken")
                 if !rt.isEmpty {
-                    statusText = "登录可能过期了，正在自动续上…"
+                    if !silent { statusText = "登录可能过期了，正在自动续上…" }
                     let rr = try await ArcApi.refreshTsp(vin: Prefs.vin, refreshToken: rt)
                     if rr.ok {
                         let tsp = anyText(deepFind(rr.json, keys: ["tspToken", "token", "accessToken"]))
@@ -609,7 +615,7 @@ final class AppState: ObservableObject {
             }
             // 刚下发的锁/空调/车窗受短期保护：云端旧值不覆盖下发值，
             // 界面与小组件保持一致（空调页 5 秒轮询同样受保护）
-            applyControlGuards(to: &state, manual: !silent)
+            applyControlGuards(to: &state, manual: manual || !silent)
             car = state
             // 后备箱云端无字段：以共享快照为准（小组件/快捷指令
             // 开的后备箱，软件里要跟上；以前 trunkOpen 只在启动时
@@ -638,13 +644,13 @@ final class AppState: ObservableObject {
                                         estimated: state.powerEstimated)
                 chargeSamples = ChargeCurveStore.load()
             }
-            // 手动/冷启动刷新立即同步小组件；静默刷新（控车后纠正、
-            // 空调页轮询）只在重要字段真变化时 reload，普通变化节流
-            syncWidgetSnapshot(car: state, reloadNow: !silent)
+            // 手动/冷启动刷新立即同步小组件；实时轮询/控车后纠正
+            // 只在重要字段真变化时 reload，普通变化节流合并
+            syncWidgetSnapshot(car: state, reloadNow: manual || !silent)
             ChargeReminder.check(car: state)
             lastRefreshAt = Date()
-            // 刷新提示只在冷启动自动刷新/手动刷新后显示 3 秒；
-            // 静默刷新（控车后纠正状态）不弹提示，主页「已刷新」时间照常更新。
+            // 刷新提示只在非静默刷新（其它页面手动刷）后显示 3 秒；
+            // 主页实时轮询/手动刷/冷启动都静默，只更新「实时刷新中」时间。
             if !silent {
                 let fmt = DateFormatter()
                 fmt.dateFormat = "HH:mm"

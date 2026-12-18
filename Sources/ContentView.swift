@@ -306,7 +306,7 @@ struct MainTabView: View {
         ZStack(alignment: .top) {
             TabView(selection: $tab) {
                 NavigationStack {
-                    VehiclePage(confirm: $confirm, address: address)
+                    VehiclePage(confirm: $confirm, address: address, isActive: tab == 0)
                         .toolbar(.hidden, for: .navigationBar)
                         .toolbar(.visible, for: .tabBar)
                 }
@@ -332,8 +332,8 @@ struct MainTabView: View {
                    value: state.busy || !state.errorText.isEmpty
                        || !state.statusText.isEmpty)
         .task {
-            // 只冷启动自动刷新一次；之后切页/回前台都不自动刷，
-            // 靠右上角刷新按钮或下拉手动刷新
+            // 冷启动先静默刷一次（不弹提示）；之后主页停留期间
+            // 每5秒实时自动刷新（VehiclePage 轮询，同空调页口径）
             await state.refreshOnColdStart()
             await loadAddress()
         }
@@ -446,6 +446,7 @@ struct PageHeader: View {
     var title: String
     var status: String = ""   // 标题下方状态行（主页：锁车/驻车/更新时间）
     var onToggleHomeStyle: (() -> Void)? = nil   // 主页风格切换（仅车辆页传）
+    var liveRefresh: Bool = false   // 主页实时刷新：手动点刷新也静默、不弹顶部提示
     var body: some View {
         HStack(spacing: 10) {
             HStack(spacing: 10) {
@@ -470,7 +471,16 @@ struct PageHeader: View {
                 }
                 .accessibilityLabel("切换主页风格")
             }
-            Button { Task { await state.refresh() } } label: {
+            Button {
+                Task {
+                    if liveRefresh {
+                        await state.refresh(silent: true, quietFail: true,
+                                            manual: true)
+                    } else {
+                        await state.refresh()
+                    }
+                }
+            } label: {
                 Image(systemName: "arrow.clockwise")
                     .font(.system(size: 15, weight: .semibold))
                     .frame(width: 40, height: 40)
@@ -578,16 +588,89 @@ struct VehiclePage: View {
     @EnvironmentObject var state: AppState
     @Binding var confirm: ArcApi.Control?
     var address: String
+    var isActive: Bool = true   // 当前是否停在「车辆」标签（切到「更多」停轮询）
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var liveTask: Task<Void, Never>?  // 主页实时刷新轮询
+    @AppStorage("homeAutoRefresh") private var autoRefresh = true  // 自动/手动刷新开关，默认自动
     @Environment(\.colorScheme) private var scheme
     @Namespace private var car3DZoom   // 主页车图 → 全屏3D车模 zoom 转场
     // 主页双风格：0=现行大数字，1=旧版卡片（Yard 2026-12-18 要求加回）
     @AppStorage("homeStyle") private var homeStyle = 0
     var body: some View {
-        if homeStyle == 1 {
-            classicPage
-        } else {
-            currentPage
+        Group {
+            if homeStyle == 1 {
+                classicPage
+            } else {
+                currentPage
+            }
         }
+        .onAppear { if isActive { startLiveRefresh() } }
+        .onDisappear { stopLiveRefresh() }
+        .onChange(of: isActive) { active in
+            if active { startLiveRefresh() } else { stopLiveRefresh() }
+        }
+        .onChange(of: autoRefresh) { auto in
+            // 切到手动立即停轮询；切回自动且在主页立即恢复
+            if auto && isActive { startLiveRefresh() } else { stopLiveRefresh() }
+        }
+        .onChange(of: scenePhase) { phase in
+            // 切后台停轮询（后台定位记录行程时 App 可能不被挂起，
+            // 不能在后台每5秒打车况接口）；回前台且在主页则恢复
+            if phase == .active {
+                if isActive { startLiveRefresh() }
+            } else {
+                stopLiveRefresh()
+            }
+        }
+    }
+
+    /// 主页实时刷新（Yard 2026-12-18 改定版，推翻此前「只冷启动
+    /// 刷一次+手动刷」）：停在主页时与空调页同口径，每5秒静默
+    /// 回读车况，不弹顶部提示，只在标题下显示绿点「实时刷新中」；
+    /// 切标签/进子页/切后台立即停，回来恢复。自动刷新开关关掉
+    /// （手动模式）不轮询，靠右上角按钮/下拉手动刷，同样不弹窗。
+    private func startLiveRefresh() {
+        guard autoRefresh else { return }
+        liveTask?.cancel()
+        liveTask = Task {
+            while !Task.isCancelled {
+                await state.refresh(silent: true, quietFail: true)
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+            }
+        }
+    }
+    private func stopLiveRefresh() {
+        liveTask?.cancel(); liveTask = nil
+    }
+    /// 实时刷新指示行（与空调页同款）：绿点+「实时刷新中 · 时间更新」；
+    /// 刷新失败变橙点+人话小字，不弹顶部提示、不假装在刷。
+    private var liveRefreshLine: some View {
+        HStack(spacing: 5) {
+            Circle().fill(!state.acLiveError.isEmpty ? Color.orange
+                          : (autoRefresh
+                             ? Color(red: 0.16, green: 0.78, blue: 0.45)
+                             : Theme.ink3))
+                .frame(width: 6, height: 6)
+            Text(!state.acLiveError.isEmpty ? state.acLiveError
+                 : (autoRefresh ? "实时刷新中\(liveUpdatedText)"
+                                : "手动刷新\(liveUpdatedText)"))
+                .font(.caption2).foregroundColor(Theme.ink3)
+                .lineLimit(1).minimumScaleFactor(0.85)
+            Spacer(minLength: 8)
+            Text("自动刷新").font(.caption2).foregroundColor(Theme.ink3)
+            Toggle("", isOn: $autoRefresh)
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .tint(Theme.mint)
+                .scaleEffect(0.75)
+                .frame(width: 38, height: 22)
+                .accessibilityLabel("自动刷新开关")
+        }
+    }
+    private var liveUpdatedText: String {
+        guard let d = state.lastRefreshAt else { return "" }
+        let fmt = DateFormatter(); fmt.dateFormat = "HH:mm:ss"
+        return " · \(fmt.string(from: d)) 更新"
     }
     private var currentPage: some View {
         ZStack(alignment: .topTrailing) {
@@ -597,7 +680,9 @@ struct VehiclePage: View {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 0) {
                     PageHeader(title: "车况", status: state.car.map(headerStatus) ?? "",
-                               onToggleHomeStyle: { homeStyle = 1 })
+                               onToggleHomeStyle: { homeStyle = 1 },
+                               liveRefresh: true)
+                    liveRefreshLine.padding(.top, 6)
                     if let car = state.car {
                         Spacer(minLength: 12)
                         // 点电量百分比进充电页（底部充电标签已删）
@@ -651,10 +736,10 @@ struct VehiclePage: View {
                 .padding(.horizontal, 22).padding(.vertical, 8)
                 .frame(minHeight: geo.size.height - 16)
             }
-            .refreshable { await state.refresh() }
+            .refreshable { await state.refresh(silent: true, quietFail: true, manual: true) }
             }
             if let car = state.car {
-                socPillar(car).padding(.trailing, 14).padding(.top, 82)
+                socPillar(car).padding(.trailing, 14).padding(.top, 100)  // +18 跟随实时刷新行下移，与电量行对齐
             }
         }
         .background(Theme.bg.ignoresSafeArea())
@@ -669,7 +754,9 @@ struct VehiclePage: View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 16) {
                 PageHeader(title: "车辆",
-                           onToggleHomeStyle: { homeStyle = 0 })
+                           onToggleHomeStyle: { homeStyle = 0 },
+                           liveRefresh: true)
+                liveRefreshLine
                 if let car = state.car {
                     classicHero(car)
                     sectionTitle("快捷控车")
@@ -682,7 +769,7 @@ struct VehiclePage: View {
                 }
             }.padding(.horizontal, 16).padding(.vertical, 12)
         }
-        .refreshable { await state.refresh() }
+        .refreshable { await state.refresh(silent: true, quietFail: true, manual: true) }
         .background((scheme == .dark ? Color.black
                      : Color(red: 0.949, green: 0.949, blue: 0.969))
             .ignoresSafeArea())
@@ -733,9 +820,11 @@ struct VehiclePage: View {
                                         ? "行驶中 \(intText(car.speedKmh)) km/h"
                                         : "已驻车")
                     }
-                    Text(classicRefreshText(car))
-                        .font(.footnote).foregroundColor(Theme.ink3)
-                        .lineLimit(1).minimumScaleFactor(0.8)
+                    if !classicRefreshText(car).isEmpty {
+                        Text(classicRefreshText(car))
+                            .font(.footnote).foregroundColor(Theme.ink3)
+                            .lineLimit(1).minimumScaleFactor(0.8)
+                    }
                 }
                 Spacer(minLength: 0)
                 ZStack(alignment: .bottom) {
@@ -768,18 +857,14 @@ struct VehiclePage: View {
         .lineLimit(1)
     }
     private func classicRefreshText(_ car: CarState) -> String {
-        let fmt = DateFormatter(); fmt.dateFormat = "HH:mm"
-        var parts: [String] = []
-        if let at = state.lastRefreshAt {
-            parts.append("已刷新 \(fmt.string(from: at))")
-        }
-        // 车辆数据时间：上报串里抽 HH:mm，抽不到不编造、不显示
+        // 刷新时间由标题下「实时刷新中」行显示；这里只留车辆数据
+        // 时间（上报串里抽 HH:mm，抽不到不编造、不显示）
         if let t = car.updatedText,
            let r = t.range(of: "[0-9]{1,2}:[0-9]{2}",
                            options: .regularExpression) {
-            parts.append("车辆数据 \(t[r])")
+            return "车辆数据 \(t[r])"
         }
-        return parts.isEmpty ? "下拉或点右上角刷新" : parts.joined(separator: " · ")
+        return ""
     }
     private func classicControls(_ car: CarState) -> some View {
         classicCard {
@@ -955,15 +1040,12 @@ struct VehiclePage: View {
     private func odoCaption(_ car: CarState) -> String {
         return "总里程"
     }
-    /// 顶部「车况」下方状态行：锁车/驻车/更新时间（原总里程小字挪上来）
+    /// 顶部「车况」下方状态行：锁车/驻车（更新时间在实时刷新行）
     private func headerStatus(_ car: CarState) -> String {
-        var parts = [car.locked == true ? "已锁车" : "未锁车",
+        // 更新时间由下方「实时刷新中」行显示（带秒），这里不重复
+        let parts = [car.locked == true ? "已锁车" : "未锁车",
                      (car.speedKmh ?? 0) > 0
                         ? "行驶中 \(intText(car.speedKmh)) km/h" : "已驻车"]
-        if let at = state.lastRefreshAt {
-            let fmt = DateFormatter(); fmt.dateFormat = "HH:mm"
-            parts.append("\(fmt.string(from: at))更新")
-        }
         return parts.joined(separator: " · ")
     }
 
@@ -1777,7 +1859,7 @@ struct AcPage: View {
 
     /// 空调页实时刷新：只在本页停留时每5秒静默回读车况
     /// （车内温度/空调开关/车窗跟随车机变化），离开本页立即停。
-    /// 全局规则不变：其它页面仍只冷启动自动刷一次+手动刷。
+    /// 主页/充电页同样实时轮询；切到「更多」等其它页面不轮询。
     private func startLiveRefresh() {
         liveTask?.cancel()
         liveTask = Task {
