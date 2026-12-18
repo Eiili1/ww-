@@ -2263,6 +2263,8 @@ struct WidgetStatusPage: View {
 struct SettingsPage: View {
     @EnvironmentObject var state: AppState
     @Environment(\.colorScheme) private var scheme
+    @State private var plateText: String = Prefs.plate
+    @FocusState private var plateFocused: Bool
     var body: some View {
         DetailPage(title: "外观与关于") {
             VStack(spacing: 0) {
@@ -2272,8 +2274,25 @@ struct SettingsPage: View {
                 menuRow(icon: "car.fill", title: "车型",
                         note: Prefs.modelName.isEmpty ? "-" : Prefs.modelName, chevron: false)
                 menuDivider()
-                menuRow(icon: "number", title: "车牌",
-                        note: Prefs.plate.isEmpty ? "-" : Prefs.plate, chevron: false)
+                HStack(spacing: 12) {
+                    Image(systemName: "number").font(.system(size: 16))
+                        .foregroundColor(Theme.mint)
+                        .frame(width: 36, height: 36)
+                        .background(Theme.tile).cornerRadius(10)
+                    Text("车牌").font(.body).foregroundColor(Theme.ink)
+                    Spacer()
+                    TextField("点此输入车牌", text: $plateText)
+                        .multilineTextAlignment(.trailing)
+                        .textInputAutocapitalization(.characters)
+                        .autocorrectionDisabled(true)
+                        .submitLabel(.done)
+                        .focused($plateFocused)
+                        .frame(maxWidth: 180)
+                        .onSubmit { savePlate() }
+                        .onChange(of: plateFocused) { focused in
+                            if !focused { savePlate() }
+                        }
+                }.padding(.vertical, 10)
             }.card()
             VStack(alignment: .leading, spacing: 8) {
                 Text("关于 W控车").font(.headline)
@@ -2282,6 +2301,12 @@ struct SettingsPage: View {
                     .fixedSize(horizontal: false, vertical: true)
             }.card()
         }
+        .onAppear { plateText = Prefs.plate }
+    }
+    private func savePlate() {
+        let v = plateText.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        plateText = v
+        Prefs.plate = v
     }
 }
 

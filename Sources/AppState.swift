@@ -441,7 +441,8 @@ final class AppState: ObservableObject {
             guard !vin.isEmpty else { throw ApiError("车辆信息里没有 VIN：\(String(v.text.prefix(200)))") }
             Prefs.vin = vin
             Prefs.modelName = anyText(deepFind(v.json, keys: ["modelName", "vehicleModelName", "carModel"]))
-            Prefs.plate = anyText(deepFind(v.json, keys: ["plateNumber", "licensePlate", "plate"]))
+            let cloudPlate = anyText(deepFind(v.json, keys: ["plateNumber", "licensePlate", "plate"]))
+            if !cloudPlate.isEmpty { Prefs.plate = cloudPlate }
 
             if let info = try? await ArcApi.tspAccountInfo(), info.ok {
                 for k in ["tspUid", "sdsTspId", "userId"] {
