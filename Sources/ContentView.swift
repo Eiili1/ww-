@@ -1469,8 +1469,7 @@ struct ChargeContentView: View {
             // Yard 定版：续航挪到原百分比位置（上），百分比+车图挪到原续航位置（下）
             chargeBig(icon: "gauge.medium", value: intText(car.rangeKm), unit: "km",
                       caption: "续航里程 · 总里程 \(intText(car.odoKm)) km")
-            chargeBig(icon: "battery.50", value: intText(car.soc), unit: "%",
-                      caption: "电量 · \(car.charging == true ? "充电中" : (car.plugged == true ? "已插枪未充电" : "未充电"))")
+            chargeSocBig(car)
             VStack(alignment: .leading, spacing: 8) {
                 Text(car.charging == true ? "实时充电功率" : "充电功率曲线")
                     .font(.subheadline).foregroundColor(Theme.ink3)
@@ -1528,6 +1527,33 @@ struct ChargeContentView: View {
                         .foregroundColor(Theme.ink3)
                 }
                 Text(caption).font(.subheadline).foregroundColor(Theme.ink3)
+            }
+            Spacer(minLength: 0)
+        }
+    }
+    /// 电量行：电池图标按真实百分比填充；充电时填充从当前电量往前涨一截再退回、
+    /// 循环往返，电量涨了起点跟着涨（62% 就从 62% 处往前）。未充电静止显示真实电量。
+    /// 「充电中」前加呼吸绿点、文字改薄荷绿加粗，与实时刷新绿点同口径，一眼看出在充。
+    private func chargeSocBig(_ car: CarState) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            ChargeBatteryIcon(soc: car.soc ?? 0, charging: car.charging == true)
+                .frame(width: 30).padding(.top, 18)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text(intText(car.soc)).font(.system(size: 56, weight: .bold))
+                    Text("%").font(.system(size: 20, weight: .medium))
+                        .foregroundColor(Theme.ink3)
+                }
+                if car.charging == true {
+                    HStack(spacing: 6) {
+                        PulsingGreenDot()
+                        Text("电量 ·").foregroundColor(Theme.ink3)
+                        Text("充电中").foregroundColor(Theme.mint).fontWeight(.semibold)
+                    }.font(.subheadline)
+                } else {
+                    Text("电量 · \(car.plugged == true ? "已插枪未充电" : "未充电")")
+                        .font(.subheadline).foregroundColor(Theme.ink3)
+                }
             }
             Spacer(minLength: 0)
         }
@@ -1604,6 +1630,62 @@ struct ChargeContentView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16).solidCard(translucent: car.charging == true)
+    }
+}
+
+/// 呼吸绿点：充电中/实时刷新同口径，缩放+透明度循环呼吸
+struct PulsingGreenDot: View {
+    @State private var on = false
+    var body: some View {
+        Circle().fill(Theme.mint)
+            .frame(width: 8, height: 8)
+            .scaleEffect(on ? 1.25 : 0.85)
+            .opacity(on ? 1 : 0.55)
+            .onAppear {
+                withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) {
+                    on = true
+                }
+            }
+    }
+}
+
+/// 充电页电池图标：外壳+正极头自绘，填充宽度=真实电量百分比。
+/// 充电时填充从当前电量往前涨约 18 个百分点（封顶 100%）再退回当前电量，循环往返；
+/// 实时刷新拿到新电量后起点自动跟随上移。未充电静止，只显示真实电量不假装在充。
+struct ChargeBatteryIcon: View {
+    var soc: Double
+    var charging: Bool
+
+    private var base: Double { min(max(soc, 0), 100) / 100 }
+    var body: some View {
+        // TimelineView 按时间算填充：涨一截→退回循环，不靠状态动画，
+        // 实时刷新电量变化时起点直接跟随，不会把循环动画打断
+        TimelineView(.animation(minimumInterval: charging ? 1.0 / 30 : nil)) { ctx in
+            let shown: Double = {
+                guard charging else { return base }
+                let cycle = 2.4  // 一涨一退共 2.4 秒
+                let t = ctx.date.timeIntervalSinceReferenceDate
+                    .truncatingRemainder(dividingBy: cycle) / cycle
+                let tri = t < 0.5 ? t * 2 : (1 - t) * 2  // 0→1→0
+                let eased = tri * tri * (3 - 2 * tri)    // 平滑两端
+                return min(base + 0.18 * eased, 1)
+            }()
+            HStack(spacing: 1.5) {
+                ZStack(alignment: .leading) {
+                    RoundedRectangle(cornerRadius: 4)
+                        .stroke(Theme.ink2, lineWidth: 1.4)
+                        .frame(width: 26, height: 14)
+                    RoundedRectangle(cornerRadius: 2.5)
+                        .fill(charging ? Theme.mint : Theme.ink2)
+                        .frame(width: max(0, (26 - 4) * shown), height: 14 - 4)
+                        .padding(.leading, 2)
+                }
+                RoundedRectangle(cornerRadius: 1.5)
+                    .fill(Theme.ink2)
+                    .frame(width: 2.5, height: 6)
+            }
+        }
+        .accessibilityLabel(charging ? "充电中，电量 \(Int(soc.rounded()))%" : "电量 \(Int(soc.rounded()))%")
     }
 }
 
