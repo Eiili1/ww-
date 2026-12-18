@@ -245,7 +245,7 @@ final class AppState: ObservableObject {
     private func scheduleWidgetReload() {
         guard pendingWidgetReloadTask == nil else { return }
         pendingWidgetReloadTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 15_000_000_000)
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
             guard !Task.isCancelled else { return }
             self?.pendingWidgetReloadTask = nil
             self?.reloadWidgetNow()

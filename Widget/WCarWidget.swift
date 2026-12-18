@@ -59,7 +59,7 @@ struct Provider: TimelineProvider {
                 return CarState.parse(r.json)
             }
             group.addTask {
-                try? await Task.sleep(nanoseconds: 8_000_000_000)
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
                 return nil
             }
             let first = await group.next() ?? nil
@@ -128,7 +128,7 @@ struct WCarWidgetView: View {
     /// 以前透明外观强制白字，浅色壁纸/浅色模式下白字看不清。
     private var darkBg: Bool { forceDark || scheme == .dark }
     private var ink: Color { darkBg ? .white : .black }
-    private var ink2: Color { ink.opacity(0.6) }
+    private var ink2: Color { ink.opacity(darkBg ? 0.78 : 0.68) }
     private var buttonBg: Color {
         transparent
             ? (darkBg ? Color.white.opacity(0.18) : Color.black.opacity(0.08))
@@ -146,6 +146,44 @@ struct WCarWidgetView: View {
     }
 
     var body: some View {
+        if family == .accessoryCircular || family == .accessoryRectangular
+            || family == .accessoryInline {
+            accessoryBody
+        } else {
+            homeBody
+        }
+    }
+
+    /// 锁屏小组件（新增尺寸）：圆形电量环 / 矩形电量+锁状态 / 内联一行
+    @ViewBuilder private var accessoryBody: some View {
+        let soc = snap.soc.map { Int($0.rounded()) }
+        switch family {
+        case .accessoryCircular:
+            Gauge(value: min(max(snap.soc ?? 0, 0), 100), in: 0...100) {
+                Image(systemName: snap.charging == true ? "bolt.fill" : "car.fill")
+            } currentValueLabel: {
+                Text(soc.map { "\($0)" } ?? "--")
+            }
+            .gaugeStyle(.accessoryCircular)
+            .containerBackground(for: .widget) { Color.clear }
+        case .accessoryRectangular:
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 4) {
+                    Image(systemName: snap.charging == true ? "bolt.fill" : "car.fill")
+                    Text(soc.map { "\($0)% · \(Int((snap.rangeKm ?? 0).rounded()))km" } ?? "--%")
+                        .font(.headline)
+                }
+                Text(statusText).font(.caption2).lineLimit(1)
+            }
+            .containerBackground(for: .widget) { Color.clear }
+        default:
+            Label(soc.map { "电量 \($0)% \(snap.locked == true ? "已锁" : "未锁")" } ?? "W控车",
+                  systemImage: snap.charging == true ? "bolt.fill" : "car.fill")
+                .containerBackground(for: .widget) { Color.clear }
+        }
+    }
+
+    private var homeBody: some View {
         // 中号加实时位置行：整体行高/间距收紧一档塞下地址，
         // 小号不显示地址保持原布局，大号地址+里程不变
         VStack(alignment: .leading, spacing: isMedium ? 4 : 6) {
@@ -233,7 +271,7 @@ struct WCarWidgetView: View {
         }
         func warn(_ i: Int) -> Bool {
             guard i < tires.count, let v = tires[i] else { return false }
-            return v < 200 || v > 285
+            return v < 200 || v > 320  // 定版: 超过3.2bar才红
         }
         return VStack(alignment: .trailing, spacing: 4) {
             HStack(spacing: 6) {
@@ -501,7 +539,8 @@ struct WCarWidget: Widget {
         }
         .configurationDisplayName("W控车")
         .description("电量、续航，桌面直接锁车/空调/后备箱/寻车，按钮与外观可在软件内自定义")
-        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge,
+                            .accessoryCircular, .accessoryRectangular, .accessoryInline])
         .contentMarginsDisabled()
     }
 }
