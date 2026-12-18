@@ -444,6 +444,7 @@ struct PageHeader: View {
     @EnvironmentObject var state: AppState
     var title: String
     var status: String = ""   // 标题下方状态行（主页：锁车/驻车/更新时间）
+    var onToggleHomeStyle: (() -> Void)? = nil   // 主页风格切换（仅车辆页传）
     var body: some View {
         HStack(spacing: 10) {
             HStack(spacing: 10) {
@@ -458,6 +459,16 @@ struct PageHeader: View {
                 }
             }
             Spacer()
+            if let onToggleHomeStyle {
+                Button(action: onToggleHomeStyle) {
+                    Image(systemName: "rectangle.grid.2x2")
+                        .font(.system(size: 15, weight: .semibold))
+                        .frame(width: 40, height: 40)
+                        .liquidGlassCircle()
+                        .foregroundColor(Theme.ink)
+                }
+                .accessibilityLabel("切换主页风格")
+            }
             Button { Task { await state.refresh() } } label: {
                 Image(systemName: "arrow.clockwise")
                     .font(.system(size: 15, weight: .semibold))
@@ -568,14 +579,24 @@ struct VehiclePage: View {
     var address: String
     @Environment(\.colorScheme) private var scheme
     @Namespace private var car3DZoom   // 主页车图 → 全屏3D车模 zoom 转场
+    // 主页双风格：0=现行大数字，1=旧版卡片（Yard 2026-12-18 要求加回）
+    @AppStorage("homeStyle") private var homeStyle = 0
     var body: some View {
+        if homeStyle == 1 {
+            classicPage
+        } else {
+            currentPage
+        }
+    }
+    private var currentPage: some View {
         ZStack(alignment: .topTrailing) {
             // 内容弹性分布填满一屏：组间 Spacer 均分剩余高度，
             // 底部不留大片空白，也不用滑动（下拉刷新保留）
             GeometryReader { geo in
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 0) {
-                    PageHeader(title: "车况", status: state.car.map(headerStatus) ?? "")
+                    PageHeader(title: "车况", status: state.car.map(headerStatus) ?? "",
+                               onToggleHomeStyle: { homeStyle = 1 })
                     if let car = state.car {
                         Spacer(minLength: 12)
                         // 点电量百分比进充电页（底部充电标签已删）
@@ -636,6 +657,231 @@ struct VehiclePage: View {
             }
         }
         .background(Theme.bg.ignoresSafeArea())
+    }
+
+
+    // MARK: - 旧版卡片主页（第二风格，照 Yard 旧截图）
+    // 浅灰底白卡（深色纯黑底深灰卡）：顶部电量大卡+俯视车图、
+    // 快捷控车四方钮、车况概览 2x2。数据/指令与现行主页同一套，
+    // 只换排版；位置/胎压入口保留在概览下方，不丢功能。
+    private var classicPage: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 16) {
+                PageHeader(title: "车辆",
+                           onToggleHomeStyle: { homeStyle = 0 })
+                if let car = state.car {
+                    classicHero(car)
+                    sectionTitle("快捷控车")
+                    classicControls(car)
+                    sectionTitle("车况概览")
+                    classicOverview(car)
+                    classicLocationCard(car)
+                } else {
+                    emptyCard
+                }
+            }.padding(.horizontal, 16).padding(.vertical, 12)
+        }
+        .refreshable { await state.refresh() }
+        .background((scheme == .dark ? Color.black
+                     : Color(red: 0.949, green: 0.949, blue: 0.969))
+            .ignoresSafeArea())
+    }
+    private func classicCard<Content: View>(
+        @ViewBuilder _ content: () -> Content) -> some View {
+        content()
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(18)
+            .background(scheme == .dark
+                        ? Color(red: 0.110, green: 0.110, blue: 0.118)
+                        : Color.white)
+            .clipShape(RoundedRectangle(cornerRadius: 24))
+    }
+    private func classicHero(_ car: CarState) -> some View {
+        classicCard {
+            HStack(alignment: .top, spacing: 8) {
+                VStack(alignment: .leading, spacing: 8) {
+                    NavigationLink { ChargePage() } label: {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("电量").font(.subheadline)
+                                .foregroundColor(Theme.ink2)
+                            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                                Text(intText(car.soc))
+                                    .font(.system(size: 64, weight: .bold,
+                                                  design: .rounded))
+                                Text("%").font(.title3.weight(.medium))
+                                    .foregroundColor(Theme.ink3)
+                            }
+                            Text("续航 \(intText(car.rangeKm)) km")
+                                .font(.body).foregroundColor(Theme.ink2)
+                        }.contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                    GeometryReader { g in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Theme.track)
+                            Capsule().fill(Theme.mint)
+                                .frame(width: g.size.width
+                                       * CGFloat(min(max((car.soc ?? 0) / 100, 0), 1)))
+                        }
+                    }.frame(height: 6)
+                    HStack(spacing: 8) {
+                        classicChip(icon: car.locked == true
+                                        ? "lock.fill" : "lock.open.fill",
+                                    text: car.locked == true ? "已锁车" : "未锁车")
+                        classicChip(icon: "parkingsign",
+                                    text: (car.speedKmh ?? 0) > 0
+                                        ? "行驶中 \(intText(car.speedKmh)) km/h"
+                                        : "已驻车")
+                    }
+                    Text(classicRefreshText(car))
+                        .font(.footnote).foregroundColor(Theme.ink3)
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                }
+                Spacer(minLength: 0)
+                ZStack(alignment: .bottom) {
+                    carImage(scheme == .dark ? CarTopImage.topDark
+                             : CarTopImage.top, height: 238)
+                        .frame(width: 112, height: 238)
+                    NavigationLink { Car3DPage() } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "globe")
+                            Text("3D看车")
+                        }
+                        .font(.footnote.weight(.medium))
+                        .padding(.horizontal, 10).padding(.vertical, 6)
+                        .liquidGlass(cornerRadius: 16, interactive: true)
+                        .foregroundColor(Theme.ink)
+                    }.buttonStyle(.plain)
+                    .accessibilityLabel("点击进入3D看车")
+                }
+            }
+        }
+    }
+    private func classicChip(icon: String, text: String) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: icon).font(.caption)
+            Text(text).font(.footnote)
+        }
+        .padding(.horizontal, 11).padding(.vertical, 6)
+        .overlay(Capsule().stroke(Theme.stroke, lineWidth: 1))
+        .foregroundColor(Theme.ink)
+        .lineLimit(1)
+    }
+    private func classicRefreshText(_ car: CarState) -> String {
+        let fmt = DateFormatter(); fmt.dateFormat = "HH:mm"
+        var parts: [String] = []
+        if let at = state.lastRefreshAt {
+            parts.append("已刷新 \(fmt.string(from: at))")
+        }
+        // 车辆数据时间：上报串里抽 HH:mm，抽不到不编造、不显示
+        if let t = car.updatedText,
+           let r = t.range(of: "[0-9]{1,2}:[0-9]{2}",
+                           options: .regularExpression) {
+            parts.append("车辆数据 \(t[r])")
+        }
+        return parts.isEmpty ? "下拉或点右上角刷新" : parts.joined(separator: " · ")
+    }
+    private func classicControls(_ car: CarState) -> some View {
+        classicCard {
+            HStack(spacing: 12) {
+                classicBtn(title: car.locked == true ? "已锁" : "未锁",
+                           icon: car.locked == true
+                               ? "lock.fill" : "lock.open.fill",
+                           on: car.locked == true) {
+                    confirm = .lock(!(car.locked ?? false))
+                }
+                classicBtn(title: "空调", icon: "fan.fill",
+                           on: car.acOn == true) {
+                    Task { await state.operate(
+                        .ac(on: !(car.acOn ?? false), temp: state.acTemp)) }
+                }
+                classicBtn(title: "车窗", icon: "arrow.up.to.line",
+                           on: car.windowOpen == true) {
+                    confirm = .window(open: !(car.windowOpen ?? false))
+                }
+                classicBtn(title: "寻车", icon: "speaker.wave.2.fill",
+                           on: false) {
+                    Task { await state.operate(.find) }
+                }
+            }
+        }
+    }
+    private func classicBtn(title: String, icon: String, on: Bool,
+                            action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 8) {
+                Image(systemName: icon)
+                    .font(.system(size: 26, weight: .medium))
+                    .foregroundColor(on ? .white : Theme.ink)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 72)
+                    .background(on ? Theme.mint
+                                : (scheme == .dark
+                                   ? Color(red: 0.173, green: 0.173, blue: 0.180)
+                                   : Color.white))
+                    .clipShape(RoundedRectangle(cornerRadius: 20))
+                    .overlay(RoundedRectangle(cornerRadius: 20)
+                        .stroke(on ? Color.clear : Theme.stroke, lineWidth: 1))
+                Text(title).font(.subheadline).foregroundColor(Theme.ink2)
+            }.frame(maxWidth: .infinity)
+        }.disabled(state.busy)
+    }
+    private func classicOverview(_ car: CarState) -> some View {
+        let cols = [GridItem(.flexible(), spacing: 12),
+                    GridItem(.flexible(), spacing: 12)]
+        return LazyVGrid(columns: cols, spacing: 12) {
+            NavigationLink { AcPage() } label: {
+                classicTile(icon: "thermometer.medium", label: "车内温度",
+                            value: tempText(car.insideTemp))
+            }.buttonStyle(.plain)
+            classicTile(icon: "shield.fill", label: "哨兵模式",
+                        value: car.sentryOn.map { $0 ? "开启" : "关闭" } ?? "--")
+            classicTile(icon: "gauge.medium", label: "总里程",
+                        value: "\(intText(car.odoKm)) km")
+            NavigationLink { ChargePage() } label: {
+                classicTile(icon: "bolt.fill", label: "充电状态",
+                            value: car.charging == true ? "充电中"
+                                : (car.plugged == true ? "已插枪" : "未充电"))
+            }.buttonStyle(.plain)
+        }
+    }
+    private func classicTile(icon: String, label: String,
+                             value: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: icon).font(.caption)
+                    .foregroundColor(Theme.mint)
+                Text(label).font(.subheadline).foregroundColor(Theme.ink3)
+            }
+            Text(value)
+                .font(.system(size: 26, weight: .semibold, design: .rounded))
+                .foregroundColor(Theme.ink)
+                .lineLimit(1).minimumScaleFactor(0.7)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .background(scheme == .dark
+                    ? Color(red: 0.110, green: 0.110, blue: 0.118)
+                    : Color.white)
+        .clipShape(RoundedRectangle(cornerRadius: 20))
+    }
+    private func classicLocationCard(_ car: CarState) -> some View {
+        classicCard {
+            VStack(alignment: .leading, spacing: 12) {
+                NavigationLink { TireDetailPage() } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "circle.circle")
+                            .foregroundColor(Theme.mint)
+                        Text("胎压 \(car.tiresKpa.map { tireBar($0) }.joined(separator: " / ")) bar")
+                            .font(.footnote).foregroundColor(Theme.ink2)
+                            .lineLimit(1).minimumScaleFactor(0.8)
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right")
+                            .font(.caption2).foregroundColor(Theme.ink3)
+                    }.contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                locationRow(car)
+            }
+        }
     }
 
     /// 电量分段色：0-20红 / 21-40橙 / 41-60蓝 / 61-80紫 / 81-100绿
