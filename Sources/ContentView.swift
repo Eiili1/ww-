@@ -83,25 +83,6 @@ enum Theme {
     static let heroTrack = dyn((0.902, 0.902, 0.925), (1, 1, 1))
 }
 
-/// 页面背景：浅色纯白不变；深色用 Yard 底图（DarkBgImage）铺满，
-/// 解码失败退回纯黑。只换背景，卡片/文字/布局一律不动。
-struct PageBackground: View {
-    @Environment(\.colorScheme) private var scheme
-    var body: some View {
-        ZStack {
-            Theme.bg
-            if scheme == .dark, let img = DarkBgImage.image {
-                Image(uiImage: img)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .clipped()
-            }
-        }
-        .ignoresSafeArea()
-    }
-}
-
 // MARK: - 液态玻璃（Liquid Glass，iOS 26+）
 // TabBar / 导航栏用 iOS 26 SDK 编译后系统自动液态玻璃；
 // 自定义控件走下面 helper，iOS 26 以下降级普通材质。只用在
@@ -181,7 +162,7 @@ struct ContentView: View {
     @AppStorage("disclaimerAcceptedV1") private var disclaimerAccepted = false
     var body: some View {
         ZStack {
-            PageBackground()
+            Theme.bg.ignoresSafeArea()
             switch state.phase {
             case .loggedOut, .needAuthSms:
                 ScrollView {
@@ -570,7 +551,7 @@ struct DetailPage<Content: View>: View {
                 content()
             }.padding(.horizontal, 16).padding(.vertical, 12)
         }
-        .background(PageBackground())
+        .background(Theme.bg.ignoresSafeArea())
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -654,7 +635,7 @@ struct VehiclePage: View {
                 socPillar(car).padding(.trailing, 14).padding(.top, 82)
             }
         }
-        .background(PageBackground())
+        .background(Theme.bg.ignoresSafeArea())
     }
 
     /// 电量分段色：0-20红 / 21-40橙 / 41-60蓝 / 61-80紫 / 81-100绿
@@ -1125,7 +1106,7 @@ struct ChargePage: View {
                 }
             }.padding(.horizontal, 16).padding(.vertical, 12)
         }
-        .background(PageBackground())
+        .background(Theme.bg.ignoresSafeArea())
         .refreshable { await state.refresh() }
         // 系统导航栏 inline 标题：与返回按钮、右侧刷新同一行，不再占第二行往下压
         .navigationTitle("充电")
@@ -1308,7 +1289,7 @@ struct AcPage: View {
                 }
             }.padding(.horizontal, 16).padding(.vertical, 12)
         }
-        .background(PageBackground())
+        .background(Theme.bg.ignoresSafeArea())
         .refreshable { await state.refresh() }
         // 系统导航栏 inline 标题：与返回按钮、右侧刷新同一行，不再占第二行往下压
         .navigationTitle("空调")
@@ -1819,7 +1800,7 @@ struct MorePage: View {
                     .frame(maxWidth: .infinity)
             }.padding(.horizontal, 16).padding(.vertical, 12)
         }
-        .background(PageBackground())
+        .background(Theme.bg.ignoresSafeArea())
         .refreshable { await state.refresh() }
         .confirmationDialog("确认操作后备箱？请确认车后无障碍物",
                             isPresented: $confirmTrunk, titleVisibility: .visible) {
@@ -1883,7 +1864,7 @@ struct TireDetailPage: View {
         .padding(.top, 12)
         .padding(.bottom, 10)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(PageBackground())
+        .background(Theme.bg.ignoresSafeArea())
         .navigationTitle("胎压详情")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -2076,7 +2057,7 @@ struct DisclaimerPage: View {
                 }
             }.padding(16)
         }
-        .background(PageBackground())
+        .background(Theme.bg.ignoresSafeArea())
         .foregroundColor(Theme.ink)
     }
 }
