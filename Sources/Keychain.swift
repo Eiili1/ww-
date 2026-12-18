@@ -226,6 +226,12 @@ enum Prefs {
     static func setComfortLevel(_ key: String, _ level: Int) {
         SharedStore.setInt(min(max(level, 0), 3), for: "comfort." + key)
     }
+    /// 舒适档位下发时的里程：刷新里程增加说明开过车、车内已接管，
+    /// 本机档位显示清零（云端无座椅回读，防车内关了软件还显开）
+    static var comfortBaseOdo: Int {
+        get { SharedStore.int("comfortBaseOdo") }
+        set { SharedStore.setInt(newValue, for: "comfortBaseOdo") }
+    }
     static var seq: Int {
         get { SharedStore.int("seq") }
         set { SharedStore.setInt(newValue, for: "seq") }

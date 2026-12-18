@@ -48,6 +48,16 @@ final class AppState: ObservableObject {
         if let v = state.seatHeatPassenger { seatHeatPassenger = v }
         if let v = state.seatVentDriver { seatVentDriver = v }
         if let v = state.seatVentPassenger { seatVentPassenger = v }
+        // 座椅/方向盘云端无回读（已核实），本机下发值会在车内手动
+        // 关闭后假显开。判定车内接管：刷新见行驶中，或里程比下发时
+        // 增加 >0.5km（开过车），清掉远程舒适档位显示，不再假显。
+        let drove = (state.speedKmh ?? 0) > 0
+            || (Prefs.comfortBaseOdo > 0 && (state.odoKm ?? 0) > Double(Prefs.comfortBaseOdo) + 0.5)
+        if drove {
+            wheelHeatLevel = 0; seatHeatDriver = 0; seatHeatPassenger = 0
+            seatVentDriver = 0; seatVentPassenger = 0
+            Prefs.comfortBaseOdo = Int(state.odoKm ?? Double(Prefs.comfortBaseOdo))
+        }
     }
 
     private var pendingUserIds: [String] = []
@@ -724,6 +734,7 @@ final class AppState: ObservableObject {
             persistWidgetSnapshot(snap, previous: prevSnap, important: true)
         }
         // 舒适档位乐观更新并持久化：点了立刻显示新档位，重开软件不丢
+        if isComfort { Prefs.comfortBaseOdo = Int(car?.odoKm ?? Double(Prefs.comfortBaseOdo)) }
         switch control {
         case .wheelHeat(let level): wheelHeatLevel = level
         case .seatHeat(let level, let seat):

@@ -37,10 +37,66 @@ struct Provider: TimelineProvider {
     }
     func getTimeline(in context: Context,
                      completion: @escaping (Timeline<Entry>) -> Void) {
-        // 预热扩展进程的 TLS 连接（异步不阻塞），点钮下发少一次握手
-        ArcApi.prewarm()
+        // 小组件自拉云端车况（2026-12-18）：以前只读 App 写的快照、
+        // 30 分钟重排，行驶中自动锁车等车端变化要等开 App 手动刷新
+        // 才同步。现在每次 timeline 先拉一次真值（8 秒超时退回快照），
+        // 5 分钟后请求系统再排（WidgetKit 预算内系统自行节流，
+        // 做不到秒级实时，但锁/电量等不再滞后半小时）。
+        Task {
+            let snap = await Self.fetchFreshSnapshot()
+            Self.finish(snap: snap, completion: completion)
+        }
+    }
+
+    private static func fetchFreshSnapshot() async -> CarSnapshot {
+        var snap = CarSnapshot.load()
+        let vin = Prefs.vin, token = Keychain.get("tspToken")
+        guard snap.ready == true, !vin.isEmpty, !token.isEmpty else { return snap }
+        let fetched: CarState? = await withTaskGroup(of: CarState?.self) { group in
+            group.addTask {
+                guard let r = try? await ArcApi.carState(vin: vin, token: token),
+                      r.ok else { return nil }
+                return CarState.parse(r.json)
+            }
+            group.addTask {
+                try? await Task.sleep(nanoseconds: 8_000_000_000)
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
+        guard let st = fetched else { return snap }
+        snap.soc = st.soc.map { $0.rounded() } ?? snap.soc
+        snap.rangeKm = st.rangeKm.map { $0.rounded() } ?? snap.rangeKm
+        snap.odoKm = st.odoKm.map { $0.rounded() } ?? snap.odoKm
+        snap.locked = st.locked ?? snap.locked
+        snap.acOn = st.acOn ?? snap.acOn
+        snap.windowOpen = st.windowOpen ?? snap.windowOpen
+        snap.charging = st.charging ?? snap.charging
+        snap.speedKmh = st.speedKmh.map { $0.rounded() } ?? snap.speedKmh
+        snap.tiresKpa = st.tiresKpa.map { $0.map { $0.rounded() } }
+        // 刚下发指令的保护期内不让云端旧值覆盖下发值
         let now = Date()
-        let snap = CarSnapshot.load()
+        if let values = snap.controlGuardValues, let untils = snap.controlGuardUntil {
+            for (key, value) in values where (untils[key] ?? .distantPast) > now {
+                switch key {
+                case "lock": snap.locked = value
+                case "ac": snap.acOn = value
+                case "window": snap.windowOpen = value
+                case "trunk": snap.trunkOpen = value
+                default: break
+                }
+            }
+        }
+        snap.updatedAt = now
+        snap.save()
+        return snap
+    }
+
+    private static func finish(snap: CarSnapshot,
+                               completion: @escaping (Timeline<Entry>) -> Void) {
+        let now = Date()
         var entries = [Entry(date: now, snap: snap)]
         // 结果提示显示几秒后自动消失：预排一条到期条目，
         // 系统到时切过去隐藏提示，不用再 reload。
@@ -52,7 +108,7 @@ struct Provider: TimelineProvider {
                 entries.append(Entry(date: expiry, snap: snap))
             }
         }
-        let next = Calendar.current.date(byAdding: .minute, value: 30,
+        let next = Calendar.current.date(byAdding: .minute, value: 5,
                                          to: now) ?? now
         completion(Timeline(entries: entries, policy: .after(next)))
     }
