@@ -17,6 +17,10 @@ struct TripSnapshot: Codable {
     var charging: Bool
     var speedKmh: Double
     var locked: Bool
+    /// 车端原始 GPS（WGS-84），刷新时记录，供行程轨迹连线。
+    /// 旧快照无此字段，解码为 nil，老行程无轨迹、补不回来。
+    var lat: Double?
+    var lon: Double?
 }
 
 struct TripEstimate {
@@ -75,7 +79,8 @@ enum TripStore {
         let snap = TripSnapshot(t: date, odoKm: odo, soc: soc,
                                 charging: car.charging == true,
                                 speedKmh: car.speedKmh ?? 0,
-                                locked: car.locked == true)
+                                locked: car.locked == true,
+                                lat: car.latitude, lon: car.longitude)
         let prev = p.snapshots.last
         // 20 秒内重复刷新只更新最后一个点，避免空调页 5 秒轮询刷爆
         if let prev, date.timeIntervalSince(prev.t) < 20 {
@@ -173,9 +178,18 @@ enum TripStore {
 }
 
 // MARK: 行程记录 / 用车统计（本地快照推算，估算）
+/// 行程轨迹点（车端原始 WGS-84，显示时转 GCJ-02）
+struct TripTrackPoint {
+    var t: Date; var lat: Double; var lon: Double
+}
+
 struct TripRecord {
     var start: Date; var end: Date
     var distanceKm: Double; var socDrop: Double
+    /// 刷新时记录的轨迹点（去重后）。老行程/没刷新的时段无点，
+    /// 点稀疏时连线只是点间直线，不冒充真实道路路线。
+    var points: [TripTrackPoint] = []
+    var hasRoute: Bool { points.count >= 2 }
     var startText: String {
         let f = DateFormatter(); f.dateFormat = "M月d日 HH:mm"
         return f.string(from: start)
@@ -198,6 +212,32 @@ struct UsageStats {
 }
 
 extension TripStore {
+    /// 段内快照 → 轨迹点：丢无坐标/无效点，相邻 <30m 去重
+    /// （空调页 5 秒轮询会攒很多近点），首尾点保留。
+    private static func trackPoints(_ segment: [TripSnapshot])
+        -> [TripTrackPoint] {
+        var pts: [TripTrackPoint] = []
+        for s in segment {
+            guard let lat = s.lat, let lon = s.lon,
+                  abs(lat) <= 90, abs(lon) <= 180,
+                  !(lat == 0 && lon == 0) else { continue }
+            if let last = pts.last {
+                // 近似距离（米）：纬度 1°≈111km，经度按纬度余弦缩
+                let dy = (lat - last.lat) * 111_000
+                let dx = (lon - last.lon) * 111_000
+                    * cos(lat * .pi / 180)
+                if dx * dx + dy * dy < 30 * 30 { continue }
+            }
+            pts.append(TripTrackPoint(t: s.t, lat: lat, lon: lon))
+        }
+        // 终点被去重吃掉时补回，保证路线到停车点
+        if let s = segment.last, let lat = s.lat, let lon = s.lon,
+           let last = pts.last, last.lat != lat || last.lon != lon {
+            pts.append(TripTrackPoint(t: s.t, lat: lat, lon: lon))
+        }
+        return pts
+    }
+
     /// 从快照切行程：里程连续增长段为一段，驻车锁车或长间隔断开
     static func tripHistory(limit: Int = 30) -> [TripRecord] {
         let snaps = load().snapshots
@@ -205,23 +245,31 @@ extension TripStore {
         var out: [TripRecord] = []
         var start: TripSnapshot?
         var last: TripSnapshot?
+        var segment: [TripSnapshot] = []
         func flush() {
             if let s = start, let l = last, l.odoKm - s.odoKm > 0.3 {
                 out.append(TripRecord(start: s.t, end: l.t,
                                       distanceKm: l.odoKm - s.odoKm,
-                                      socDrop: s.soc - l.soc))
+                                      socDrop: s.soc - l.soc,
+                                      points: trackPoints(segment)))
             }
-            start = nil; last = nil
+            start = nil; last = nil; segment = []
         }
         for i in 1..<snaps.count {
             let prev = snaps[i - 1], cur = snaps[i]
             let moved = cur.odoKm - prev.odoKm
             let gap = cur.t.timeIntervalSince(prev.t)
             if moved > 0.05, !cur.charging {
-                if start == nil { start = prev }
+                if start == nil { start = prev; segment = [prev] }
+                segment.append(cur)
                 last = cur
-            } else if start != nil, (cur.locked && cur.speedKmh <= 0.5) || gap > 3600 {
-                flush()
+            } else if start != nil {
+                // 行程中的停留/终点快照也记坐标，路线终点更准；
+                // 行程结束时间/距离仍按最后里程增长点算，不变
+                segment.append(cur)
+                if (cur.locked && cur.speedKmh <= 0.5) || gap > 3600 {
+                    flush()
+                }
             }
         }
         flush()

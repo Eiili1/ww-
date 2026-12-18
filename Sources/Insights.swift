@@ -1,6 +1,8 @@
 import Foundation
 import SwiftUI
 import UserNotifications
+import MapKit
+import CoreLocation
 
 /// 充电提醒：本地通知。无推送服务器，只能在 App/小组件刷新拿到
 /// 新车况时判断并提醒；App 长时间不打开、车辆状态变化不会实时
@@ -109,22 +111,142 @@ struct TripHistoryPage: View {
                     .font(.subheadline).foregroundColor(Theme.ink2).card()
             } else {
                 ForEach(Array(trips.enumerated()), id: \.offset) { _, t in
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack {
-                            Text(t.startText).font(.headline)
-                                .foregroundColor(Theme.ink)
-                            Spacer()
-                            Text(String(format: "%.1f km", t.distanceKm))
-                                .font(.headline).foregroundColor(Theme.mint)
-                        }
-                        Text(t.detailText)
-                            .font(.caption).foregroundColor(Theme.ink2)
-                    }.card()
+                    NavigationLink { TripRoutePage(trip: t) } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text(t.startText).font(.headline)
+                                    .foregroundColor(Theme.ink)
+                                Spacer()
+                                Text(String(format: "%.1f km", t.distanceKm))
+                                    .font(.headline).foregroundColor(Theme.mint)
+                                Image(systemName: "chevron.right")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundColor(Theme.ink3)
+                            }
+                            HStack(spacing: 6) {
+                                Text(t.detailText)
+                                    .font(.caption).foregroundColor(Theme.ink2)
+                                Spacer(minLength: 0)
+                                Text(t.hasRoute ? "查看路线" : "无轨迹记录")
+                                    .font(.caption)
+                                    .foregroundColor(t.hasRoute
+                                                     ? Theme.mint : Theme.ink3)
+                            }
+                        }.card()
+                    }.buttonStyle(.plain)
                 }
-                Text("本地快照推算（估算），没打开 App 的时段可能漏记或合并。")
+                Text("本地快照推算（估算），没打开 App 的时段可能漏记或合并。点行程看地图路线：轨迹点在刷新时记录，更新前老行程无轨迹。")
                     .font(.footnote).foregroundColor(Theme.ink3)
             }
         }
+    }
+}
+
+/// 行程路线地图：轨迹点（WGS-84 转 GCJ-02 与苹果中国区地图对齐，
+/// 同车辆位置页口径）连线 + 起终点标记。点在刷新时记录，稀疏时
+/// 是点间直线、不是真实道路轨迹，页内如实说明，不冒充。
+struct TripRoutePage: View {
+    var trip: TripRecord
+    @State private var camera: MapCameraPosition = .automatic
+
+    private var coords: [CLLocationCoordinate2D] {
+        trip.points.map {
+            CoordinateTransform.wgs84ToGCJ02(lat: $0.lat, lon: $0.lon)
+        }
+    }
+
+    var body: some View {
+        Group {
+            if trip.hasRoute {
+                ZStack(alignment: .bottom) {
+                    Map(position: $camera) {
+                        MapPolyline(coordinates: coords)
+                            .stroke(Theme.mint,
+                                    style: StrokeStyle(lineWidth: 4,
+                                                       lineCap: .round,
+                                                       lineJoin: .round))
+                        if let first = coords.first {
+                            Annotation("起点", coordinate: first) {
+                                routeMarker("起", color: Theme.mint)
+                            }
+                        }
+                        if let last = coords.last, coords.count > 1 {
+                            Annotation("终点", coordinate: last) {
+                                routeMarker("终", color: .orange)
+                            }
+                        }
+                    }
+                    .mapControls {
+                        MapCompass()
+                        MapScaleView()
+                    }
+                    .ignoresSafeArea(edges: .bottom)
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text(trip.startText).font(.headline)
+                                .foregroundColor(Theme.ink)
+                            Spacer()
+                            Text(String(format: "%.1f km", trip.distanceKm))
+                                .font(.headline).foregroundColor(Theme.mint)
+                        }
+                        Text("\(trip.detailText) · 轨迹点 \(trip.points.count) 个")
+                            .font(.caption).foregroundColor(Theme.ink2)
+                        Text("轨迹点在 App 刷新时记录，连线为点间直线；没打开 App 的时段点稀疏，路线可能抄近道，不代表真实行驶道路。")
+                            .font(.footnote).foregroundColor(Theme.ink3)
+                    }
+                    .padding(14)
+                    .liquidGlass(cornerRadius: 16)
+                    .padding(.horizontal, 16).padding(.bottom, 18)
+                }
+                .onAppear { fitCamera() }
+            } else {
+                DetailPage(title: "行程路线") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text(trip.startText).font(.headline)
+                                .foregroundColor(Theme.ink)
+                            Spacer()
+                            Text(String(format: "%.1f km", trip.distanceKm))
+                                .font(.headline).foregroundColor(Theme.mint)
+                        }
+                        Text(trip.detailText)
+                            .font(.caption).foregroundColor(Theme.ink2)
+                        Text("这段行程没有轨迹记录：更新前老行程没存坐标，补不回来；或行程中没打开 App 刷新。更新后开车前后（或途中）打开 App 刷新，轨迹点会记下来，点行程即可在地图看路线。")
+                            .font(.subheadline).foregroundColor(Theme.ink2)
+                    }.card()
+                }
+            }
+        }
+        .navigationTitle("行程路线")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func routeMarker(_ text: String, color: Color) -> some View {
+        Text(text)
+            .font(.caption.weight(.bold)).foregroundColor(.white)
+            .frame(width: 26, height: 26)
+            .background(color, in: Circle())
+            .overlay(Circle().stroke(.white, lineWidth: 2))
+            .shadow(radius: 2)
+    }
+
+    /// 相机框住全部轨迹点，四周留边距
+    private func fitCamera() {
+        let cs = coords
+        guard let first = cs.first else { return }
+        var minLat = first.latitude, maxLat = first.latitude
+        var minLon = first.longitude, maxLon = first.longitude
+        for c in cs {
+            minLat = min(minLat, c.latitude); maxLat = max(maxLat, c.latitude)
+            minLon = min(minLon, c.longitude); maxLon = max(maxLon, c.longitude)
+        }
+        let center = CLLocationCoordinate2D(
+            latitude: (minLat + maxLat) / 2,
+            longitude: (minLon + maxLon) / 2)
+        let span = MKCoordinateSpan(
+            latitudeDelta: max((maxLat - minLat) * 1.4, 0.005),
+            longitudeDelta: max((maxLon - minLon) * 1.4, 0.005))
+        camera = .region(MKCoordinateRegion(center: center, span: span))
     }
 }
 
