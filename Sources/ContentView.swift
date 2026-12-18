@@ -1476,22 +1476,7 @@ struct ChargeContentView: View {
                     .font(.subheadline).foregroundColor(Theme.ink3)
                 curveCard(car)
             }
-            VStack(spacing: 0) {
-                chargeRow(icon: "bolt", title: car.powerEstimated ? "充电功率（估算）" : "充电功率",
-                          value: car.effectivePowerKw.map { String(format: "%.1f kW", $0) } ?? "- kW")
-                menuDivider()
-                chargeRow(icon: "clock", title: "剩余时间",
-                          value: car.chargeLeftMin.map { $0 > 0 ? "\(Int($0.rounded())) 分钟" : "-" } ?? "-")
-                menuDivider()
-                chargeRow(icon: "thermometer.medium", title: "电池温度",
-                          value: car.batteryTemp.map { "\(Int($0.rounded()))℃" } ?? "-")
-                menuDivider()
-                chargeRow(icon: "waveform.path", title: "充电电流",
-                          value: car.chargeCurrent.map { String(format: "%.1f A", abs($0)) } ?? "- A")
-                menuDivider()
-                chargeRow(icon: "battery.100", title: "充电上限",
-                          value: car.chargeLimit.map { "\(Int($0.rounded()))%" } ?? "--")
-            }.solidCard(translucent: car.charging == true)
+            chargeDataCard(car)
             Text("数据来自车辆上报，仅作参考。")
                 .font(.footnote).foregroundColor(Theme.ink3)
         }
@@ -1559,10 +1544,65 @@ struct ChargeContentView: View {
             Spacer(minLength: 0)
         }
     }
-    private func chargeRow(icon: String, title: String, value: String) -> some View {
+    /// 下方数据卡同色融合：与功率图 A 方案同一口径——充电时卡片底改
+    /// 同段色半透明让背景光透进来、描边/行图标/分隔线跟随当前电量段颜色
+    /// （与背景光影、功率图共用 ChargeStage 五段），跨段 1.4 秒平滑过渡
+    /// 与背景同节奏；数值保持 ink 高对比。未充电保持原实色卡+灰图标，
+    /// 不假装在充。内边距/圆角/行高与原来一致，布局不动。
+    private func chargeDataCard(_ car: CarState) -> some View {
+        let charging = car.charging == true
+        let accent = charging ? ChargeStage.accent(soc: car.soc, scheme: scheme) : nil
+        return VStack(spacing: 0) {
+            chargeRow(icon: "bolt", title: car.powerEstimated ? "充电功率（估算）" : "充电功率",
+                      value: car.effectivePowerKw.map { String(format: "%.1f kW", $0) } ?? "- kW",
+                      accent: accent)
+            chargeDivider(accent)
+            chargeRow(icon: "clock", title: "剩余时间",
+                      value: car.chargeLeftMin.map { $0 > 0 ? "\(Int($0.rounded())) 分钟" : "-" } ?? "-",
+                      accent: accent)
+            chargeDivider(accent)
+            chargeRow(icon: "thermometer.medium", title: "电池温度",
+                      value: car.batteryTemp.map { "\(Int($0.rounded()))℃" } ?? "-",
+                      accent: accent)
+            chargeDivider(accent)
+            chargeRow(icon: "waveform.path", title: "充电电流",
+                      value: car.chargeCurrent.map { String(format: "%.1f A", abs($0)) } ?? "- A",
+                      accent: accent)
+            chargeDivider(accent)
+            chargeRow(icon: "battery.100", title: "充电上限",
+                      value: car.chargeLimit.map { "\(Int($0.rounded()))%" } ?? "--",
+                      accent: accent)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(18)
+        .background {
+            RoundedRectangle(cornerRadius: 20)
+                .fill(Theme.cardSolid.opacity(charging ? 0.55 : 1))
+                .overlay {
+                    if let accent {
+                        RoundedRectangle(cornerRadius: 20)
+                            .fill(accent.opacity(scheme == .dark ? 0.10 : 0.07))
+                    }
+                }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 20))
+        .overlay(RoundedRectangle(cornerRadius: 20)
+            .stroke(accent?.opacity(0.45) ?? Theme.stroke, lineWidth: 1))
+        // 跨电量段时整卡颜色与背景/功率图同节奏平滑过渡，不硬切
+        .animation(.easeInOut(duration: 1.4), value: ChargeStage.index(soc: car.soc))
+        .animation(.easeInOut(duration: 0.6), value: charging)
+    }
+    private func chargeDivider(_ accent: Color?) -> some View {
+        Rectangle()
+            .fill(accent?.opacity(0.28) ?? Theme.stroke)
+            .frame(height: 0.5)
+            .padding(.leading, 48)
+    }
+    private func chargeRow(icon: String, title: String, value: String,
+                           accent: Color? = nil) -> some View {
         HStack(spacing: 12) {
             Image(systemName: icon).font(.system(size: 16, weight: .light))
-                .foregroundColor(Theme.ink2).frame(width: 36, height: 36)
+                .foregroundColor(accent ?? Theme.ink2).frame(width: 36, height: 36)
             Text(title).foregroundColor(Theme.ink)
             Spacer()
             Text(value).font(.system(size: 19, weight: .bold))
