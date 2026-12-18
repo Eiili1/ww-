@@ -1353,7 +1353,14 @@ struct ChargePage: View {
                 }
             }.padding(.horizontal, 16).padding(.vertical, 12)
         }
-        .background(Theme.bg.ignoresSafeArea())
+        .background {
+            // 充电时整页背景光影（极光光晕漂移呼吸）；未充电纯色无效果
+            if state.car?.charging == true {
+                ChargeBgLight().ignoresSafeArea()
+            } else {
+                Theme.bg.ignoresSafeArea()
+            }
+        }
         .refreshable { await state.refresh() }
         // 系统导航栏 inline 标题：与返回按钮、右侧刷新同一行，不再占第二行往下压
         .navigationTitle("充电")
@@ -1400,7 +1407,7 @@ struct ChargeContentView: View {
                 menuDivider()
                 chargeRow(icon: "battery.100", title: "充电上限",
                           value: car.chargeLimit.map { "\(Int($0.rounded()))%" } ?? "--")
-            }.solidCard()
+            }.solidCard(translucent: car.charging == true)
             Text("数据来自车辆上报，仅作参考。")
                 .font(.footnote).foregroundColor(Theme.ink3)
         }
@@ -1512,68 +1519,63 @@ struct ChargeContentView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(16).solidCard()
+        .padding(16).solidCard(translucent: car.charging == true)
     }
 }
 
-/// 充电页右上角车图：S5 侧面图（白车黑顶绿卡钳）+ 后翼子板充电口插枪，
-/// 充电中枪口薄荷绿光晕呼吸、线缆光点流动；未插枪只显示车图。
+/// 充电页右上角车图：充电/已插枪用 Yard 新图（侧面插枪+充电桩，原样等比例），
+/// 未插枪用无枪侧面图。枪口不再叠加动画，光影在整页背景（ChargeBgLight）。
 struct ChargeCarAnim: View {
     var charging: Bool
     var plugged: Bool
-    @State private var pulse = false
     var body: some View {
-        GeometryReader { geo in
-            let w = geo.size.width, h = geo.size.height
-            let port = CGPoint(x: w * 0.845, y: h * 0.42)  // 后翼子板充电口
-            ZStack {
-                if let img = CarImages.side {
-                    Image(uiImage: img).resizable().aspectRatio(contentMode: .fit)
-                }
-                if plugged || charging {
-                    // 线缆：枪口垂下向右拖出
-                    Path { p in
-                        p.move(to: port)
-                        p.addCurve(to: CGPoint(x: w * 1.02, y: h * 0.97),
-                                   control1: CGPoint(x: w * 0.90, y: h * 0.95),
-                                   control2: CGPoint(x: w * 0.96, y: h * 0.90))
-                    }
-                    .stroke(Color.primary.opacity(0.55),
-                            style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
-                    if charging {
-                        // 光点沿线流动
-                        Path { p in
-                            p.move(to: CGPoint(x: w * 1.02, y: h * 0.97))
-                            p.addCurve(to: port,
-                                       control1: CGPoint(x: w * 0.96, y: h * 0.90),
-                                       control2: CGPoint(x: w * 0.90, y: h * 0.95))
-                        }
-                        .trim(from: pulse ? 0.75 : 0, to: pulse ? 1 : 0.25)
-                        .stroke(Theme.mint,
-                                style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
-                        // 枪口呼吸光晕
-                        Circle().fill(Theme.mint.opacity(pulse ? 0.10 : 0.35))
-                            .frame(width: pulse ? 34 : 16, height: pulse ? 34 : 16)
-                            .position(port)
-                        Circle().fill(Theme.mint)
-                            .frame(width: 5, height: 5).position(port)
-                    }
-                    // 充电枪：小圆角块斜插进口
-                    RoundedRectangle(cornerRadius: 2.5)
-                        .fill(Color.primary.opacity(0.75))
-                        .frame(width: 13, height: 6)
-                        .rotationEffect(.degrees(28))
-                        .position(x: port.x + 4, y: port.y + 2)
-                }
+        Group {
+            if plugged || charging, let img = CarChargeImage.plugged {
+                Image(uiImage: img).resizable().aspectRatio(contentMode: .fit)
+            } else if let img = CarImages.side {
+                Image(uiImage: img).resizable().aspectRatio(contentMode: .fit)
             }
         }
-        .frame(width: 178, height: 59)
+        .frame(width: 186, height: 64)
         .allowsHitTesting(false)
+    }
+}
+
+/// 充电时整页背景光影：深色纯黑底上薄荷绿/青蓝光晕缓慢漂移呼吸+斜向光带，
+/// 压暗克制；浅色纯白底只加淡绿光晕。未充电不显示（ChargePage 控制）。
+struct ChargeBgLight: View {
+    @Environment(\.colorScheme) private var scheme
+    @State private var drift = false
+    var body: some View {
+        ZStack {
+            Theme.bg
+            blob(Theme.mint, size: 420, x: drift ? -70 : -150, y: drift ? -260 : -340,
+                 opacity: scheme == .dark ? 0.34 : 0.16)
+            blob(Color(red: 0.10, green: 0.55, blue: 0.75), size: 460,
+                 x: drift ? 170 : 90, y: drift ? -60 : -150,
+                 opacity: scheme == .dark ? 0.30 : 0.12)
+            blob(Theme.mintSoft, size: 380, x: drift ? -120 : -40, y: drift ? 300 : 380,
+                 opacity: scheme == .dark ? 0.22 : 0.10)
+            // 斜向光带缓慢扫过
+            LinearGradient(colors: [.clear, Theme.mint.opacity(scheme == .dark ? 0.10 : 0.05), .clear],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+                .rotationEffect(.degrees(-18))
+                .offset(x: drift ? 160 : -160)
+                .blur(radius: 30)
+        }
+        .clipped()
         .onAppear {
-            withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: false)) {
-                pulse = true
+            withAnimation(.easeInOut(duration: 7).repeatForever(autoreverses: true)) {
+                drift = true
             }
         }
+    }
+    private func blob(_ color: Color, size: CGFloat, x: CGFloat, y: CGFloat,
+                      opacity: Double) -> some View {
+        Circle().fill(color.opacity(opacity))
+            .frame(width: size, height: size)
+            .blur(radius: 70)
+            .offset(x: x, y: y)
     }
 }
 
@@ -2495,10 +2497,10 @@ struct PrimaryButton: ButtonStyle {
 
 extension View {
     /// 实色卡（空调/充电页）：不用液态玻璃，实色底+细描边
-    func solidCard() -> some View {
+    func solidCard(translucent: Bool = false) -> some View {
         self.frame(maxWidth: .infinity, alignment: .leading)
             .padding(18)
-            .background(Theme.cardSolid)
+            .background(translucent ? Theme.cardSolid.opacity(0.72) : Theme.cardSolid)
             .clipShape(RoundedRectangle(cornerRadius: 20))
             .overlay(RoundedRectangle(cornerRadius: 20)
                 .stroke(Theme.stroke, lineWidth: 1))
