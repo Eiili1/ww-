@@ -379,6 +379,7 @@ enum ArcApi {
         case trunk(open: Bool)
         case frontDefrost(on: Bool)
         case rearDefrost(on: Bool)
+        case chargeLimit(percent: Int)  // 充电上限 CMD=16，P1=60...100 步进5
 
         var cmd: String {
             switch self {
@@ -392,6 +393,7 @@ enum ArcApi {
             case .trunk: return "20"
             case .frontDefrost: return "3"
             case .rearDefrost: return "22"
+            case .chargeLimit: return "16"
             }
         }
         var body: [String: String] {
@@ -420,6 +422,8 @@ enum ArcApi {
                 return ["C": open ? "1" : "2"]
             case .frontDefrost(let on), .rearDefrost(let on):
                 return ["C": on ? "1" : "2"]
+            case .chargeLimit(let percent):
+                return ["C": "1", "P1": String(min(max(percent, 60), 100))]
             }
         }
         /// 防抖/在途去重键：同一指令短时间内重复点只发一次
@@ -440,6 +444,7 @@ enum ArcApi {
             case .trunk(let o): return o ? "开后备箱" : "关后备箱"
             case .frontDefrost(let o): return o ? "开前除霜" : "关前除霜"
             case .rearDefrost(let o): return o ? "开后除霜" : "关后除霜"
+            case .chargeLimit(let percent): return "充电上限设为\(percent)%"
             }
         }
     }

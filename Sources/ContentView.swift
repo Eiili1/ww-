@@ -1463,6 +1463,7 @@ struct ChargeContentView: View {
     @EnvironmentObject var state: AppState
     @Environment(\.colorScheme) private var scheme
     @State private var liveTask: Task<Void, Never>?  // 充电页实时刷新轮询
+    @State private var settingChargeLimit = false
     var car: CarState
     var body: some View {
         ZStack(alignment: .topTrailing) {
@@ -1569,9 +1570,7 @@ struct ChargeContentView: View {
                       value: car.chargeCurrent.map { String(format: "%.1f A", abs($0)) } ?? "- A",
                       accent: accent)
             chargeDivider(accent)
-            chargeRow(icon: "battery.100", title: "充电上限",
-                      value: car.chargeLimit.map { "\(Int($0.rounded()))%" } ?? "--",
-                      accent: accent)
+            chargeLimitRow(car, accent: accent)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(18)
@@ -1591,6 +1590,48 @@ struct ChargeContentView: View {
         // 跨电量段时整卡颜色与背景/功率图同节奏平滑过渡，不硬切
         .animation(.easeInOut(duration: 1.4), value: ChargeStage.index(soc: car.soc))
         .animation(.easeInOut(duration: 0.6), value: charging)
+    }
+    /// 充电上限可设置：点按弹出 60%–100%（步进 5%）菜单，
+    /// 选后走 CMD16 P1 真指令；回执确认才算成功，失败/无回执
+    /// 由 AppState 回滚到原上限并提示，不假装已改。
+    private func chargeLimitRow(_ car: CarState, accent: Color?) -> some View {
+        let current = car.chargeLimit.map { Int($0.rounded()) }
+        return HStack(spacing: 12) {
+            Image(systemName: "battery.100")
+                .font(.system(size: 16, weight: .light))
+                .foregroundColor(accent ?? Theme.ink2).frame(width: 36, height: 36)
+            Text("充电上限").foregroundColor(Theme.ink)
+            Spacer()
+            Menu {
+                ForEach(Array(stride(from: 60, through: 100, by: 5)), id: \.self) { pct in
+                    Button {
+                        guard pct != current, !settingChargeLimit else { return }
+                        settingChargeLimit = true
+                        Task {
+                            _ = await state.operate(.chargeLimit(percent: pct))
+                            settingChargeLimit = false
+                        }
+                    } label: {
+                        if pct == current {
+                            Label("\(pct)%（当前）", systemImage: "checkmark")
+                        } else {
+                            Text("\(pct)%")
+                        }
+                    }
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Text(settingChargeLimit ? "设置中…"
+                         : (current.map { "\($0)%" } ?? "--"))
+                        .font(.system(size: 19, weight: .bold))
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(accent ?? Theme.ink3)
+                }
+                .contentShape(Rectangle())
+            }
+            .disabled(settingChargeLimit)
+        }.padding(.vertical, 10)
     }
     private func chargeDivider(_ accent: Color?) -> some View {
         Rectangle()

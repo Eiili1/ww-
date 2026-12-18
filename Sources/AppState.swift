@@ -96,6 +96,9 @@ final class AppState: ObservableObject {
     /// 过期后恢复以真值为准；下发失败立即清保护并回滚。
     private struct ControlGuard { var value: Bool; var until: Date; var matches = 0 }
     private var controlGuards: [String: ControlGuard] = [:]
+    /// 充电上限下发保护：云端 S47 上报慢半拍，充电页 5 秒刷新
+    /// 不得把刚设的上限打回旧值；云端追上或 90 秒后以真值为准。
+    private var chargeLimitGuard: (value: Int, setAt: Date, until: Date)?
     /// 小组件 reload 节流：WidgetKit 有系统预算，以前每次同步都
     /// reloadAllTimelines、空调页每 5 秒轮询也 reload，预算耗尽后
     /// 退回主页系统不再及时刷新。重要变化立即 reload，普通变化合并延迟。
@@ -160,7 +163,7 @@ final class AppState: ObservableObject {
         case .window, .windowVent: return "window"
         case .trunk: return "trunk"
         case .find: return "find"
-        case .seatHeat, .seatVent, .wheelHeat, .frontDefrost, .rearDefrost: return nil
+        case .seatHeat, .seatVent, .wheelHeat, .frontDefrost, .rearDefrost, .chargeLimit: return nil
         }
     }
 
@@ -616,6 +619,20 @@ final class AppState: ObservableObject {
             // 刚下发的锁/空调/车窗受短期保护：云端旧值不覆盖下发值，
             // 界面与小组件保持一致（空调页 5 秒轮询同样受保护）
             applyControlGuards(to: &state, manual: manual || !silent)
+            if let g = chargeLimitGuard {
+                if g.until <= Date() {
+                    chargeLimitGuard = nil
+                } else if let cloud = state.chargeLimit,
+                          Int(cloud.rounded()) == g.value {
+                    chargeLimitGuard = nil
+                } else if (manual || !silent),
+                          Date().timeIntervalSince(g.setAt) > 15 {
+                    // 手动刷新明确要看真值且已过最初 15 秒：以云端为准
+                    chargeLimitGuard = nil
+                } else {
+                    state.chargeLimit = Double(g.value)
+                }
+            }
             car = state
             // 后备箱云端无字段：以共享快照为准（小组件/快捷指令
             // 开的后备箱，软件里要跟上；以前 trunkOpen 只在启动时
@@ -744,12 +761,15 @@ final class AppState: ObservableObject {
         case .window(let o): guardKey = "window"; guardValue = o
         case .windowVent: guardKey = "window"; guardValue = true
         case .trunk(let o): guardKey = "trunk"; guardValue = o
-        case .find, .seatHeat, .seatVent, .wheelHeat, .frontDefrost, .rearDefrost:
+        case .find, .seatHeat, .seatVent, .wheelHeat, .frontDefrost, .rearDefrost, .chargeLimit:
             guardKey = nil; guardValue = nil
         }
         if let guardKey, let guardValue {
             controlGuards[guardKey] = ControlGuard(
                 value: guardValue, until: Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970) + 90))
+        }
+        if case .chargeLimit(let percent) = control {
+            chargeLimitGuard = (percent, Date(), Date().addingTimeInterval(90))
         }
         if var c = car {
             switch control {
@@ -760,6 +780,7 @@ final class AppState: ObservableObject {
             case .trunk(let o): trunkOpen = o
             case .find: break
             case .seatHeat, .seatVent, .wheelHeat, .frontDefrost, .rearDefrost: break
+            case .chargeLimit(let percent): c.chargeLimit = Double(percent)
             }
             car = c
         }
@@ -794,7 +815,7 @@ final class AppState: ObservableObject {
             if seat == 2 { seatHeatPassenger = level } else { seatHeatDriver = level }
         case .seatVent(let level, let seat):
             if seat == 2 { seatVentPassenger = level } else { seatVentDriver = level }
-        case .ac, .lock, .window, .windowVent, .find, .trunk, .frontDefrost, .rearDefrost: break
+        case .ac, .lock, .window, .windowVent, .find, .trunk, .frontDefrost, .rearDefrost, .chargeLimit: break
         }
         do {
             let result = try await ArcApi.operate(control, vin: Prefs.vin) { [weak self] s in
@@ -828,6 +849,7 @@ final class AppState: ObservableObject {
                     }
                     stored.save()
                 }
+                if case .chargeLimit = control { chargeLimitGuard = nil }
                 (wheelHeatLevel, seatHeatDriver, seatHeatPassenger,
                  seatVentDriver, seatVentPassenger) = prevComfort
                 if var c = car {
@@ -835,6 +857,7 @@ final class AppState: ObservableObject {
                     case .ac: c.acOn = prevCar?.acOn
                     case .lock: c.locked = prevCar?.locked
                     case .window, .windowVent: c.windowOpen = prevCar?.windowOpen
+                    case .chargeLimit: c.chargeLimit = prevCar?.chargeLimit
                     default: break
                     }
                     car = c
@@ -891,6 +914,9 @@ final class AppState: ObservableObject {
             if case .ac(let on, _) = control {
                 lastConfirmedAc = (value: on, at: Date())
             }
+            if case .chargeLimit(let percent) = control {
+                chargeLimitGuard = (percent, Date(), Date().addingTimeInterval(90))
+            }
             // 后台静默刷新纠正状态，不阻塞界面、不锁按钮；
             // 保护期内云端旧值不会覆盖刚下发的状态
             Task { [weak self] in
@@ -915,6 +941,7 @@ final class AppState: ObservableObject {
                 }
                 stored.save()
             }
+            if case .chargeLimit = control { chargeLimitGuard = nil }
             (wheelHeatLevel, seatHeatDriver, seatHeatPassenger,
              seatVentDriver, seatVentPassenger) = prevComfort
             if var c = car {
@@ -922,6 +949,7 @@ final class AppState: ObservableObject {
                 case .ac: c.acOn = prevCar?.acOn
                 case .lock: c.locked = prevCar?.locked
                 case .window, .windowVent: c.windowOpen = prevCar?.windowOpen
+                case .chargeLimit: c.chargeLimit = prevCar?.chargeLimit
                 default: break
                 }
                 car = c
