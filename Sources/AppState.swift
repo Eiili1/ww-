@@ -190,13 +190,40 @@ final class AppState: ObservableObject {
     /// 刷新拿到的车况先过保护：保护期内旧值不覆盖下发值。
     /// 真值已追上下发值且下发超过 15 秒，认为云端已稳定，提前解除保护，
     /// 之后车机手动改状态能正常同步进来。
-    private func applyControlGuards(to state: inout CarState) {
+    /// 解除保护必须同步清掉快照里的保护表：只清内存的话，
+    /// widgetSnapshot 又会把旧保护导入回来，小组件继续被旧值挡住
+    /// （实测：软件解锁、上车后车内手动锁车，软件刷新已显示锁车，
+    /// 小组件始终慢一拍显示未锁）。
+    private func clearControlGuard(_ key: String) {
+        controlGuards.removeValue(forKey: key)
+        var stored = CarSnapshot.load()
+        stored.controlGuardValues?.removeValue(forKey: key)
+        stored.controlGuardUntil?.removeValue(forKey: key)
+        if stored.controlGuardValues?.isEmpty == true {
+            stored.controlGuardValues = nil
+            stored.controlGuardUntil = nil
+        }
+        stored.save()
+    }
+
+    private func applyControlGuards(to state: inout CarState,
+                                    manual: Bool = false) {
         importControlGuards(from: CarSnapshot.load())
         let now = Date()
         func guardValue(_ key: String, cloud: Bool?) -> Bool? {
             guard let g = controlGuards[key] else { return cloud }
             if g.until <= now {
-                controlGuards.removeValue(forKey: key)
+                clearControlGuard(key)
+                return cloud
+            }
+            // 手动刷新是用户明确要看真值：锁车保护已过最初 15 秒
+            // （保护共 90 秒，剩余 ≤75 秒）且云端与下发值相反时，
+            // 判定为车内/钥匙手动改了锁状态，以云端为准并解除保护，
+            // 随后 syncWidgetSnapshot 立即把真值同步给小组件。
+            // 静默刷新/空调轮询不走这条，仍防云端旧值打回下发值。
+            if manual, key == "lock", let cloud, cloud != g.value,
+               g.until.timeIntervalSince(now) <= 75 {
+                clearControlGuard(key)
                 return cloud
             }
             if cloud == g.value, g.until.timeIntervalSince(now) < 75 {
@@ -205,7 +232,7 @@ final class AppState: ObservableObject {
                 // 连续 3 次回读一致才认为云端稳定，提前解除保护。
                 controlGuards[key]?.matches += 1
                 if (controlGuards[key]?.matches ?? 0) >= 3 {
-                    controlGuards.removeValue(forKey: key)
+                    clearControlGuard(key)
                 }
                 return cloud
             }
@@ -582,7 +609,7 @@ final class AppState: ObservableObject {
             }
             // 刚下发的锁/空调/车窗受短期保护：云端旧值不覆盖下发值，
             // 界面与小组件保持一致（空调页 5 秒轮询同样受保护）
-            applyControlGuards(to: &state)
+            applyControlGuards(to: &state, manual: !silent)
             car = state
             // 后备箱云端无字段：以共享快照为准（小组件/快捷指令
             // 开的后备箱，软件里要跟上；以前 trunkOpen 只在启动时
