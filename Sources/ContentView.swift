@@ -1993,6 +1993,18 @@ struct MorePage: View {
                     MenuLink(icon: "square.grid.2x2.fill", title: "桌面小组件", note: "") {
                         WidgetStatusPage()
                     }
+                    menuDivider()
+                    MenuLink(icon: "bell.badge.fill", title: "充电提醒", note: "") {
+                        ChargeReminderPage()
+                    }
+                    menuDivider()
+                    MenuLink(icon: "road.lanes", title: "行程记录", note: "估算") {
+                        TripHistoryPage()
+                    }
+                    menuDivider()
+                    MenuLink(icon: "chart.bar.fill", title: "用车统计", note: "估算") {
+                        UsageStatsPage()
+                    }
                 }.card()
                 sectionTitle("其他功能")
                 VStack(spacing: 0) {

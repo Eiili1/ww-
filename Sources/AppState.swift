@@ -595,6 +595,7 @@ final class AppState: ObservableObject {
             // 手动/冷启动刷新立即同步小组件；静默刷新（控车后纠正、
             // 空调页轮询）只在重要字段真变化时 reload，普通变化节流
             syncWidgetSnapshot(car: state, reloadNow: !silent)
+            ChargeReminder.check(car: state)
             lastRefreshAt = Date()
             // 刷新提示只在冷启动自动刷新/手动刷新后显示 3 秒；
             // 静默刷新（控车后纠正状态）不弹提示，主页「已刷新」时间照常更新。

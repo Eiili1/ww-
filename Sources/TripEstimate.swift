@@ -171,3 +171,96 @@ enum TripStore {
                     socDrop: anchor.soc - soc, partial: anchor.partial)
     }
 }
+
+// MARK: 行程记录 / 用车统计（本地快照推算，估算）
+struct TripRecord {
+    var start: Date; var end: Date
+    var distanceKm: Double; var socDrop: Double
+    var startText: String {
+        let f = DateFormatter(); f.dateFormat = "M月d日 HH:mm"
+        return f.string(from: start)
+    }
+    var detailText: String {
+        let f = DateFormatter(); f.dateFormat = "HH:mm"
+        var s = "\(f.string(from: start))–\(f.string(from: end))"
+        if socDrop > 0 { s += " · 电量 -\(Int(socDrop.rounded()))%" }
+        if socDrop > 0, distanceKm >= 1 {
+            let k = socDrop / 100 * TripEstimateConfig.batteryKwh / distanceKm * 100
+            if k >= 5, k <= 60 { s += String(format: " · 约%.1f kWh/100km", k) }
+        }
+        return s
+    }
+}
+
+struct UsageStats {
+    var km7: Double?; var km30: Double?
+    var chargeSessions: Int; var kwhPer100: Double?; var recordDays: Int
+}
+
+extension TripStore {
+    /// 从快照切行程：里程连续增长段为一段，驻车锁车或长间隔断开
+    static func tripHistory(limit: Int = 30) -> [TripRecord] {
+        let snaps = load().snapshots
+        guard snaps.count > 1 else { return [] }
+        var out: [TripRecord] = []
+        var start: TripSnapshot?
+        var last: TripSnapshot?
+        func flush() {
+            if let s = start, let l = last, l.odoKm - s.odoKm > 0.3 {
+                out.append(TripRecord(start: s.t, end: l.t,
+                                      distanceKm: l.odoKm - s.odoKm,
+                                      socDrop: s.soc - l.soc))
+            }
+            start = nil; last = nil
+        }
+        for i in 1..<snaps.count {
+            let prev = snaps[i - 1], cur = snaps[i]
+            let moved = cur.odoKm - prev.odoKm
+            let gap = cur.t.timeIntervalSince(prev.t)
+            if moved > 0.05, !cur.charging {
+                if start == nil { start = prev }
+                last = cur
+            } else if start != nil, (cur.locked && cur.speedKmh <= 0.5) || gap > 3600 {
+                flush()
+            }
+        }
+        flush()
+        return Array(out.reversed().prefix(limit))
+    }
+
+    static func usageStats(now: Date = Date()) -> UsageStats {
+        let snaps = load().snapshots
+        func km(days: Double) -> Double? {
+            let from = now.addingTimeInterval(-days * 86400)
+            let inWin = snaps.filter { $0.t >= from }
+            guard let first = inWin.first, let last = inWin.last,
+                  last.t.timeIntervalSince(first.t) > 3600,
+                  last.odoKm >= first.odoKm else { return nil }
+            return last.odoKm - first.odoKm
+        }
+        var sessions = 0
+        for i in 1..<max(snaps.count, 1) where snaps.count > 1 {
+            if !snaps[i - 1].charging, snaps[i].charging { sessions += 1 }
+        }
+        // 平均电耗：非充电段电量下降总量 / 对应里程（估算）
+        var drop = 0.0, dist = 0.0
+        for i in 1..<max(snaps.count, 1) where snaps.count > 1 {
+            let a = snaps[i - 1], b = snaps[i]
+            if !a.charging, !b.charging, b.odoKm > a.odoKm, a.soc > b.soc,
+               b.t.timeIntervalSince(a.t) <= 86400 {
+                drop += a.soc - b.soc; dist += b.odoKm - a.odoKm
+            }
+        }
+        var kwh: Double?
+        if dist >= 20, drop > 0 {
+            let k = drop / 100 * TripEstimateConfig.batteryKwh / dist * 100
+            if k >= 5, k <= 60 { kwh = k }
+        }
+        let days = Set(snaps.map {
+            Calendar.current.startOfDay(for: $0.t)
+        }).count
+        return UsageStats(km7: km(days: 7), km30: km(days: 30),
+                          chargeSessions: sessions, kwhPer100: kwh,
+                          recordDays: days)
+    }
+}
