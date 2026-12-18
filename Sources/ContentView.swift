@@ -2130,7 +2130,7 @@ struct MorePage: View {
                         ChargeReminderPage()
                     }
                     menuDivider()
-                    MenuLink(icon: "road.lanes", title: "行程记录", note: "估算") {
+                    MenuLink(icon: "road.lanes", title: "行程记录", note: "GPS轨迹") {
                         TripHistoryPage()
                     }
                     menuDivider()

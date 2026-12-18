@@ -100,14 +100,71 @@ struct ChargeReminderPage: View {
     }
 }
 
-/// 行程记录 + 用车统计：由本地刷新快照推算（估算），
-/// 没打开 App 的时段会漏记，界面标注清楚。
+/// 行程记录：后台 GPS 自采集（真轨迹）+ 本地刷新快照推算（估算）。
+/// GPS 行程与估算行程时间重叠时只显示 GPS 的，不重复。
 struct TripHistoryPage: View {
+    @ObservedObject private var recorder = TripRecorder.shared
+    @State private var showExplain = false
+
+    private var trips: [TripRecord] {
+        let gps = GPSTripStore.records()
+        let est = TripStore.tripHistory().filter { e in
+            !gps.contains { e.start < $0.end && e.end > $0.start }
+        }
+        return (gps + est).sorted { $0.start > $1.start }
+    }
+
+    private var statusText: String {
+        if !recorder.enabled { return "未开启" }
+        switch recorder.authStatus {
+        case .authorizedAlways:
+            return recorder.recording ? "记录中…" : "已开启，开车时自动记录"
+        case .authorizedWhenInUse:
+            return "只有「使用期间」权限，后台记不了，请改成「始终」"
+        case .denied, .restricted:
+            return "定位权限被拒绝，去系统设置里打开"
+        default:
+            return "等待授权"
+        }
+    }
+
     var body: some View {
-        let trips = TripStore.tripHistory()
         DetailPage(title: "行程记录") {
+            VStack(alignment: .leading, spacing: 8) {
+                Toggle(isOn: Binding(
+                    get: { recorder.enabled },
+                    set: { v in
+                        if v { showExplain = true }
+                        else { recorder.disable() }
+                    })) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("后台记录行程").font(.body)
+                            .foregroundColor(Theme.ink)
+                        Text(statusText).font(.caption)
+                            .foregroundColor(Theme.ink2)
+                    }
+                }
+                Text("开启后，手机在车上开车时会在后台记录 GPS 轨迹，生成真实行程路线。定位只用于行程记录，轨迹只存手机本地、不上传；速度超过 10km/h 才开始记，步行不会记。后台定位会多耗一点电，记录时状态栏有蓝色提示，可随时在这里关闭。不开启则只有靠打开 App 刷新推算的估算行程，轨迹点稀疏。")
+                    .font(.footnote).foregroundColor(Theme.ink3)
+                if recorder.enabled,
+                   recorder.authStatus == .denied
+                    || recorder.authStatus == .authorizedWhenInUse {
+                    Button("去系统设置改定位权限") {
+                        if let u = URL(string:
+                            UIApplication.openSettingsURLString) {
+                            UIApplication.shared.open(u)
+                        }
+                    }.font(.subheadline).foregroundColor(Theme.mint)
+                }
+            }.card()
+            .alert("后台记录行程", isPresented: $showExplain) {
+                Button("开启并授权") { recorder.enable() }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("定位权限只用来在后台记录开车轨迹、生成行程路线，数据只存手机本地、不上传。系统会先问「使用期间」，允许后还会问一次，请选「始终」，否则后台记不了。")
+            }
             if trips.isEmpty {
-                Text("暂无记录。开车前后打开 App 刷新几次，就能攒出行程（本地估算）。")
+                Text("暂无记录。开启上面的后台记录，开车时手机放车上，就会自动记下行程和路线。")
                     .font(.subheadline).foregroundColor(Theme.ink2).card()
             } else {
                 ForEach(Array(trips.enumerated()), id: \.offset) { _, t in
@@ -135,7 +192,7 @@ struct TripHistoryPage: View {
                         }.card()
                     }.buttonStyle(.plain)
                 }
-                Text("本地快照推算（估算），没打开 App 的时段可能漏记或合并。点行程看地图路线：轨迹点在刷新时记录，更新前老行程无轨迹。")
+                Text("标「GPS记录」的是后台定位记下的真实轨迹；其余是本地快照推算（估算），没打开 App 的时段可能漏记或合并。")
                     .font(.footnote).foregroundColor(Theme.ink3)
             }
         }
@@ -191,7 +248,9 @@ struct TripRoutePage: View {
                         }
                         Text("\(trip.detailText) · 轨迹点 \(trip.points.count) 个")
                             .font(.caption).foregroundColor(Theme.ink2)
-                        Text("轨迹点在 App 刷新时记录，连线为点间直线；没打开 App 的时段点稀疏，路线可能抄近道，不代表真实行驶道路。")
+                        Text(trip.gps
+                             ? "后台 GPS 记录的真实轨迹，只存手机本地。"
+                             : "轨迹点在 App 刷新时记录，连线为点间直线；没打开 App 的时段点稀疏，路线可能抄近道，不代表真实行驶道路。开启后台记录后可记真实轨迹。")
                             .font(.footnote).foregroundColor(Theme.ink3)
                     }
                     .padding(14)
@@ -211,7 +270,7 @@ struct TripRoutePage: View {
                         }
                         Text(trip.detailText)
                             .font(.caption).foregroundColor(Theme.ink2)
-                        Text("这段行程没有轨迹记录：更新前老行程没存坐标，补不回来；或行程中没打开 App 刷新。更新后开车前后（或途中）打开 App 刷新，轨迹点会记下来，点行程即可在地图看路线。")
+                        Text("这段行程没有轨迹记录：更新前老行程没存坐标，补不回来。在行程记录页开启「后台记录行程」，之后开车时手机放车上，就会自动记下真实路线。")
                             .font(.subheadline).foregroundColor(Theme.ink2)
                     }.card()
                 }
