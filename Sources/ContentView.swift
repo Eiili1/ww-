@@ -1481,8 +1481,11 @@ struct ChargeContentView: View {
             Text("数据来自车辆上报，仅作参考。")
                 .font(.footnote).foregroundColor(Theme.ink3)
         }
-        // 百分比行右侧空白区车图（覆盖层，不占布局）；与百分比同行对齐
-        ChargeCarAnim(charging: car.charging == true, plugged: car.plugged == true)
+        .zIndex(1)  // 文字层在车图覆盖层之上，窄屏时百分号也不被车头盖住
+        // 百分比行右侧空白区车图（覆盖层，不占布局）；与百分比同行对齐。
+        // 100% 三位数比两位数宽一截，车图按电量收窄让位，免得盖住百分号
+        ChargeCarAnim(charging: car.charging == true, plugged: car.plugged == true,
+                      soc: car.soc ?? 0)
             .padding(.top, 112)
         }
         .onAppear { startLiveRefresh() }
@@ -1812,21 +1815,26 @@ struct ChargeBatteryIcon: View {
 struct ChargeCarAnim: View {
     var charging: Bool
     var plugged: Bool
+    var soc: Double = 0
     private var img: UIImage? {
         (plugged || charging) ? (CarChargeImage.plugged ?? CarImages.side) : CarImages.side
     }
+    /// 100% 三位数+百分号比两位数宽，车图收窄到 170 让开百分号；
+    /// 两位数时保持 204 原尺寸。跨到满电时平滑收窄，不硬跳。
+    private var carWidth: CGFloat { soc >= 99.5 ? 170 : 204 }
+    private var carHeight: CGFloat { carWidth * 70 / 204 }
     var body: some View {
         Group {
             if let img {
                 VStack(spacing: 1) {
                     Image(uiImage: img).resizable().aspectRatio(contentMode: .fit)
-                        .frame(width: 204, height: 70)
+                        .frame(width: carWidth, height: carHeight)
                         // 底部地面阴影块渐隐，融进倒影
                         .mask(LinearGradient(colors: [.black, .black, .clear],
                                              startPoint: .top, endPoint: .bottom))
                     // 倒影：垂直翻转+渐隐+轻微模糊
                     Image(uiImage: img).resizable().aspectRatio(contentMode: .fit)
-                        .frame(width: 204, height: 70)
+                        .frame(width: carWidth, height: carHeight)
                         .scaleEffect(x: 1, y: -1)
                         .frame(height: 26, alignment: .top)
                         .clipped()
@@ -1836,6 +1844,7 @@ struct ChargeCarAnim: View {
                 }
             }
         }
+        .animation(.easeInOut(duration: 0.6), value: carWidth)
         .allowsHitTesting(false)
     }
 }
