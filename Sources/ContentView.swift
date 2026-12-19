@@ -3039,6 +3039,8 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.1.41", "2026-12-20",
+         "问题：v1.1.40 打包仍编译失败，报错仍在 3D 页 .environment(\\.colorScheme, overlayScheme) 一行。\n改法：查清真根源不是值类型推断，而是这行写在 ZStack 内部、跟在 if 条件块后面，修饰符挂到了条件内容上而不是整个 ZStack，修饰对象不是确定的 View；把 .environment 移到 ZStack 闭合括号外、挂在整个 ZStack 上，overlayScheme 显式类型保留。没改用 preferredColorScheme（会染整个窗口、转场时主页变深）。功能和界面无变化。\n原理：ViewBuilder 里 if 块后面的修饰符不属于外层容器；挂回 ZStack 后 .environment 的接收者是确定 View，键路径 \\.colorScheme 与 ColorScheme 值类型都明确。编译结果以 Codemagic 为准。"),
         ("v1.1.40", "2026-12-20",
          "问题：v1.1.39 打包仍编译失败，报错在 3D 页 .environment(\\.colorScheme, bgDark ? .dark : .light) 一行类型推断不出。\n改法：把明暗选择拆成显式标注 ColorScheme 类型的计算变量 overlayScheme（三目两支写全 ColorScheme.dark/ColorScheme.light），.environment 只传变量；同文件其余三目/空合的 leading-dot（.white/.viewControl/.lightHall/.aurora）一并写全类型名（Color.white/Car3DMode/Car3DBackground）。功能和界面无变化。\n原理：.environment 的值参数是泛型，编译器无法从三目表达式反推 .dark/.light 属于 ColorScheme；显式类型后无需推断。编译结果以 Codemagic 为准。"),
         ("v1.1.39", "2026-12-20",

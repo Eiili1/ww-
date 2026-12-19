@@ -644,12 +644,15 @@ struct Car3DPage: View {
                 .frame(width: geo.size.width, height: geo.size.height)
                 .allowsHitTesting(false)
             }
-            // 悬浮控件（液态玻璃材质）跟随 3D 背景明暗，只覆写这一棵
-            // 子树的 colorScheme。不能用 preferredColorScheme：它改的是
-            // 整个窗口的明暗，进出转场时主页还露着，会被一起染成深色、
-            // 退出后短暂变深再恢复（实测）。
-            .environment(\.colorScheme, overlayScheme)
         }
+        // 悬浮控件（液态玻璃材质）跟随 3D 背景明暗，只覆写这一棵
+        // 子树的 colorScheme。不能用 preferredColorScheme：它改的是
+        // 整个窗口的明暗，进出转场时主页还露着，会被一起染成深色、
+        // 退出后短暂变深再恢复（实测）。
+        // 注意必须挂在 ZStack 闭合括号外：写在 ZStack 内部跟在 if 块
+        // 后面会挂到条件内容上、修饰对象不是确定的 View，
+        // .environment 推断失败（v1.1.40 编译失败）。
+        .environment(\.colorScheme, overlayScheme)
         .frame(width: geo.size.width, height: geo.size.height)
         .clipped()
         }
