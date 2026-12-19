@@ -463,18 +463,20 @@ struct Car3DPage: View {
     // 整页沉浸：车模全屏铺满（背景展台全屏），隐藏导航栏与底部标签栏，
     // 返回 / 模式 / 颜色 / 状态芯片全部液态玻璃悬浮在车模上。
     var body: some View {
-        // 根容器按屏宽定框裁剪：五段光影光带 560-620pt 固定宽，
-        // 只写 frame(maxWidth:.infinity) 压不住固定宽内容，整页会被
-        // 撑宽居中，顶部按钮和底部页签同时被裁（35 版实机问题根源）
-        GeometryReader { geo in
+        // 不用根 GeometryReader 定框：它按安全区给尺寸，场景层被
+        // 压进安全区内，上下黑边不铺满、宽高比错乱车模横向撕裂
+        // （v1.1.45 实机）。场景恢复 35 版全屏 ignoresSafeArea，
+        // 光带/控件各自裁剪不限场景。
         ZStack {
             // 五段光影：复用充电页整页光影（同配色/同漂移呼吸动画），
             // SceneKit 背景透明透出这一层，车模/倒影在上层
             if background == .aurora {
-                // 光影层光带是 560-620pt 固定宽：不限宽会把 ZStack
-                // 撑出屏幕，顶部按钮被推出屏外（v1.1.33 实机半截出屏）
-                ChargeBgLight(soc: car?.soc)
-                    .frame(width: geo.size.width, height: geo.size.height)
+                // 光带 560-620pt 固定宽：挂在全屏透明底的 overlay 上，
+                // overlay 不参与布局尺寸计算，撑不宽 ZStack，
+                // 再 clipped 裁到屏内，顶部按钮不被推出屏外
+                Color.clear
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .overlay { ChargeBgLight(soc: car?.soc) }
                     .clipped()
                     .ignoresSafeArea()
             }
@@ -516,8 +518,7 @@ struct Car3DPage: View {
                 statusChips.allowsHitTesting(false)
                 bottomPanel
             }
-            // frame 在 padding 内侧：宽高先扣掉边距，总宽=屏宽不溢出
-            .frame(width: geo.size.width - 32, height: geo.size.height - 56)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(.horizontal, 16)
             // 顶部排下移到灵动岛下方留间距，不与灵动岛同排
             .padding(.top, 40)
@@ -543,9 +544,6 @@ struct Car3DPage: View {
                 .padding(.top, 86)
                 .environment(\.colorScheme, bgDark ? .dark : .light)
             }
-        }
-        .frame(width: geo.size.width, height: geo.size.height)
-        .clipped()
         }
         // 状态栏不再靠 preferredColorScheme 跟随背景（见上，会染主页）；
         // 整页沉浸直接隐藏，浅色系统+深色背景时也不会黑字压黑底。
