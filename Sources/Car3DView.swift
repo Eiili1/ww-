@@ -471,12 +471,10 @@ struct Car3DPage: View {
             // 五段光影：复用充电页整页光影（同配色/同漂移呼吸动画），
             // SceneKit 背景透明透出这一层，车模/倒影在上层
             if background == .aurora {
-                // 光带 560-620pt 固定宽：挂在全屏透明底的 overlay 上，
-                // overlay 不参与布局尺寸计算，撑不宽 ZStack，
-                // 再 clipped 裁到屏内，顶部按钮不被推出屏外
-                Color.clear
+                // 光影层光带是 560-620pt 固定宽：不限宽会把 ZStack
+                // 撑出屏幕，顶部按钮被推出屏外（v1.1.33 实机半截出屏）
+                ChargeBgLight(soc: car?.soc)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .overlay { ChargeBgLight(soc: car?.soc) }
                     .clipped()
                     .ignoresSafeArea()
             }
@@ -518,11 +516,14 @@ struct Car3DPage: View {
                 statusChips.allowsHitTesting(false)
                 bottomPanel
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // padding 在 frame 内：frame 后再 padding 会把控件层撑得
+            // 比屏幕大一圈，ZStack 跟着超尺寸居中，场景层 frame 被
+            // 拉成非屏宽高比，车模横向拉伸撕裂（v1.1.45/46 实机）
             .padding(.horizontal, 16)
             // 顶部排下移到灵动岛下方留间距，不与灵动岛同排
             .padding(.top, 40)
             .padding(.bottom, 16)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             // 悬浮控件（液态玻璃材质）跟随 3D 背景明暗，只覆写这一棵
             // 子树的 colorScheme。不能用 preferredColorScheme：它改的是
             // 整个窗口的明暗，进出转场时主页还露着，会被一起染成深色、
@@ -542,6 +543,8 @@ struct Car3DPage: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 86)
+                .frame(maxWidth: .infinity, maxHeight: .infinity,
+                       alignment: .top)
                 .environment(\.colorScheme, bgDark ? .dark : .light)
             }
         }
