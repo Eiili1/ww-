@@ -1457,9 +1457,7 @@ struct ChargePage: View {
             // B 点阵：深色蓝灰石板底（贴视频），浅色纯白+舞台内深色面板；
             // C 剪影：去掉原五段背景光影动画，中性底+整页扫光（见 overlay）；
             // 未开特效纯色。演示时颜色跟演示电量走。
-            if fxOn && fxStyle == "dots" && scheme == .dark {
-                Color(red: 0.10, green: 0.13, blue: 0.16).ignoresSafeArea()
-            } else if fxOn && fxStyle == "silhouette" {
+            if fxOn && fxStyle == "silhouette" {
                 Theme.bg.ignoresSafeArea()
             } else if fxOn {
                 ChargeBgLight(soc: displaySoc).ignoresSafeArea()
@@ -1514,17 +1512,10 @@ struct ChargeContentView: View {
     var body: some View {
         ZStack(alignment: .topTrailing) {
         VStack(alignment: .leading, spacing: 24) {
-            if fxOn && fxStyle == "dots" {
-                // B 点阵舞台：45°车图放大居中+双向透视地面（侧面图地面被压成带子，
-                // 分析结论换视角）；续航/电量改顶部一行，车占中间舞台
-                chargeStageHeader(car)
-                ChargeDotStage(soc: displaySoc)
-            } else {
-                // Yard 定版：续航挪到原百分比位置（上），百分比+车图挪到原续航位置（下）
-                chargeBig(icon: "gauge.medium", value: intText(displayRange), unit: "km",
-                          caption: "续航里程 · 总里程 \(intText(car.odoKm)) km")
-                chargeSocBig(car)
-            }
+            // 原布局：续航上、百分比+侧面车图下，B/C 都不换舞台
+            chargeBig(icon: "gauge.medium", value: intText(displayRange), unit: "km",
+                      caption: "续航里程 · 总里程 \(intText(car.odoKm)) km")
+            chargeSocBig(car)
             chargeFxControls
             VStack(alignment: .leading, spacing: 8) {
                 Text(car.charging == true ? "实时充电功率" : "充电功率曲线")
@@ -1538,11 +1529,9 @@ struct ChargeContentView: View {
         .zIndex(1)  // 文字层在车图覆盖层之上，窄屏时百分号也不被车头盖住
         // 百分比行右侧空白区车图（覆盖层，不占布局）；与百分比同行对齐。
         // 100% 三位数比两位数宽一截，车图按电量收窄让位，免得盖住百分号
-        if !(fxOn && fxStyle == "dots") {
-            ChargeCarAnim(charging: car.charging == true, plugged: car.plugged == true,
+        ChargeCarAnim(charging: car.charging == true, plugged: car.plugged == true,
                           soc: displaySoc, fxOn: fxOn, fxStyle: fxStyle, demo: demo)
-                .padding(.top, 120)  // 车身中心与左侧百分比数字中心同高平行
-        }
+            .padding(.top, 120)  // 车身中心与左侧百分比数字中心同高平行
         }
         .onAppear { startLiveRefresh(); syncDemoTask() }
         .onDisappear { liveTask?.cancel(); liveTask = nil
@@ -1579,31 +1568,6 @@ struct ChargeContentView: View {
                     try? await Task.sleep(nanoseconds: 33_000_000)
                 }
                 demoSoc = 10
-            }
-        }
-    }
-    /// B 舞台顶部一行：续航左、电量右（演示时跟演示电量爬升）
-    private func chargeStageHeader(_ car: CarState) -> some View {
-        HStack(alignment: .top) {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text(intText(displayRange)).font(.system(size: 44, weight: .bold))
-                    Text("km").font(.system(size: 17, weight: .medium))
-                        .foregroundColor(Theme.ink3)
-                }
-                Text("续航里程").font(.subheadline).foregroundColor(Theme.ink3)
-            }
-            Spacer(minLength: 0)
-            VStack(alignment: .trailing, spacing: 2) {
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    ChargeBatteryIcon(soc: displaySoc, charging: fxOn)
-                    Text(intText(displaySoc)).font(.system(size: 44, weight: .bold))
-                    Text("%").font(.system(size: 17, weight: .medium))
-                        .foregroundColor(Theme.ink3)
-                }
-                Text(car.charging == true ? "电量 · 充电中"
-                     : "电量 · 未充电\(demo ? " · 演示中" : "")")
-                    .font(.subheadline).foregroundColor(Theme.ink3)
             }
         }
     }
@@ -1659,7 +1623,7 @@ struct ChargeContentView: View {
             Text("充电特效").font(.subheadline).foregroundColor(Theme.ink3)
             Picker("充电特效", selection: $fxStyle) {
                 Text("点阵地面").tag("dots")
-                Text("剪影扫光").tag("silhouette")
+                Text("整页扫光").tag("silhouette")
             }
             .pickerStyle(.segmented).frame(width: 168)
             .onChange(of: fxStyle) { v in Prefs.chargeFxStyle = v }
@@ -1953,6 +1917,14 @@ struct ChargeCarAnim: View {
         Group {
             if let img {
                 ZStack(alignment: .bottom) {
+                    if fxOn && fxStyle == "dots" {
+                        Ellipse().fill(accent.opacity(scheme == .dark ? 0.22 : 0.14))
+                            .frame(width: carWidth * 1.05, height: 44).blur(radius: 18)
+                            .offset(y: 8)
+                        ChargeDotMatrix(accent: accent)
+                            .frame(width: carWidth * 1.08, height: 52)
+                            .offset(y: 12)
+                    }
                     VStack(spacing: 1) {
                         carLayer(img)
                         // 倒影：垂直翻转+渐隐+轻微模糊（点阵款下倒影压淡，不和点阵打架；
@@ -1985,18 +1957,12 @@ struct ChargeCarAnim: View {
                   : LinearGradient(colors: [.black, .black, .clear],
                                    startPoint: .top, endPoint: .bottom))
         if fxOn && fxStyle == "silhouette" {
-            // C 剪影：原车模原位置压暗成剪影（保留明暗）+同段色淡光晕慢呼吸；
-            // 扫光不在车身单独扫，由整页 ChargePageSweep 同一相位扫过整页
+            // C 扫光：车保持原图白色光泽不压黑，只加同段色柔光晕，整页扫光同步扫过
             TimelineView(.animation(minimumInterval: 1.0 / 30)) { ctx in
                 let t = ctx.date.timeIntervalSinceReferenceDate
                 let breathe = 0.5 + 0.5 * sin(t * 2 * .pi / 6.5)
-                base.colorMultiply(scheme == .dark
-                                   ? Color(red: 0.10, green: 0.11, blue: 0.12)
-                                   : Color(red: 0.16, green: 0.18, blue: 0.20))
-                    .opacity(scheme == .dark ? 0.92 : 0.94)
-                    .shadow(color: accent.opacity((scheme == .dark ? 0.38 : 0.22)
-                                                  + 0.10 * breathe),
-                            radius: scheme == .dark ? 16 : 10)
+                base.shadow(color: accent.opacity((scheme == .dark ? 0.30 : 0.18) + 0.08 * breathe),
+                            radius: scheme == .dark ? 14 : 9)
             }
         } else {
             base
@@ -2004,54 +1970,7 @@ struct ChargeCarAnim: View {
     }
 }
 
-/// B 点阵舞台（A方案）：左前45°车图放大居中，双向透视点阵地面+接触阴影，
-/// 深色石板底（页面背景）、浅色深色舞台面板；动画只淡入+微呼吸（贴视频安静感），
-/// 去掉行波扩散。颜色跟电量五段，演示时跟演示电量。
-struct ChargeDotStage: View {
-    @Environment(\.colorScheme) private var scheme
-    var soc: Double
-    @State private var appeared = false
-    private var accent: Color { ChargeStage.accent(soc: soc, scheme: .dark) }
-    private var img: UIImage? {
-        Prefs.isT5 ? CarT5Image.front45 : CarFront45Image.front45
-    }
-    var body: some View {
-        ZStack(alignment: .bottom) {
-            if scheme == .light {
-                RoundedRectangle(cornerRadius: 24)
-                    .fill(Color(red: 0.10, green: 0.13, blue: 0.16))
-            }
-            // 辉光池：椭圆径向长衰减，微呼吸
-            TimelineView(.animation(minimumInterval: 1.0 / 30)) { ctx in
-                let t = ctx.date.timeIntervalSinceReferenceDate
-                let breathe = 0.97 + 0.03 * sin(t * 2 * .pi / 6.5)
-                Ellipse().fill(accent.opacity(0.26 * breathe))
-                    .frame(width: 340, height: 92).blur(radius: 34)
-                    .offset(y: 6)
-            }
-            ChargeDotMatrix(accent: accent)
-                .frame(width: 360, height: 118)
-                .offset(y: 10)
-            // 接触阴影把车钉在地面上
-            Ellipse().fill(Color.black.opacity(0.45))
-                .frame(width: 270, height: 30).blur(radius: 12)
-                .offset(y: -16)
-            if let img {
-                Image(uiImage: img).resizable().aspectRatio(contentMode: .fit)
-                    .frame(width: 322)
-                    .colorMultiply(Color(red: 0.86, green: 0.89, blue: 0.94))
-                    .padding(.bottom, 30)
-            }
-        }
-        .frame(maxWidth: .infinity)
-        .frame(height: 252)
-        .opacity(appeared ? 1 : 0)
-        .onAppear { withAnimation(.easeIn(duration: 1.0)) { appeared = true } }
-        .allowsHitTesting(false)
-    }
-}
-
-/// 双向透视点阵：纵深行距压缩、横向间距随纵深收拢，点小而软融进辉光，
+/// 车正下方点阵：纵深行距压缩、横向间距随纵深收拢，点小而软融进辉光，
 /// 径向长衰减无硬边；亮度只微呼吸，不扩散波纹（视频几乎静止）。
 struct ChargeDotMatrix: View {
     var accent: Color
@@ -2106,9 +2025,9 @@ struct ChargePageSweep: View {
                 LinearGradient(
                     colors: [.clear,
                              accent.opacity(scheme == .dark ? 0.05 : 0.04),
-                             accent.opacity(scheme == .dark ? 0.26 : 0.16),
-                             Color.white.opacity(scheme == .dark ? 0.10 : 0.05),
-                             accent.opacity(scheme == .dark ? 0.26 : 0.16),
+                             accent.opacity(scheme == .dark ? 0.16 : 0.09),
+                             Color.white.opacity(scheme == .dark ? 0.07 : 0.03),
+                             accent.opacity(scheme == .dark ? 0.16 : 0.09),
                              accent.opacity(scheme == .dark ? 0.05 : 0.04),
                              .clear],
                     startPoint: .leading, endPoint: .trailing)
