@@ -1457,7 +1457,13 @@ struct ChargePage: View {
             // B 点阵：深色蓝灰石板底（贴视频），浅色纯白+舞台内深色面板；
             // C 剪影：去掉原五段背景光影动画，中性底+整页扫光（见 overlay）；
             // 未开特效纯色。演示时颜色跟演示电量走。
-            if fxOn && fxStyle == "silhouette" {
+            if fxOn && fxStyle == "silhouette" && scheme == .light {
+                // 浅色融合：白底向当前电量段色淡染，扫光与背景同色不发白发脏
+                LinearGradient(colors: [Theme.bg,
+                                        ChargeStage.accent(soc: displaySoc, scheme: scheme).opacity(0.10),
+                                        Theme.bg],
+                               startPoint: .top, endPoint: .bottom).ignoresSafeArea()
+            } else if fxOn && fxStyle == "silhouette" {
                 Theme.bg.ignoresSafeArea()
             } else if fxOn {
                 ChargeBgLight(soc: displaySoc).ignoresSafeArea()
@@ -2153,7 +2159,10 @@ struct ChargeBgLight: View {
                 LinearGradient(colors: pal.base,
                                startPoint: .top, endPoint: .bottom)
             } else {
-                Theme.bg
+                // 浅色融合底：纯白向段色淡染渐变，光带融进底色不贴片
+                LinearGradient(colors: [Theme.bg, pal.curtain.opacity(0.12),
+                                        pal.bands[1].opacity(0.07), Theme.bg],
+                               startPoint: .top, endPoint: .bottom)
             }
             // 光带：长椭圆斜铺，缓慢漂移+呼吸；倾角/周期随分段变
             auroraBand(pal.bands[0], width: 560, height: 190, angle: pal.angle,
