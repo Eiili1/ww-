@@ -1475,9 +1475,9 @@ struct ChargeContentView: View {
     @Environment(\.colorScheme) private var scheme
     @State private var liveTask: Task<Void, Never>?  // 充电页实时刷新轮询
     @State private var settingChargeLimit = false
+    var car: CarState
     @Binding var demo: Bool
     @State private var fxStyle: String = Prefs.chargeFxStyle  // dots=B点阵地面 / silhouette=C剪影扫光
-    var car: CarState
     /// 特效是否开启：真充电，或手动开演示（演示只演动画，状态文案仍如实显示未充电）
     private var fxOn: Bool { car.charging == true || demo }
     var body: some View {
