@@ -1435,7 +1435,9 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         m.roughness.contents = rough
         m.clearCoat.contents = clearCoat
         m.clearCoatRoughness.contents = clearCoatRough
-        m.lightingEnvironment.intensity = env
+        // 同 CarModelData.pbr：无材质级 lightingEnvironment，
+        // 膜面 env 以 reflective.intensity 近似，场景级强度在 applyLightEnv。
+        m.reflective.intensity = env
 
         if cfg.wrapIndex != lastWrapIndex
             || cfg.photoVersion != lastPhotoVersion {

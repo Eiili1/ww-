@@ -56,7 +56,10 @@ enum CarModelData {
             m.clearCoat.contents = clearCoat
             m.clearCoatRoughness.contents = clearCoatRough
         }
-        m.lightingEnvironment.intensity = envIntensity
+        // SceneKit 无材质级 lightingEnvironment（只有 SCNScene 级，
+        // 强度在 Car3DView.applyLightEnv 全局设置）；原软件 envMapIntensity
+        // 以材质 reflective.intensity 近似调制反射强弱。
+        m.reflective.intensity = envIntensity
         m.isDoubleSided = true
         return m
     }
