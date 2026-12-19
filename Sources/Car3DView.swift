@@ -94,12 +94,12 @@ enum Car3DBackground: Int, CaseIterable, Identifiable {
 }
 
 enum Car3DMode: String, CaseIterable, Identifiable {
-    case rotate, control, draw
+    // 旋转看车与交互控车已合并：拖动旋转、点部位控车，不用切换
+    case viewControl, draw
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .rotate: return "旋转看车"
-        case .control: return "交互控车"
+        case .viewControl: return "看车控车"
         case .draw: return "涂鸦"
         }
     }
@@ -137,7 +137,7 @@ struct Car3DPage: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage("car3d.paint.v3") private var paintIndex = 1
     @AppStorage("car3d.background.v5") private var backgroundIndex = Car3DBackground.aurora.rawValue
-    @State private var mode: Car3DMode = .rotate
+    @State private var mode: Car3DMode = .viewControl
     @State private var confirm: ConfirmKind?
     @State private var confirmPoint: CGPoint = .zero // 点击部位屏幕坐标，弹窗锚点
     @State private var brushIndex = 0
@@ -310,8 +310,8 @@ struct Car3DPage: View {
             paintRow
             if mode == .draw {
                 brushControls
-            } else if mode == .control {
-                Text("点车门锁/解锁 · 点玻璃升降车窗 · 点车尾开后备箱")
+            } else {
+                Text("拖动旋转 · 点车门锁/解锁 · 点玻璃升降车窗 · 点车尾开后备箱")
                     .font(.caption2).foregroundColor(overlaySub)
                     .frame(maxWidth: .infinity, alignment: .center)
             }
@@ -559,7 +559,7 @@ enum CarSceneCache {
         cached.coordinator.attach(view: cached.view, clearToken: 0)
         cached.coordinator.apply(CarSceneView(
             paint: paint.ui, background: background, systemDark: systemDark,
-            mode: .rotate, brushIndex: 0, brushSize: 8, sticker: nil,
+            mode: .viewControl, brushIndex: 0, brushSize: 8, sticker: nil,
             locked: true, windowOpen: false, charging: false, clearToken: 0,
             onPartTap: { _, _ in }, onWindowSwipe: { _, _ in },
             onGraffitiSaved: {}))
@@ -694,6 +694,9 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
                                                action: #selector(handleDoubleTap))
         doubleTap.numberOfTapsRequired = 2
         view.addGestureRecognizer(doubleTap)
+        // 单点等双击判定失败才触发：双击回正不误弹控车窗；
+        // 拖动旋转时 tap 因位移自动取消，移动小才算点按
+        tap.require(toFail: doubleTap)
     }
 
     /// 进页挂载：换成本次页面的 props 回调（apply 时写入）、重置相机、
@@ -1167,6 +1170,9 @@ floorMaterial.diffuse.contents = UIColor.black
                     geo.materials = CarModelData.materials(body: bodyMaterial)
                     let node = SCNNode(geometry: geo)
                     node.name = "body"
+                    // 几何是整车坐标：position 必须同设到镜根，
+                    // 只设 pivot 会把几何整体偏移 -pivot，镜子掉到车肚子下面
+                    node.position = pivot
                     node.pivot = SCNMatrix4MakeTranslation(pivot.x, pivot.y, pivot.z)
                     return node
                 }
@@ -1400,7 +1406,7 @@ floorMaterial.diffuse.contents = UIColor.black
             lastPanPoint = loc
             if drawing {
                 if let hit = bodyHit(loc) { addGraffiti(hit: hit, props: p) }
-            } else if p.mode == .control && panStartPart == "window"
+            } else if p.mode != .draw && panStartPart == "window"
                         && abs(loc.y - panStartPoint.y) > 46
                         && abs(loc.y - panStartPoint.y) > abs(loc.x - panStartPoint.x) {
                 // 玻璃上下滑：下滑开窗 / 上滑关窗（只触发一次）
@@ -1453,7 +1459,7 @@ floorMaterial.diffuse.contents = UIColor.black
             }
             return
         }
-        if p.mode == .control, let part = partAt(loc) {
+        if let part = partAt(loc) {
             p.onPartTap(part, loc)
         }
     }
