@@ -2,12 +2,16 @@ import Foundation
 import SceneKit
 import UIKit
 
-/// 3D 车模（智行车衣工坊 S5/T5 模型离线转换，替换旧高模）：
-/// S5 137282 顶点/186570 面（按真车长 4.82m 缩放，左右后视镜独立分片可折叠），
-/// T5 333735 顶点/459982 面（长 4.70m，无部件节点，后视镜不折叠、不假装）。
-/// 材质按面类别合并为 15 类多元素渲染：车漆单独乘色换色，玻璃半透明透内饰，
-/// 灯组自发光，卡钳统一绿色。车头 +X、车底 y=0。
-/// 编码：位置12bit+八面体法线+面类别4bit+索引差分varint，zlib+base64 分片。
+/// 3D 车模数据（智行车衣工坊 s5.glb/t5.glb 全量转换，2026-12-20 重做）：
+/// 旧数据（无 UV、15 类粗材质、后视镜分片）已删。新数据保留原模型
+/// TEXCOORD_0 UV（彩绘/相册图走 UV 通道），材质按原材质名重映射为
+/// 16 类（见 wrapstudio-full-extract.md §8/§9），alpha≤0.01 的面
+/// （光晕/雾灯占位）按原软件规则整件隐藏。S5 140927 顶点/191767 面，
+/// T5 321276 顶点/458261 面（T5 原 UV 只有 0–0.0625，转换时×16 恢复
+/// 全幅，原软件贴彩绘在 T5 上只会采到贴图一角，属原软件 bug）。
+/// 坐标：车头 +X、车底 y=0、车长 S5 4.82m / T5 4.70m。
+/// 编码：位置12bit+八面体法线+UV16bit+面类别4bit+索引差分varint，
+/// zlib+base64 分片。
 enum CarModelData {
     struct Spec {
         let vertexCount: Int
@@ -19,117 +23,148 @@ enum CarModelData {
 
     static func spec(isT5: Bool) -> Spec {
         if isT5 {
-            return Spec(vertexCount: 333735, faceCount: 459982,
-                        lo: [-2.35, 0, -1.11095], span: [4.70, 1.67224, 2.22191],
+            return Spec(vertexCount: 321276, faceCount: 458261,
+                        lo: [-2.35000, 0, -1.11095], span: [4.70000, 1.67224, 2.22191],
                         parts: CarModelT5Data.parts + CarModelT5Data2.parts
-                            + CarModelT5Data3.parts)
+                            + CarModelT5Data3.parts + CarModelT5Data4.parts
+                            + CarModelT5Data5.parts + CarModelT5Data6.parts)
         }
-        return Spec(vertexCount: 137282, faceCount: 186570,
-                    lo: [-2.41, 0, -0.96254], span: [4.82, 1.50386, 1.92713],
-                    parts: CarModelS5Data.parts + CarModelS5Data2.parts)
+        return Spec(vertexCount: 140927, faceCount: 191767,
+                    lo: [-2.41000, 0, -1.07270], span: [4.82000, 1.50386, 2.14541],
+                    parts: CarModelS5Data.parts + CarModelS5Data2.parts
+                        + CarModelS5Data3.parts)
     }
 
-    /// S5 左右后视镜独立几何（枢轴在镜根内侧，锁车折叠绕 Y 轴转）。
-    /// 几何坐标已是整车坐标，节点 pivot 设到镜根即可原地折叠。
-    static func mirrorSpecs() -> (left: Spec, right: Spec,
-                                  leftPivot: SCNVector3, rightPivot: SCNVector3) {
-        let left = Spec(vertexCount: 1930, faceCount: 2681,
-                        lo: [0.52540, 0.95642, -1.07270],
-                        span: [0.23152, 0.21701, 0.22495],
-                        parts: CarModelS5Data2.mirrorLParts)
-        let right = Spec(vertexCount: 1931, faceCount: 2682,
-                         lo: [0.52540, 0.95642, 0.84775],
-                         span: [0.23152, 0.21701, 0.22495],
-                         parts: CarModelS5Data2.mirrorRParts)
-        // 枢轴：镜体靠车身一侧根部（x 中部、y 中部、z 内侧边缘）
-        return (left, right,
-                SCNVector3(0.64, 1.06, -0.86),
-                SCNVector3(0.64, 1.06, 0.86))
-    }
+    /// 材质类别：0车漆 1玻璃 2灯罩 3前灯 4尾灯 5卡钳 6轮毂 7轮胎
+    /// 8黑件 9黑顶/亚克力 10镀铬 11座椅 12内饰 13灰金属 14刹车盘 15牌板
+    /// 元素顺序：灯罩(2)/玻璃(1)放最后，半透明盖在内饰与灯组之上。
+    static let elementOrder = [0, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 2, 1]
 
-    /// 元素顺序：灯罩(11)/玻璃(1)放最后，保证半透明混合盖在内饰与灯组之上
-    static let elementOrder = [0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 11, 1]
-
-    private static func pbr(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat,
-                            rough: CGFloat, metal: CGFloat = 0,
-                            alpha: CGFloat = 1,
-                            emission: UIColor? = nil,
-                            emissionIntensity: CGFloat = 2.2) -> SCNMaterial {
+    static func pbr(_ hex: UInt32, rough: CGFloat, metal: CGFloat = 0,
+                    alpha: CGFloat = 1, clearCoat: CGFloat = 0,
+                    clearCoatRough: CGFloat = 0.05,
+                    envIntensity: CGFloat = 1) -> SCNMaterial {
         let m = SCNMaterial()
         m.lightingModel = .physicallyBased
-        m.diffuse.contents = UIColor(red: r, green: g, blue: b, alpha: alpha)
+        m.diffuse.contents = UIColor(
+            red: CGFloat((hex >> 16) & 0xFF) / 255,
+            green: CGFloat((hex >> 8) & 0xFF) / 255,
+            blue: CGFloat(hex & 0xFF) / 255, alpha: alpha)
         m.roughness.contents = rough
         m.metalness.contents = metal
+        if clearCoat > 0 {
+            m.clearCoat.contents = clearCoat
+            m.clearCoatRoughness.contents = clearCoatRough
+        }
+        m.lightingEnvironment.intensity = envIntensity
         m.isDoubleSided = true
-        if let emission { m.emission.contents = emission; m.emission.intensity = emissionIntensity }
         return m
     }
 
-    /// 灯罩烟晶半透（S5 灯罩 alpha 0.22 / T5 烟晶罩），不遮自发光光导
-    static func lampLensMaterial() -> SCNMaterial {
-        let m = pbr(0.30, 0.34, 0.40, rough: 0.06, metal: 0.15, alpha: 0.28)
-        m.clearCoat.contents = 1.0
-        m.clearCoatRoughness.contents = 0.04
-        m.isDoubleSided = false
-        m.transparencyMode = .dualLayer
-        m.writesToDepthBuffer = false
+    /// 车漆材质实例（原软件 MeshPhysicalMaterial 等价参数，§4）：
+    /// 底色/金属/粗糙/清漆由车漆 preset×膜面质感在页面层套用；
+    /// 金属漆片法线用程序化噪声图 repeat 28（原 flake_normal.webp 等价自生成）。
+    static func paintMaterial() -> SCNMaterial {
+        let m = pbr(0xECEEF2, rough: 0.28, metal: 0.20,
+                    clearCoat: 1, clearCoatRough: 0.06, envIntensity: 1.25)
+        m.normal.contents = flakeNormalImage()
+        m.normal.intensity = 0.35
+        m.diffuse.wrapS = .repeat; m.diffuse.wrapT = .repeat
+        m.normal.wrapS = .repeat; m.normal.wrapT = .repeat
+        m.normal.contentsTransform = SCNMatrix4MakeScale(28, 28, 1)
         return m
     }
 
-    /// 车身材质：PBR + 清漆层，白色底乘车漆色换色
-    static func bodyMaterial() -> SCNMaterial {
-        let m = pbr(0.96, 0.97, 0.98, rough: 0.27)
-        m.clearCoat.contents = 1.0
-        m.clearCoatRoughness.contents = 0.05
-        return m
+    private static var flakeCache: UIImage?
+    static func flakeNormalImage() -> UIImage {
+        if let flakeCache { return flakeCache }
+        let size = 256
+        var px = [UInt8](repeating: 0, count: size * size * 4)
+        var seed: UInt64 = 0x9E3779B97F4A7C15
+        func rnd() -> Double {
+            seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17
+            return Double(seed % 10000) / 10000
+        }
+        for i in 0..<(size * size) {
+            // 法线贴图底色 (128,128,255) 上叠细微随机倾斜 = 金属漆片
+            px[i * 4] = UInt8(118 + rnd() * 20)
+            px[i * 4 + 1] = UInt8(118 + rnd() * 20)
+            px[i * 4 + 2] = 255
+            px[i * 4 + 3] = 255
+        }
+        let ctx = CGContext(data: &px, width: size, height: size,
+                            bitsPerComponent: 8, bytesPerRow: size * 4,
+                            space: CGColorSpaceCreateDeviceRGB(),
+                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        let img = ctx.flatMap { $0.makeImage() }.map { UIImage(cgImage: $0) }
+            ?? UIImage()
+        flakeCache = img
+        return img
     }
 
-    /// 玻璃材质：深邃蓝黑半透明（源模型 alpha 约 0.35–0.42），透见真内饰
-    static func glassMaterial() -> SCNMaterial {
-        let m = pbr(0.04, 0.06, 0.08, rough: 0.05, alpha: 0.45)
-        m.clearCoat.contents = 1.0
-        m.clearCoatRoughness.contents = 0.04
-        m.isDoubleSided = false
-        m.transparencyMode = .dualLayer
-        m.writesToDepthBuffer = false
-        return m
+    /// 16 类材质全套（原软件 §8/§9 重映射表）。paint/caliper/wheel/
+    /// lightWhite/lightRed 为页面层持有并改参数的实例，其余固定。
+    struct StudioMaterials {
+        let paint: SCNMaterial
+        let caliper: SCNMaterial
+        let wheel: SCNMaterial
+        let lightWhite: SCNMaterial
+        let lightRed: SCNMaterial
+        let all: [SCNMaterial] // 与 elementOrder 对应
     }
 
-    /// 15 类材质，顺序与 elementOrder 对应；body 为可换色的车漆材质实例。
-    /// 两车型共用一套：S5 原红卡钳与 T5 绿卡钳同归 6 类统一绿色；
-    /// T5 原灯组无自发光，5/10 类自发光即修复；T5 玻璃靠 1 类半透明修复。
-    /// caliper 为可换色卡钳材质实例（6 类）；vertexColored 时 3/4 类
-    /// diffuse 置白、原色与轮毂色由顶点色承载（3D 页），主页小车模
-    /// 无顶点色走默认原色。
-    static func materials(body: SCNMaterial,
-                          caliper: SCNMaterial? = nil,
-                          vertexColored: Bool = false) -> [SCNMaterial] {
+    static func studioMaterials() -> StudioMaterials {
+        let paint = paintMaterial()
+        // 卡钳 §7：metal.65 rough.24 clearcoat.85，只换色
+        let caliper = pbr(0x2FBF5F, rough: 0.24, metal: 0.65, clearCoat: 0.85)
+        // 轮毂 §7：默认枪灰锻造
+        let wheel = pbr(0x454C59, rough: 0.22, metal: 0.90)
+        // 前灯 §8：rough.12 metal.1 clearcoat1，开关改色/自发光
+        let lightWhite = pbr(0xF5F9FF, rough: 0.12, metal: 0.1, alpha: 0.75,
+                             clearCoat: 1)
+        lightWhite.emission.contents = UIColor(red: 0.918, green: 0.965,
+                                               blue: 1, alpha: 1)
+        lightWhite.emission.intensity = 3.8
+        lightWhite.writesToDepthBuffer = false
+        // 尾灯 §8：rough.15
+        let lightRed = pbr(0xFF1408, rough: 0.15)
+        lightRed.emission.contents = UIColor(red: 1, green: 0.078,
+                                             blue: 0.031, alpha: 1)
+        lightRed.emission.intensity = 0.4
+        // 玻璃 §9：隐私玻璃 level60，色 #161a24↔#04050a 插值≈#0B0E14，
+        // opacity .3+.62×.6=.67，envInt 2.2，depthWrite 关
+        let glass = pbr(0x0B0E14, rough: 0.035, metal: 0.02, alpha: 0.67,
+                        clearCoat: 1, envIntensity: 2.2)
+        glass.writesToDepthBuffer = false
+        glass.transparencyMode = .dualLayer
+        // 灯罩 §9：lamp_glass_smoke #353b44 透明.42 / 灯玻璃 #dde8f5 透明.24
+        // 两类并入一类取中间值
+        let lampGlass = pbr(0x6E7885, rough: 0.05, metal: 0.15, alpha: 0.34,
+                            clearCoat: 1)
+        lampGlass.writesToDepthBuffer = false
+        lampGlass.transparencyMode = .dualLayer
         let byClass: [Int: SCNMaterial] = [
-            0: body,
-            1: glassMaterial(),
-            2: pbr(0.035, 0.037, 0.042, rough: 0.62),          // 黑饰件/轮胎/底盘/灯座
-            3: vertexColored
-                ? pbr(1, 1, 1, rough: 0.18, metal: 0.9)
-                : pbr(0.78, 0.82, 0.86, rough: 0.18, metal: 0.9), // 镀铬/明银轮毂/车标
-            4: vertexColored
-                ? pbr(1, 1, 1, rough: 0.30, metal: 0.75)
-                : pbr(0.16, 0.18, 0.21, rough: 0.30, metal: 0.75), // 枪灰/深色轮毂
-            5: pbr(0.55, 0.03, 0.03, rough: 0.20, metal: 0.1,
-                   emission: UIColor(red: 0.90, green: 0.05, blue: 0.04, alpha: 1),
-                   emissionIntensity: 1.9), // 尾灯红光导自发光
-            6: caliper ?? pbr(0.30, 0.72, 0.18, rough: 0.30, metal: 0.2), // 卡钳（可换色，默认原厂绿）
-            7: pbr(0.42, 0.41, 0.39, rough: 0.60),             // 内饰座椅
-            8: pbr(0.14, 0.14, 0.15, rough: 0.65),             // 内饰深色
-            9: pbr(0.62, 0.66, 0.70, rough: 0.30, metal: 0.7), // 内饰金属
-            10: pbr(0.92, 0.96, 1.0, rough: 0.15, metal: 0.1,
-                    emission: UIColor(red: 0.88, green: 0.93, blue: 1.0, alpha: 1),
-                    emissionIntensity: 2.6), // 日行灯/前灯光导自发光
-            11: lampLensMaterial(), // 灯罩烟晶半透
-            12: pbr(0.75, 0.77, 0.80, rough: 0.35, metal: 0.4), // 充电口盖/牌板
-            13: pbr(0.55, 0.58, 0.62, rough: 0.32, metal: 0.7), // 刹车盘/窗框银饰
-            14: pbr(0.03, 0.035, 0.045, rough: 0.16, metal: 0.2), // 黑顶/亚克力黑
+            0: paint,
+            1: glass,
+            2: lampGlass,
+            3: lightWhite,
+            4: lightRed,
+            5: caliper,
+            6: wheel,
+            7: pbr(0x1B1D20, rough: 0.90, metal: 0.02),   // 胎面 §7
+            8: pbr(0x101216, rough: 0.58, metal: 0.18,    // 黑件/底盘 §9
+                   clearCoat: 0.25, envIntensity: 0.45),
+            9: pbr(0x0B0D12, rough: 0.12, metal: 0.35, clearCoat: 1), // 黑顶/亚克力
+            10: pbr(0xE6ECF5, rough: 0.10, metal: 0.98),  // 镀铬/车标
+            11: pbr(0x424242, rough: 0.60),               // 座椅（原色 0.259）
+            12: pbr(0x232326, rough: 0.65),               // 内饰黑/后备箱
+            13: pbr(0x55606B, rough: 0.60, metal: 0.74),  // 灰金属/灯座
+            14: pbr(0xADB3B8, rough: 0.32, metal: 0.70),  // 刹车盘
+            15: pbr(0xBFC0C7, rough: 0.35, metal: 0.40),  // 充电口盖/牌板
         ]
-        return elementOrder.map { byClass[$0] ?? body }
+        return StudioMaterials(paint: paint, caliper: caliper, wheel: wheel,
+                               lightWhite: lightWhite, lightRed: lightRed,
+                               all: elementOrder.map { byClass[$0] ?? paint })
     }
 
     static func makeGeometry(isT5: Bool) -> SCNGeometry? {
@@ -144,11 +179,13 @@ enum CarModelData {
         else { return nil }
         let nv = spec.vertexCount, nf = spec.faceCount
         let posLoBytes = nv * 4, posHiBytes = nv, nrmBytes = nv * 2
+        let uvBytes = nv * 4
         let clsBytes = (nf + 1) / 2
-        let idxOff = posLoBytes + posHiBytes + nrmBytes + clsBytes
+        let idxOff = posLoBytes + posHiBytes + nrmBytes + uvBytes + clsBytes
         guard raw.count > idxOff else { return nil }
         var positions = [Float](repeating: 0, count: nv * 3)
         var normals = [Float](repeating: 0, count: nv * 3)
+        var uvs = [Float](repeating: 0, count: nv * 2)
         var indices = [UInt32](repeating: 0, count: nf * 3)
         var faceClass = [UInt8](repeating: 0, count: nf)
         raw.withUnsafeBytes { buf in
@@ -157,7 +194,9 @@ enum CarModelData {
             let posHi = (base + posLoBytes).assumingMemoryBound(to: UInt8.self)
             let nq = (base + posLoBytes + posHiBytes)
                 .assumingMemoryBound(to: Int8.self)
-            let clsP = (base + posLoBytes + posHiBytes + nrmBytes)
+            let uvq = (base + posLoBytes + posHiBytes + nrmBytes)
+                .assumingMemoryBound(to: UInt16.self)
+            let clsP = (base + posLoBytes + posHiBytes + nrmBytes + uvBytes)
                 .assumingMemoryBound(to: UInt8.self)
             let lo = spec.lo
             let span = spec.span
@@ -179,6 +218,8 @@ enum CarModelData {
                 normals[i * 3] = ox * il
                 normals[i * 3 + 1] = oy * il
                 normals[i * 3 + 2] = oz * il
+                uvs[i * 2] = Float(uvq[i * 2]) / 65535
+                uvs[i * 2 + 1] = Float(uvq[i * 2 + 1]) / 65535
             }
             for t in 0..<nf {
                 let b = clsP[t / 2]
@@ -232,7 +273,8 @@ enum CarModelData {
         }
         let elements = elementOrder.map { element(buckets[$0] ?? []) }
         return SCNGeometry(sources: [source(positions, .vertex, 3),
-                                     source(normals, .normal, 3)],
+                                     source(normals, .normal, 3),
+                                     source(uvs, .texcoord, 2)],
                            elements: elements)
     }
 }
