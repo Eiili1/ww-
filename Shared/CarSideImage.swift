@@ -1,7 +1,7 @@
 import UIKit
 
 // Yard 2026-12-19 新图：S5 侧面车图（白底抠透明、车底地面影去掉，倒影由充电页翻转渐隐接）。
-// 只用于 S5 充电页未插枪状态；插枪/演示仍用带充电桩图，点阵仍用45°图，T5 不受影响。
+// S5/T5 充电页未插枪状态共用；插枪/演示仍各用带充电桩图，点阵仍用45°图。
 enum CarSideImage {
     static let side: UIImage? = decode([
         "iVBORw0KGgoAAAANSUhEUgAAApQAAADbCAMAAADkgPGeAAADAFBMVEXi4eD//8zw8O4AAACJiI4EBwoRFBmnp6zW1dqUk5ktNDkl",

@@ -1894,8 +1894,10 @@ struct ChargeCarAnim: View {
     var fxStyle: String = "dots" // dots=点阵地面 / aurora=五段光影
     var demo: Bool = false
     private var isDots: Bool { fxOn && fxStyle == "dots" && !Prefs.isT5 }
+    /// 未插枪未演示时 S5/T5 共用 Yard 新侧面图（无桩）；插枪/演示各用带桩图
+    private var isNewSide: Bool { !plugged && !charging && !demo && !isDots }
     private var img: UIImage? {
-        if Prefs.isT5 { return CarT5Image.side }
+        if Prefs.isT5 { return isNewSide ? CarImages.side : CarT5Image.side }
         // 点阵款用 Yard 新图（左前45°插枪+充电桩，车底阴影已去掉、点阵替代）；
         // 五段光影/未开特效用原来那张侧面插枪图（白色光泽+车底倒影）
         if isDots { return CarChargeImage.dots45 ?? CarChargeImage.plugged ?? CarImages.side }
@@ -1926,7 +1928,7 @@ struct ChargeCarAnim: View {
                         carLayer(img)
                         // 倒影：垂直翻转+渐隐+轻微模糊（点阵款不叠倒影，点阵替代；
                         // T5 侧面图自带地面阴影，不再叠倒影免得影子翻上去）
-                        if !Prefs.isT5 && !isDots {
+                        if !isDots && (!Prefs.isT5 || isNewSide) {
                         Image(uiImage: img).resizable().aspectRatio(contentMode: .fit)
                             .frame(width: carWidth, height: carHeight)
                             .scaleEffect(x: 1, y: -1)
@@ -1948,7 +1950,7 @@ struct ChargeCarAnim: View {
         let base = Image(uiImage: img).resizable().aspectRatio(contentMode: .fit)
             .frame(width: carWidth, height: carHeight)
             // T5 侧面图保留原图地面阴影，整图不渐隐；S5 带影图底部渐隐融进倒影
-            .mask((Prefs.isT5 || isDots)
+            .mask(((Prefs.isT5 && !isNewSide) || isDots)
                   ? LinearGradient(colors: [.black, .black],
                                    startPoint: .top, endPoint: .bottom)
                   : LinearGradient(colors: [.black, .black, .clear],
@@ -2814,7 +2816,7 @@ struct MorePage: View {
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
         ("v1.1.27", "2026-12-19",
-         "问题：充电页未插枪的侧面车图还是旧图。\n改法：换 Yard 新给的 S5 侧面图，白底抠透明、车底地面影去掉，车底倒影仍由页面翻转渐隐接上。\n原理：只换 S5 未插枪这一张，插枪/演示的带桩图、点阵45°图和 T5 都不动。"),
+         "问题：充电页未插枪的侧面车图还是旧图。\n改法：换 Yard 新给的 S5 侧面图，白底抠透明、车底地面影去掉，车底倒影仍由页面翻转渐隐接上。\n原理：S5/T5 未插枪共用这一张，插枪/演示的带桩图和点阵45°图都不动。"),
         ("v1.1.26", "2026-12-19",
          "问题：「剪影扫光」理解错了——要的是最开始那种按电量整页变色的五段光影，不是车压黑扫光；点阵车图抠坏了边、车底还留着阴影，演示跨电量段时点阵颜色和整页不同色。\n改法：「剪影扫光」换成「五段光影」，车恢复原侧面插枪图白色光泽+车底倒影，整页背景按电量五段变色；点阵车图重新抠图并把车底阴影整片去掉，点阵收窄只铺车模正下方、点更小更软。\n原理：点阵颜色改随电量连续平滑过渡，跨段时与整页背景同色不打架；演示10%→100%保留。"),
         ("v1.1.25", "2026-12-19",
