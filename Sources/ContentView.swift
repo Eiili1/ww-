@@ -426,11 +426,16 @@ func carImage(_ img: UIImage?, height: CGFloat) -> some View {
 struct HomeCarRoadView: View {
     let dark: Bool
     var body: some View {
-        // 新图比例 1.76:1（旧图 2.07:1）：高 68→78 保持宽度相近，不拉伸
-        carImage(Prefs.isT5 ? CarT5Image.front45
-                 : (dark ? CarFront45Image.front45Dark : CarFront45Image.front45),
-                 height: 78)
-            .frame(width: 150, height: 78)
+        // S5/T5 画布同为660x350、固定150x78框等比适配，两车型显示同尺寸不拉伸；
+        // 深色共用同一张（半透明阴影深底自然变淡，轮下白已清）
+        if let img = Prefs.isT5 ? CarT5Image.front45
+            : (dark ? CarFront45Image.front45Dark : CarFront45Image.front45) {
+            Image(uiImage: img).resizable().aspectRatio(contentMode: .fit)
+                .frame(width: 150, height: 78)
+        } else {
+            Image(systemName: "car.fill").font(.system(size: 60))
+                .foregroundColor(Theme.ink3).frame(width: 150, height: 78)
+        }
     }
 }
 func tireBar(_ kpa: Double?) -> String {
@@ -1896,6 +1901,7 @@ struct ChargeCarAnim: View {
     private var isDots: Bool { fxOn && fxStyle == "dots" && !Prefs.isT5 }
     /// 未插枪未演示时 S5/T5 共用 Yard 新侧面图（无桩）；插枪/演示各用带桩图
     private var isNewSide: Bool { !plugged && !charging && !demo && !isDots }
+    private var isPluggedImg: Bool { !isDots && !isNewSide }
     private var img: UIImage? {
         if Prefs.isT5 { return isNewSide ? CarImages.side : CarT5Image.side }
         // 点阵款用 Yard 新图（左前45°插枪+充电桩，车底阴影已去掉、点阵替代）；
@@ -1906,50 +1912,77 @@ struct ChargeCarAnim: View {
     /// 100% 三位数+百分号比两位数宽，车图收窄到 170 让开百分号；
     /// 两位数时保持 204 原尺寸。跨到满电时平滑收窄，不硬跳。
     private var carWidth: CGFloat { soc >= 99.5 ? 170 : 204 }
-    private var carHeight: CGFloat { isDots ? carWidth * 537 / 1120 : carWidth * 70 / 204 }
+    private var unit: CGFloat { carWidth / 204 }
+    // 固定舞台：不管哪张图，舞台尺寸、车身宽度、胎底落点（groundY）都一样，
+    // 切换充电中/未充电/点阵时车不跳大小、不上下窜。
+    // 原理：三张图内容占比不同——未插枪图车身占满整图宽，插枪图右侧充电桩
+    // 占约8%宽把车身挤小，点阵45°图更高、胎底比侧面图低28pt。以前按整图框
+    // 等宽显示，等于按图框对齐不按车身对齐，所以一切换就变大变小。
+    // 现在按车身对齐：插枪图放大1.085倍补回桩占的宽（车头位置不变，桩探进
+    // 右侧页边距仍在屏内），点阵图收窄并上移让胎底落回同一条线。
+    private var stageH: CGFloat { 97 * unit }
+    private var groundY: CGFloat { 70 * unit }
+    private var imgW: CGFloat {
+        if isDots { return 178 * unit }
+        return isPluggedImg ? carWidth * 1.085 : carWidth
+    }
+    private var imgH: CGFloat {
+        if isDots { return imgW * 537 / 1120 }
+        return isPluggedImg ? 76 * unit : 70 * unit
+    }
+    private var imgX: CGFloat { isDots ? carWidth - imgW : 0 }
+    private var imgY: CGFloat { groundY - imgH }
+    private var variantKey: String {
+        if isDots { return "dots" }
+        if isNewSide { return "side" }
+        return Prefs.isT5 ? "t5plugged" : "plugged"
+    }
     private var accent: Color { ChargeStage.accent(soc: soc, scheme: scheme) }
     /// 点阵色随电量连续平滑过渡（跨段不硬切），与整页五段背景同色不打架
     private var dotAccent: Color { ChargeStage.accentSmooth(soc: soc, scheme: scheme) }
     var body: some View {
         Group {
             if let img {
-                ZStack(alignment: .bottom) {
+                ZStack(alignment: .topLeading) {
                     if fxOn && fxStyle == "dots" {
-                        // 点阵只铺车模正下方：比车身略窄、中心对车身（充电桩在右，略左移），
-                        // 上沿贴轮胎/门槛下沿、下沿只探出胎底一点，不再像一块垫子摊开
+                        // 点阵只铺车模正下方、胎底线以下（倒影区），不压控件
                         Ellipse().fill(dotAccent.opacity(scheme == .dark ? 0.18 : 0.10))
-                            .frame(width: carWidth * 0.92, height: 34).blur(radius: 16)
-                            .offset(x: -6, y: 10)
+                            .frame(width: carWidth * 0.84, height: 30 * unit).blur(radius: 16)
+                            .offset(x: carWidth * 0.10, y: groundY - 4 * unit)
                         ChargeDotMatrix(accent: dotAccent)
-                            .frame(width: carWidth * 0.96, height: 40)
-                            .offset(x: -6, y: 14)
+                            .frame(width: carWidth * 0.88, height: 34 * unit)
+                            .offset(x: carWidth * 0.08, y: groundY - 2 * unit)
                     }
-                    VStack(spacing: 1) {
-                        carLayer(img)
-                        // 倒影：垂直翻转+渐隐+轻微模糊（点阵款不叠倒影，点阵替代；
-                        // T5 侧面图自带地面阴影，不再叠倒影免得影子翻上去）
-                        if !isDots && (!Prefs.isT5 || isNewSide) {
+                    carLayer(img)
+                        .offset(x: imgX, y: imgY)
+                    // 倒影：垂直翻转+渐隐+轻微模糊（点阵款不叠倒影，点阵替代；
+                    // T5 带桩图自带地面阴影，不再叠倒影免得影子翻上去）
+                    if !isDots && (!Prefs.isT5 || isNewSide) {
                         Image(uiImage: img).resizable().aspectRatio(contentMode: .fit)
-                            .frame(width: carWidth, height: carHeight)
+                            .frame(width: imgW, height: imgH)
                             .scaleEffect(x: 1, y: -1)
-                            .frame(height: 26, alignment: .top)
+                            .frame(height: 26 * unit, alignment: .top)
                             .clipped()
                             .mask(LinearGradient(colors: [.black.opacity(0.45), .clear],
                                                  startPoint: .top, endPoint: .bottom))
                             .blur(radius: 1)
-                        }
+                            .offset(x: imgX, y: groundY + 1)
                     }
                 }
+                .frame(width: carWidth, height: stageH, alignment: .topLeading)
+                // 切换只淡入淡出：舞台固定不拉伸、不重影跳变
+                .id(variantKey)
+                .transition(.opacity)
             }
         }
+        .animation(.easeInOut(duration: 0.35), value: variantKey)
         .animation(.easeInOut(duration: 0.6), value: carWidth)
-        .animation(.easeInOut(duration: 0.6), value: fxOn)
         .allowsHitTesting(false)
     }
     @ViewBuilder private func carLayer(_ img: UIImage) -> some View {
         let base = Image(uiImage: img).resizable().aspectRatio(contentMode: .fit)
-            .frame(width: carWidth, height: carHeight)
-            // T5 侧面图保留原图地面阴影，整图不渐隐；S5 带影图底部渐隐融进倒影
+            .frame(width: imgW, height: imgH)
+            // T5 带桩图保留原图地面阴影，整图不渐隐；S5 带影图底部渐隐融进倒影
             .mask(((Prefs.isT5 && !isNewSide) || isDots)
                   ? LinearGradient(colors: [.black, .black],
                                    startPoint: .top, endPoint: .bottom)
@@ -2815,6 +2848,8 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.1.28", "2026-12-19",
+         "问题：充电页车图一切换就变大变小——未插枪车大、插枪车缩一圈、点阵车又高还压控件；主页车图轮子下面有白块。\n改法：充电车图改固定舞台，插枪图放大补回充电桩占的宽度，点阵图收窄上移，三张图车身一样宽、胎底落在同一条线，切换只淡入淡出；主页 S5 车图前杠下唇/前后轮胎外/后门槛下的地面高光白楔压成阴影色。\n原理：以前按整图框等宽对齐，三张图里车身占比不同所以跳；现在按车身对齐。主页与小组件共用同一张图一并干净，S5/T5画布同尺寸、主页固定框显示一样大。"),
         ("v1.1.27", "2026-12-19",
          "问题：充电页未插枪的侧面车图还是旧图。\n改法：换 Yard 新给的 S5 侧面图，白底抠透明、车底地面影去掉，车底倒影仍由页面翻转渐隐接上。\n原理：S5/T5 未插枪共用这一张，插枪/演示的带桩图和点阵45°图都不动。"),
         ("v1.1.26", "2026-12-19",
