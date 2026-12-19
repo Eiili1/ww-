@@ -277,11 +277,25 @@ struct LoginView: View {
     @State private var code = ""
     @State private var showCaptcha = false
     @State private var codeSent = false
+    /// 登录时选车型：默认上次选择（首次按已存车型推断，默认 S5），
+    /// 选择即写同一偏好，进主页直接是所选车型，不用再去设置改。
+    @State private var modelChoice: String = Prefs.isT5 ? "t5" : "s5"
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("登录极狐账号").font(.headline)
             Text("手机号 + 短信验证码，不用密码。发码前要过一次滑块验证。")
                 .font(.subheadline).foregroundColor(Theme.ink3)
+            VStack(alignment: .leading, spacing: 8) {
+                Text("你的车型").font(.subheadline).foregroundColor(Theme.ink2)
+                Picker("车型", selection: $modelChoice) {
+                    Text("阿尔法 S5").tag("s5")
+                    Text("阿尔法 T5").tag("t5")
+                }.pickerStyle(.segmented)
+                .onChange(of: modelChoice) { v in
+                    Prefs.carModelChoice = v
+                    state.syncWidgetSnapshot(car: state.car, reloadNow: true)
+                }
+            }
             field("手机号", text: $state.phone, keyboard: .phonePad)
             if showCaptcha {
                 CaptchaView(onTicket: { ticket in
@@ -293,9 +307,13 @@ struct LoginView: View {
             Button(codeSent ? "重新发送验证码（再过滑块）" : "过滑块并发送验证码") { showCaptcha = true }
                 .buttonStyle(PrimaryButton()).disabled(state.busy || state.phone.count < 11)
             field("短信验证码", text: $code, keyboard: .numberPad)
-            Button("登录") { Task { await state.login(code: code) } }
-                .buttonStyle(PrimaryButton()).disabled(state.busy || code.isEmpty)
+            Button("登录") {
+                Prefs.carModelChoice = modelChoice
+                Task { await state.login(code: code) }
+            }
+            .buttonStyle(PrimaryButton()).disabled(state.busy || code.isEmpty)
         }.card()
+        .onAppear { modelChoice = Prefs.isT5 ? "t5" : "s5" }
     }
 }
 
@@ -2998,7 +3016,7 @@ struct MorePage: View {
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
         ("v1.1.33", "2026-12-19",
-         "问题：新版发布后要自己去「更多→检查更新」才知道；旧更新弹窗是系统大窗，点「稍后」就再也不提示，想更新时反而找不到。\n改法：冷启动自动检查更新，有新版弹紧凑小卡（版本号+更新说明，说明长可滚动），两个选项——「马上更新」跳下载地址，「本版本不再提示」点了这个版本以后打开不再弹、等更新的版本发布才再弹；也可以点空白处只关这一次，下次打开还会提示。「更多→检查更新」手动点不受「不再提示」影响，照样能更新。已是最新、断网查不到都不弹窗打扰；未激活时不弹、不挡激活流程。\n原理：启动时拉公开版本文件比对 build 号，「不再提示」把该 build 记在本机，冷启动只有新版 build 更大才弹；点空白关闭不记任何东西，所以下次还会弹。本版装上后暂时没有更新版，弹窗要等下一版发布时才能看到。"),
+         "问题：新版发布后要自己去「更多→检查更新」才知道；旧更新弹窗是系统大窗，点「稍后」就再也不提示，想更新时反而找不到。\n改法：冷启动自动检查更新，有新版弹紧凑小卡（版本号+更新说明，说明长可滚动），两个选项——「马上更新」跳下载地址，「本版本不再提示」点了这个版本以后打开不再弹、等更新的版本发布才再弹；也可以点空白处只关这一次，下次打开还会提示。「更多→检查更新」手动点不受「不再提示」影响，照样能更新。已是最新、断网查不到都不弹窗打扰；未激活时不弹、不挡激活流程。\n原理：启动时拉公开版本文件比对 build 号，「不再提示」把该 build 记在本机，冷启动只有新版 build 更大才弹；点空白关闭不记任何东西，所以下次还会弹。本版装上后暂时没有更新版，弹窗要等下一版发布时才能看到。\n另加：登录页加车型选择（阿尔法 S5/T5，默认上次选择、首次默认 S5）。问题：以前 T5 车友登录进来默认按 S5 显示，还要去「更多→外观与关于」改一次。改法：登录时直接选车型，进主页车图/车型名/充电页/小组件/3D 全部按所选车型；设置里的车型选择保留，两处写同一偏好、保持一致。原理：选择即写入与设置页相同的车型存储（App Group，小组件同步），登录成功后各页面读的都是这一份。"),
         ("v1.1.32", "2026-12-19",
          "问题：旧 3D 车模前灯/拉手/尾灯一直不对、没验收过，车型选 T5 时 3D 页显示的还是 S5。\n改法：3D 车模整体换成智行车衣工坊的 S5/T5 真模，按车型自动切换，主页小车模同步换；S5 卡钳改绿与实车一致，锁车后视镜真折叠；T5 玻璃改半透明透见内饰、前后灯加自发光，卡钳保持绿（T5 模型无独立镜面部件，锁车不折镜、不假装）。换漆/背景/涂鸦/点车门玻璃车尾控车都保留。\n原理：SceneKit 不能直读 GLB，两个模型离线转换成本软件的内嵌分片格式（材质归 15 类、位置量化+法线压缩），S5 按真车长 4.82 米缩放、后视镜单独分片绑枢轴折叠；几何缓存按车型各一份，切换不串。旧高模分片已从包中移除，包体积不涨反降。实机灯组/玻璃/帧率待确认。\n另修：数据过期点车锁的锁定/解锁弹窗太丑太大、箭头没对准按钮——改紧凑小窗锚定车锁按钮，箭头指按钮、本体在上方不遮胎压底部，锁定/解锁并排，经典页同改。"),
         ("v1.1.31", "2026-12-19",
