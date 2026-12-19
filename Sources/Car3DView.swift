@@ -3,6 +3,49 @@ import SceneKit
 import WidgetKit
 import PhotosUI
 
+/// 部件热点（圆形图标按钮锚点）。具名结构体替代元组，
+/// 减轻 SwiftUI 表达式类型推断负担（v1.1.39 编译超时修复）。
+struct PartHotspot: Identifiable {
+    let id: String
+    let point: CGPoint
+    let visible: Bool
+}
+
+/// 部件圆形图标按钮，独立子视图（原内联在 body 的 ForEach 里，
+/// 条件分支 Group 让编译器 unable to type-check in reasonable time）。
+struct PartHotspotButton: View {
+    let spot: PartHotspot
+    let iconName: String
+    let windowUp: Bool
+    let label: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) { icon }
+            .position(spot.point)
+            .accessibilityLabel(label)
+    }
+
+    private var icon: some View {
+        Group {
+            if spot.id == "trunk" {
+                TrunkIcon(open: false, color: .white)
+                    .frame(width: 22, height: 22)
+            } else if spot.id == "window" {
+                WindowIcon(up: windowUp, color: .white)
+                    .frame(width: 22, height: 22)
+            } else {
+                Image(systemName: iconName)
+            }
+        }
+        .font(.system(size: 15, weight: .semibold))
+        .foregroundColor(.white)
+        .frame(width: 40, height: 40)
+        .background(Color.black.opacity(0.45), in: Circle())
+        .overlay(Circle().stroke(Color.white.opacity(0.35), lineWidth: 1))
+    }
+}
+
 // MARK: - 真 3D 看车（智行工坊 S5/T5 真模 CarModelData，按车型切换，S5 长 4820）
 // 手指上下左右拖动跟随旋转（带惯性），双指缩放；
 // 交互控车融合在车模上：点车门锁/解锁、点/滑玻璃升降车窗、点车尾开后备箱、点车灯提示；
@@ -461,7 +504,7 @@ struct Car3DPage: View {
     // 部件动画（S5）：圆形图标按钮贴部件投影位置，点按镜头推近+部件转动
     @State private var partActionKind = ""
     @State private var partActionToken = 0
-    @State private var hotspots: [(id: String, point: CGPoint, visible: Bool)] = []
+    @State private var hotspots: [PartHotspot] = []
     @State private var partNote = ""
 
     enum ConfirmKind: Identifiable {
@@ -578,31 +621,7 @@ struct Car3DPage: View {
             // 部件圆形图标按钮：贴部件投影位置跟随旋转（S5 专有，
             // T5 源模型无部件分区不显示、不冒充）
             if mode != .draw {
-                ForEach(hotspots.filter(\.visible), id: \.id) { spot in
-                    Button { tapHotspot(spot.id, at: spot.point) } label: {
-                        Group {
-                            if spot.id == "trunk" {
-                                TrunkIcon(open: false, color: .white)
-                                    .frame(width: 22, height: 22)
-                            } else if spot.id == "window" {
-                                WindowIcon(up: !(car?.windowOpen ?? false),
-                                           color: .white)
-                                    .frame(width: 22, height: 22)
-                            } else {
-                                Image(systemName: hotspotIcon(spot.id))
-                            }
-                        }
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundColor(.white)
-                            .frame(width: 40, height: 40)
-                            .background(Color.black.opacity(0.45),
-                                        in: Circle())
-                            .overlay(Circle().stroke(
-                                Color.white.opacity(0.35), lineWidth: 1))
-                    }
-                    .position(spot.point)
-                    .accessibilityLabel(hotspotLabel(spot.id))
-                }
+                hotspotLayer
             }
             if !partNote.isEmpty {
                 VStack {
@@ -684,6 +703,24 @@ struct Car3DPage: View {
         }
     }
 
+    // 部件热点层独立成子视图：v1.1.37/38 内联在 body 里时
+    // ForEach+Button+Group 条件分支让编译器类型推断超时
+    // （unable to type-check in reasonable time），拆出并显式类型后解决
+    private var visibleHotspots: [PartHotspot] {
+        hotspots.filter { (spot: PartHotspot) -> Bool in spot.visible }
+    }
+
+    private var hotspotLayer: some View {
+        ForEach(visibleHotspots) { (spot: PartHotspot) in
+            PartHotspotButton(
+                spot: spot,
+                iconName: hotspotIcon(spot.id),
+                windowUp: !(car?.windowOpen ?? false),
+                label: hotspotLabel(spot.id),
+                action: { tapHotspot(spot.id, at: spot.point) })
+        }
+    }
+
     private var topBar: some View {
         HStack(spacing: 10) {
             Button { dismiss() } label: {
@@ -738,6 +775,111 @@ struct Car3DPage: View {
         }
     }
 
+
+    // MARK: 选择器行子视图（拆出 ForEach 内联复杂表达式，防编译推断超时）
+
+    private func swatchButton(color: Color, name: String,
+                              selected: Bool,
+                              action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 5) {
+                Circle().fill(color)
+                    .frame(width: 28, height: 28)
+                    .overlay(Circle().stroke(
+                        selected ? Theme.mint : overlaySub.opacity(0.55),
+                        lineWidth: selected ? 2.5 : 1))
+                Text(name).font(.caption2)
+                    .foregroundColor(selected ? overlayInk : overlaySub)
+            }
+        }
+    }
+
+    private func bgPickerRow(_ bg: Car3DBackground) -> some View {
+        let selected: Bool =
+            background.resolved(systemDark: scheme == .dark) == bg
+        return Button {
+            backgroundIndex = bg.rawValue
+            withAnimation(.easeOut(duration: 0.18)) { showBgPicker = false }
+        } label: {
+            HStack(spacing: 10) {
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(LinearGradient(colors: bgThumbColors(bg),
+                                         startPoint: .top, endPoint: .bottom))
+                    .frame(width: 44, height: 28)
+                    .overlay(RoundedRectangle(cornerRadius: 6)
+                        .stroke(overlaySub.opacity(0.4), lineWidth: 0.5))
+                Text(bg.title).font(.subheadline.weight(.medium))
+                    .foregroundColor(overlayInk)
+                Spacer()
+                if selected {
+                    Image(systemName: "checkmark")
+                        .font(.footnote.weight(.bold))
+                        .foregroundColor(Theme.mint)
+                }
+            }
+            .padding(.horizontal, 10).padding(.vertical, 7)
+            .contentShape(Rectangle())
+        }
+    }
+
+    private func lightEnvButton(_ env: Car3DLightEnv) -> some View {
+        let selected: Bool = lightEnvIndex == env.id
+        return Button { lightEnvIndex = env.id } label: {
+            HStack(spacing: 5) {
+                Image(systemName: env.icon)
+                    .font(.system(size: 13, weight: .semibold))
+                Text(env.title).font(.caption.weight(.semibold))
+            }
+            .foregroundColor(selected ? .white : overlayInk)
+            .padding(.horizontal, 12).padding(.vertical, 8)
+            .background(selected ? Theme.mint : overlayInk.opacity(0.10),
+                        in: Capsule())
+        }
+    }
+
+    private func skinButton(_ skin: CarSkin) -> some View {
+        let selected: Bool = skinIndex == skin.id
+        return Button { skinIndex = skin.id } label: {
+            VStack(spacing: 4) {
+                RoundedRectangle(cornerRadius: 10)
+                    .fill(LinearGradient(colors: skin.preview,
+                                         startPoint: .topLeading,
+                                         endPoint: .bottomTrailing))
+                    .frame(width: 52, height: 34)
+                    .overlay(RoundedRectangle(cornerRadius: 10)
+                        .stroke(selected ? Theme.mint
+                                         : overlaySub.opacity(0.45),
+                                lineWidth: selected ? 2.5 : 1))
+                Text(skin.name).font(.caption2)
+                    .foregroundColor(selected ? overlayInk : overlaySub)
+            }
+        }
+    }
+
+    private func brushButton(index: Int, color: BrushColor) -> some View {
+        let selected: Bool = brushIndex == index
+        return Button { brushIndex = index } label: {
+            Circle().fill(color.color)
+                .frame(width: 30, height: 30)
+                .overlay(Circle().stroke(
+                    selected ? Theme.mint : overlaySub.opacity(0.55),
+                    lineWidth: selected ? 2.5 : 1))
+        }
+    }
+
+    private func stickerButton(_ stickerText: String) -> some View {
+        let selected: Bool = sticker == stickerText
+        return Button {
+            sticker = selected ? nil : stickerText
+        } label: {
+            Text(stickerText).font(.system(size: 20, weight: .bold))
+                .frame(width: 38, height: 34)
+                .foregroundColor(selected ? .white : overlayInk)
+                .background(selected ? Theme.mint : overlayInk.opacity(0.08))
+                .cornerRadius(10)
+        }
+    }
+
     private var bottomPanel: some View {
         VStack(alignment: .leading, spacing: 12) {
             if mode == .draw {
@@ -762,20 +904,27 @@ struct Car3DPage: View {
         .opacity(0.94)
     }
 
+    private static let customizeTabTitles: [String] =
+        ["车漆", "卡钳·轮毂", "灯光", "彩绘"]
+
+    private func customizeTabButton(index: Int, title: String) -> some View {
+        let selected: Bool = customizeTab == index
+        return Button { customizeTab = index } label: {
+            Text(title).font(.caption.weight(.semibold))
+                .lineLimit(1).minimumScaleFactor(0.8)
+                .foregroundColor(selected ? .white : overlayInk)
+                .frame(maxWidth: .infinity).padding(.vertical, 6)
+                .background(selected ? Theme.mint : overlayInk.opacity(0.10),
+                            in: Capsule())
+        }
+    }
+
     private var customizeTabs: some View {
         // 四页签等宽一屏全显：每签占满一份宽，不靠内容宽+Spacer 挤裁
         HStack(spacing: 6) {
-            ForEach(Array(["车漆", "卡钳·轮毂", "灯光", "彩绘"].enumerated()),
-                    id: \.offset) { i, title in
-                Button { customizeTab = i } label: {
-                    Text(title).font(.caption.weight(.semibold))
-                        .lineLimit(1).minimumScaleFactor(0.8)
-                        .foregroundColor(customizeTab == i ? .white : overlayInk)
-                        .frame(maxWidth: .infinity).padding(.vertical, 6)
-                        .background(customizeTab == i
-                                    ? Theme.mint : overlayInk.opacity(0.10),
-                                    in: Capsule())
-                }
+            ForEach(Self.customizeTabTitles.indices, id: \.self) { (i: Int) in
+                customizeTabButton(index: i,
+                                   title: Self.customizeTabTitles[i])
             }
         }
     }
@@ -786,33 +935,8 @@ struct Car3DPage: View {
             Spacer()
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 2) {
-                    ForEach(Car3DBackground.pickerCases) { bg in
-                        Button {
-                            backgroundIndex = bg.rawValue
-                            withAnimation(.easeOut(duration: 0.18)) {
-                                showBgPicker = false
-                            }
-                        } label: {
-                            HStack(spacing: 10) {
-                                RoundedRectangle(cornerRadius: 6)
-                                    .fill(LinearGradient(
-                                        colors: bgThumbColors(bg),
-                                        startPoint: .top, endPoint: .bottom))
-                                    .frame(width: 44, height: 28)
-                                    .overlay(RoundedRectangle(cornerRadius: 6)
-                                        .stroke(overlaySub.opacity(0.4), lineWidth: 0.5))
-                                Text(bg.title).font(.subheadline.weight(.medium))
-                                    .foregroundColor(overlayInk)
-                                Spacer()
-                                if background.resolved(systemDark: scheme == .dark) == bg {
-                                    Image(systemName: "checkmark")
-                                        .font(.footnote.weight(.bold))
-                                        .foregroundColor(Theme.mint)
-                                }
-                            }
-                            .padding(.horizontal, 10).padding(.vertical, 7)
-                            .contentShape(Rectangle())
-                        }
+                    ForEach(Car3DBackground.pickerCases) { (bg: Car3DBackground) in
+                        bgPickerRow(bg)
                     }
                 }
                 .padding(6)
@@ -880,21 +1004,10 @@ struct Car3DPage: View {
             Text("卡钳颜色").font(.caption).foregroundColor(overlaySub)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 14) {
-                    ForEach(carCalipers) { c in
-                        Button { caliperIndex = c.id } label: {
-                            VStack(spacing: 5) {
-                                Circle().fill(c.color)
-                                    .frame(width: 28, height: 28)
-                                    .overlay(Circle().stroke(
-                                        caliperIndex == c.id
-                                            ? Theme.mint
-                                            : overlaySub.opacity(0.55),
-                                        lineWidth: caliperIndex == c.id
-                                            ? 2.5 : 1))
-                                Text(c.name).font(.caption2)
-                                    .foregroundColor(caliperIndex == c.id
-                                                     ? overlayInk : overlaySub)
-                            }
+                    ForEach(carCalipers) { (c: CarCaliper) in
+                        swatchButton(color: c.color, name: c.name,
+                                     selected: caliperIndex == c.id) {
+                            caliperIndex = c.id
                         }
                     }
                 }
@@ -903,21 +1016,10 @@ struct Car3DPage: View {
             Text("轮毂颜色").font(.caption).foregroundColor(overlaySub)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 14) {
-                    ForEach(carWheelStyles) { w in
-                        Button { wheelIndex = w.id } label: {
-                            VStack(spacing: 5) {
-                                Circle().fill(w.color)
-                                    .frame(width: 28, height: 28)
-                                    .overlay(Circle().stroke(
-                                        wheelIndex == w.id
-                                            ? Theme.mint
-                                            : overlaySub.opacity(0.55),
-                                        lineWidth: wheelIndex == w.id
-                                            ? 2.5 : 1))
-                                Text(w.name).font(.caption2)
-                                    .foregroundColor(wheelIndex == w.id
-                                                     ? overlayInk : overlaySub)
-                            }
+                    ForEach(carWheelStyles) { (w: CarWheelStyle) in
+                        swatchButton(color: w.color, name: w.name,
+                                     selected: wheelIndex == w.id) {
+                            wheelIndex = w.id
                         }
                     }
                 }
@@ -933,21 +1035,8 @@ struct Car3DPage: View {
             Text("灯光环境（与右上角背景切换分开）")
                 .font(.caption).foregroundColor(overlaySub)
             HStack(spacing: 10) {
-                ForEach(Car3DLightEnv.allCases) { env in
-                    Button { lightEnvIndex = env.id } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: env.icon)
-                                .font(.system(size: 13, weight: .semibold))
-                            Text(env.title)
-                                .font(.caption.weight(.semibold))
-                        }
-                        .foregroundColor(lightEnvIndex == env.id
-                                         ? .white : overlayInk)
-                        .padding(.horizontal, 12).padding(.vertical, 8)
-                        .background(lightEnvIndex == env.id
-                                    ? Theme.mint : overlayInk.opacity(0.10),
-                                    in: Capsule())
-                    }
+                ForEach(Car3DLightEnv.allCases) { (env: Car3DLightEnv) in
+                    lightEnvButton(env)
                 }
                 Spacer()
             }
@@ -957,17 +1046,10 @@ struct Car3DPage: View {
     private var paintRow: some View {
         ScrollView(.horizontal, showsIndicators: false) {
         HStack(spacing: 16) {
-            ForEach(carPaints) { p in
-                Button { paintIndex = p.id } label: {
-                    VStack(spacing: 5) {
-                        Circle().fill(p.color)
-                            .frame(width: 28, height: 28)
-                            .overlay(Circle().stroke(
-                                paintIndex == p.id ? Theme.mint : overlaySub.opacity(0.55),
-                                lineWidth: paintIndex == p.id ? 2.5 : 1))
-                        Text(p.name).font(.caption2)
-                            .foregroundColor(paintIndex == p.id ? overlayInk : overlaySub)
-                    }
+            ForEach(carPaints) { (paintOption: CarPaint) in
+                swatchButton(color: paintOption.color, name: paintOption.name,
+                             selected: paintIndex == paintOption.id) {
+                    paintIndex = paintOption.id
                 }
             }
         }
@@ -980,26 +1062,8 @@ struct Car3DPage: View {
             Text("彩绘（自有图案 + 相册选图）").font(.caption).foregroundColor(overlaySub)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 10) {
-                    ForEach(carSkins) { skin in
-                        Button { skinIndex = skin.id } label: {
-                            VStack(spacing: 4) {
-                                RoundedRectangle(cornerRadius: 10)
-                                    .fill(LinearGradient(
-                                        colors: skin.preview,
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing))
-                                    .frame(width: 52, height: 34)
-                                    .overlay(RoundedRectangle(cornerRadius: 10)
-                                        .stroke(skinIndex == skin.id
-                                                ? Theme.mint
-                                                : overlaySub.opacity(0.45),
-                                                lineWidth: skinIndex == skin.id
-                                                    ? 2.5 : 1))
-                                Text(skin.name).font(.caption2)
-                                    .foregroundColor(skinIndex == skin.id
-                                                     ? overlayInk : overlaySub)
-                            }
-                        }
+                    ForEach(carSkins) { (skin: CarSkin) in
+                        skinButton(skin)
                     }
                     // 相册选图：任意图片当皮肤（大花袄/照片/纹理都行）。
                     // 已有图时点它直接恢复上次图；选了它之后下方
@@ -1098,14 +1162,8 @@ struct Car3DPage: View {
             skinRow
             customImageControls
             HStack(spacing: 12) {
-                ForEach(Array(brushColors.enumerated()), id: \.offset) { i, c in
-                    Button { brushIndex = i } label: {
-                        Circle().fill(c.color)
-                            .frame(width: 30, height: 30)
-                            .overlay(Circle().stroke(
-                                brushIndex == i ? Theme.mint : overlaySub.opacity(0.55),
-                                lineWidth: brushIndex == i ? 2.5 : 1))
-                    }
+                ForEach(brushColors.indices, id: \.self) { (i: Int) in
+                    brushButton(index: i, color: brushColors[i])
                 }
                 Spacer()
                 Button(role: .destructive) {
@@ -1122,14 +1180,8 @@ struct Car3DPage: View {
             }
             HStack(spacing: 10) {
                 Text("贴纸").font(.caption).foregroundColor(overlaySub)
-                ForEach(stickerOptions, id: \.self) { st in
-                    Button { sticker = (sticker == st ? nil : st) } label: {
-                        Text(st).font(.system(size: 20, weight: .bold))
-                            .frame(width: 38, height: 34)
-                            .foregroundColor(sticker == st ? .white : overlayInk)
-                            .background(sticker == st ? Theme.mint : overlayInk.opacity(0.08))
-                            .cornerRadius(10)
-                    }
+                ForEach(stickerOptions, id: \.self) { (st: String) in
+                    stickerButton(st)
                 }
                 Spacer()
                 if !graffitiNote.isEmpty {
@@ -1350,7 +1402,7 @@ struct CarSceneView: UIViewRepresentable {
     var saveToken: Int = 0
     var partActionKind: String = ""
     var partActionToken: Int = 0
-    var onHotspots: ([(id: String, point: CGPoint, visible: Bool)]) -> Void = { _ in }
+    var onHotspots: ([PartHotspot]) -> Void = { _ in }
     var onPartTap: (String, CGPoint) -> Void
     var onWindowSwipe: (Bool, CGPoint) -> Void
     var onGraffitiSaved: () -> Void
@@ -1934,8 +1986,8 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             let pt = CGPoint(x: CGFloat(proj.x), y: CGFloat(proj.y))
             let inBounds = pt.x > 24 && pt.x < v.bounds.width - 24
                 && pt.y > 70 && pt.y < v.bounds.height - 210
-            return (id: id, point: pt,
-                    visible: facing && inBounds && proj.z < 1)
+            return PartHotspot(id: id, point: pt,
+                               visible: facing && inBounds && proj.z < 1)
         }
         p.onHotspots(spots)
     }
