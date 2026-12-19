@@ -26,7 +26,7 @@ let carPaints: [CarPaint] = [
 /// 3D 页背景档位（悬浮按钮循环切换，AppStorage 记住）
 /// 程序化渐变 + 光效绘制：极光带 / 星野 / 落日光晕
 enum Car3DBackground: Int, CaseIterable, Identifiable {
-    case sunset, mist, deepSpace, lightHall
+    case sunset, mist, deepSpace, lightHall, aurora
     var id: Int { rawValue }
     var title: String {
         switch self {
@@ -34,6 +34,7 @@ enum Car3DBackground: Int, CaseIterable, Identifiable {
         case .mist: return "雾面场景"
         case .deepSpace: return "纯黑展厅"
         case .lightHall: return "浅色展厅"
+        case .aurora: return "五段光影"
         }
     }
     var icon: String {
@@ -42,11 +43,12 @@ enum Car3DBackground: Int, CaseIterable, Identifiable {
         case .mist: return "cloud.fog.fill"
         case .deepSpace: return "sparkles"
         case .lightHall: return "sun.max.fill"
+        case .aurora: return "bolt.fill"
         }
     }
     func resolved(systemDark: Bool) -> Car3DBackground { self }
     /// 渐变三色 + 反射地面色 + 是否深色（环境反射强度用）
-    func palette(systemDark: Bool)
+    func palette(systemDark: Bool, soc: Double? = nil)
         -> (top: UIColor, mid: UIColor, bot: UIColor, floor: UIColor, dark: Bool) {
         func c(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat) -> UIColor {
             UIColor(red: r, green: g, blue: b, alpha: 1)
@@ -66,6 +68,27 @@ enum Car3DBackground: Int, CaseIterable, Identifiable {
         case .lightHall:
             return (c(0.82, 0.87, 0.92), c(0.93, 0.95, 0.96),
                     c(0.78, 0.81, 0.84), c(0.78, 0.81, 0.84), false)
+        case .aurora:
+            // 五段光影（与充电页 ChargeBgLight 同口径）：按当前电量段取色，
+            // 深色深底+段色光幕、浅色段色淡染；地面色与光影下部融合，
+            // 白车靠轮廓光/倒影与背景分开，不糊。
+            let stage = ChargeStage.index(soc: soc)
+            let deep: [(CGFloat, CGFloat, CGFloat)] = [
+                (0.20, 0.04, 0.03), (0.20, 0.10, 0.02), (0.02, 0.10, 0.22),
+                (0.13, 0.05, 0.22), (0.02, 0.16, 0.18)]
+            let glow: [(CGFloat, CGFloat, CGFloat)] = [
+                (1.00, 0.45, 0.25), (1.00, 0.65, 0.30), (0.35, 0.75, 1.00),
+                (0.75, 0.55, 1.00), (0.30, 1.00, 0.70)]
+            let d = deep[stage], g = glow[stage]
+            if systemDark {
+                return (c(d.0, d.1, d.2), c(g.0 * 0.35, g.1 * 0.35, g.2 * 0.35),
+                        c(0.01, 0.01, 0.01), c(d.0 * 0.45, d.1 * 0.45, d.2 * 0.45), true)
+            }
+            return (c(0.97, 0.97, 0.98),
+                    c(1 - (1 - g.0) * 0.22, 1 - (1 - g.1) * 0.22, 1 - (1 - g.2) * 0.22),
+                    c(1 - (1 - g.0) * 0.14, 1 - (1 - g.1) * 0.14, 1 - (1 - g.2) * 0.14),
+                    c(1 - (1 - g.0) * 0.14, 1 - (1 - g.1) * 0.14, 1 - (1 - g.2) * 0.14),
+                    false)
         }
     }
 }
@@ -112,8 +135,8 @@ struct Car3DPage: View {
     @EnvironmentObject var state: AppState
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dismiss) private var dismiss
-    @AppStorage("car3d.paint.v2") private var paintIndex = 1
-    @AppStorage("car3d.background.v4") private var backgroundIndex = Car3DBackground.sunset.rawValue
+    @AppStorage("car3d.paint.v3") private var paintIndex = 1
+    @AppStorage("car3d.background.v5") private var backgroundIndex = Car3DBackground.aurora.rawValue
     @State private var mode: Car3DMode = .rotate
     @State private var confirm: ConfirmKind?
     @State private var confirmPoint: CGPoint = .zero // 点击部位屏幕坐标，弹窗锚点
@@ -139,7 +162,7 @@ struct Car3DPage: View {
         carPaints[min(max(paintIndex, 0), carPaints.count - 1)]
     }
     private var background: Car3DBackground {
-        Car3DBackground(rawValue: backgroundIndex) ?? .sunset
+        Car3DBackground(rawValue: backgroundIndex) ?? .aurora
     }
     /// 悬浮控件前景跟随当前 3D 背景明暗（浅色展厅深字、夜景白字），
     /// 不能写死白字：浅色背景下返回/模式/芯片全看不见（实测）。
@@ -159,6 +182,11 @@ struct Car3DPage: View {
     // 返回 / 模式 / 颜色 / 状态芯片全部液态玻璃悬浮在车模上。
     var body: some View {
         ZStack {
+            // 五段光影：复用充电页整页光影（同配色/同漂移呼吸动画），
+            // SceneKit 背景透明透出这一层，车模/倒影在上层
+            if background == .aurora {
+                ChargeBgLight(soc: car?.soc).ignoresSafeArea()
+            }
             CarSceneView(paint: paint.ui,
                          background: background,
                          systemDark: scheme == .dark,
@@ -169,6 +197,7 @@ struct Car3DPage: View {
                          locked: car?.locked ?? true,
                          windowOpen: car?.windowOpen ?? false,
                          charging: car?.charging ?? false,
+                         soc: car?.soc,
                          clearToken: clearToken,
                          onPartTap: { handlePartTap($0, at: $1) },
                          onWindowSwipe: { open, pt in
@@ -457,6 +486,7 @@ struct CarSceneView: UIViewRepresentable {
     var locked: Bool
     var windowOpen: Bool
     var charging: Bool
+    var soc: Double? = nil
     var clearToken: Int
     var onPartTap: (String, CGPoint) -> Void
     var onWindowSwipe: (Bool, CGPoint) -> Void
@@ -518,11 +548,11 @@ enum CarSceneCache {
     static func prewarm() {
         guard cachedView == nil else { return }
         let defaults = UserDefaults.standard
-        let paintIndex = defaults.object(forKey: "car3d.paint.v2") as? Int ?? 1
+        let paintIndex = defaults.object(forKey: "car3d.paint.v3") as? Int ?? 1
         let paint = carPaints[min(max(paintIndex, 0), carPaints.count - 1)]
-        let bgIndex = defaults.object(forKey: "car3d.background.v4") as? Int
-            ?? Car3DBackground.sunset.rawValue
-        let background = Car3DBackground(rawValue: bgIndex) ?? .sunset
+        let bgIndex = defaults.object(forKey: "car3d.background.v5") as? Int
+            ?? Car3DBackground.aurora.rawValue
+        let background = Car3DBackground(rawValue: bgIndex) ?? .aurora
         let systemDark = UITraitCollection.current.userInterfaceStyle == .dark
         let cached = obtain()
         cached.view.frame = UIScreen.main.bounds
@@ -576,7 +606,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     /// 已应用的背景档位/车漆：apply 每次 SwiftUI 更新都会被调用，
     /// 背景/车漆没变就不能重生成渐变图、重设场景背景（以前每帧都生成
     /// 2 张 512x256 渐变图，是进页卡顿的一部分）
-    private var appliedStyle: Car3DBackground?
+    private var appliedStyle: String?
     private var appliedPaintKey: String?
     /// 渐变图按档位缓存（深/浅各一份），全进程只生成一次
     private static var gradientCache: [String: UIImage] = [:]
@@ -710,11 +740,17 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         }
         // 背景档位没变不重生成/重设渐变图与地面色
         let style = p.background.resolved(systemDark: p.systemDark)
-        if appliedStyle != style {
-            appliedStyle = style
-            let palette = style.palette(systemDark: p.systemDark)
-            let env = gradientImage(palette, style: style)
-            scene.background.contents = env
+        // 五段光影随电量段换色：段变了才重设环境图/地面色
+        let styleKey = style == .aurora
+            ? "aurora-\(ChargeStage.index(soc: p.soc))-\(p.systemDark)"
+            : "\(style.rawValue)-\(p.systemDark)"
+        if appliedStyle != styleKey {
+            appliedStyle = styleKey
+            let palette = style.palette(systemDark: p.systemDark, soc: p.soc)
+            let env = gradientImage(palette, style: style, key: styleKey)
+            // 五段光影背景由 SwiftUI 层 ChargeBgLight 动画绘制，
+            // 场景背景透明透出；其余档位用渐变图作背景
+            scene.background.contents = style == .aurora ? nil : env
             scene.lightingEnvironment.contents = env
             scene.lightingEnvironment.intensity = palette.dark ? 0.85 : 0.65
             // 地面颜色跟随背景档位，与渐变下部融合
@@ -738,8 +774,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     private func gradientImage(
         _ palette: (top: UIColor, mid: UIColor, bot: UIColor,
                     floor: UIColor, dark: Bool),
-        style: Car3DBackground) -> UIImage {
-        let key = "\(style.rawValue)-\(palette.dark)"
+        style: Car3DBackground, key: String) -> UIImage {
         if let cached = Self.gradientCache[key] { return cached }
         let img = renderGradientImage(palette, style: style)
         Self.gradientCache[key] = img
@@ -783,6 +818,18 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             switch style {
             case .deepSpace, .lightHall:
                 break
+            case .aurora:
+                // 环境反射用段色柔光带（背景本体是 SwiftUI 动画层，
+                // 这张图只作车漆反射/环境光，色相与光影一致）
+                for (i, y) in [0.30, 0.48, 0.66].enumerated() {
+                    let w = size.width * (1.15 - CGFloat(i) * 0.14)
+                    let h: CGFloat = 52
+                    g.setFillColor(palette.mid
+                        .withAlphaComponent(palette.dark ? 0.55 : 0.35).cgColor)
+                    g.fillEllipse(in: CGRect(
+                        x: size.width * (i % 2 == 0 ? 0.08 : 0.30) - w / 2,
+                        y: size.height * y - h / 2, width: w, height: h))
+                }
             case .mist:
                 // 横向雾带: 多层半透明椭圆雾团, 远近错落
                 var seed: UInt64 = 0x2545F4914F6CDD1D
