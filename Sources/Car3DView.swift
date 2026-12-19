@@ -1,6 +1,7 @@
 import SwiftUI
 import SceneKit
 import WidgetKit
+import PhotosUI
 
 // MARK: - 真 3D 看车（智行工坊 S5/T5 真模 CarModelData，按车型切换，S5 长 4820）
 // 手指上下左右拖动跟随旋转（带惯性），双指缩放；
@@ -174,13 +175,16 @@ enum CarSkinShader {
     static let geometry = """
     #pragma declarations
     varying vec3 vCarPos;
+    varying vec3 vCarNormal;
     #pragma body
     vCarPos = _geometry.position.xyz;
+    vCarNormal = _geometry.normal.xyz;
     """
 
     static let surface = """
     #pragma declarations
     varying vec3 vCarPos;
+    varying vec3 vCarNormal;
     float wHash(vec3 p) {
         return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453);
     }
@@ -269,11 +273,57 @@ enum CarSkinShader {
     }
     #pragma arguments
     float skinId;
+    float skinScale;
+    sampler2D skinTex;
     #pragma body
-    if (skinId > 0.5) {
+    if (skinId > 6.5) {
+        // 相册图皮肤（id 7）：无 UV，三平面投影采样——按法线方向
+        // 在侧面(x,y)/顶面(x,z)/前后(z,y)三组坐标间加权混合，
+        // 接缝只出现在曲面过渡带且被权重抹平，是无 UV 下
+        // 接缝最不明显的方案。skinScale = 每米平铺次数，调图案大小。
+        vec3 w = pow(abs(normalize(vCarNormal)), vec3(4.0));
+        w /= (w.x + w.y + w.z);
+        vec3 cSide = texture2D(skinTex,
+            vec2(vCarPos.x, -vCarPos.y) * skinScale).rgb;
+        vec3 cTop = texture2D(skinTex,
+            vec2(vCarPos.x, vCarPos.z) * skinScale).rgb;
+        vec3 cEnd = texture2D(skinTex,
+            vec2(vCarPos.z, -vCarPos.y) * skinScale).rgb;
+        _surface.diffuse.rgb = cEnd * w.x + cTop * w.y + cSide * w.z;
+    } else if (skinId > 0.5) {
         _surface.diffuse.rgb = wSkinColor(vCarPos, skinId);
     }
     """
+}
+
+/// 相册图皮肤存储：选的图压缩后只存本机 Documents，不上传。
+/// 退出重进记住；切预设皮肤/原车漆后图还在，再点相册图恢复。
+enum PhotoSkinStore {
+    static let skinId = 7
+    private static var url: URL {
+        FileManager.default.urls(for: .documentDirectory,
+                                 in: .userDomainMask)[0]
+            .appendingPathComponent("car3d-photo-skin.jpg")
+    }
+    static func load() -> UIImage? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        return UIImage(data: data)
+    }
+    /// 压到长边 ≤1024 的 JPEG 存本机，返回存好的图
+    @discardableResult
+    static func save(_ image: UIImage) -> UIImage? {
+        let maxSide: CGFloat = 1024
+        let scale = min(1, maxSide / max(image.size.width, image.size.height))
+        let size = CGSize(width: image.size.width * scale,
+                          height: image.size.height * scale)
+        let resized = UIGraphicsImageRenderer(size: size).image { _ in
+            image.draw(in: CGRect(origin: .zero, size: size))
+        }
+        guard let data = resized.jpegData(compressionQuality: 0.85),
+              (try? data.write(to: url, options: .atomic)) != nil
+        else { return nil }
+        return resized
+    }
 }
 
 // 涂鸦 3D 笔触点（车身表面坐标，持久化）
@@ -292,6 +342,11 @@ struct Car3DPage: View {
     @AppStorage("car3d.paint.v3") private var paintIndex = 1
     @AppStorage("car3d.background.v5") private var backgroundIndex = Car3DBackground.aurora.rawValue
     @AppStorage("car3d.skin.v1") private var skinIndex = 0
+    @AppStorage("car3d.photoSkinScale.v1") private var photoSkinScale = 1.0
+    @State private var photoSkinImage: UIImage?
+    @State private var photoSkinVersion = 0
+    @State private var showPhotoPicker = false
+    @State private var pickerItem: PhotosPickerItem?
     @State private var mode: Car3DMode = .viewControl
     @State private var saveToken = 0
     @State private var customNote = ""
@@ -358,6 +413,8 @@ struct Car3DPage: View {
                          soc: car?.soc,
                          clearToken: clearToken,
                          skinIndex: skinIndex,
+                         photoSkinScale: photoSkinScale,
+                         photoSkinVersion: photoSkinVersion,
                          saveToken: saveToken,
                          onPartTap: { handlePartTap($0, at: $1) },
                          onWindowSwipe: { open, pt in
@@ -395,6 +452,31 @@ struct Car3DPage: View {
         .onAppear {
             state.immersive3D = true
             customExists = CustomCarImage.exists(isT5: Prefs.isT5)
+            if photoSkinImage == nil {
+                photoSkinImage = PhotoSkinStore.load()
+            }
+            // 记住的是相册皮肤但图没了（被清过）：退回原车漆，
+            // 不让车身贴一张不存在的图
+            if skinIndex == PhotoSkinStore.skinId && photoSkinImage == nil {
+                skinIndex = 0
+            }
+        }
+        .photosPicker(isPresented: $showPhotoPicker,
+                      selection: $pickerItem, matching: .images)
+        .onChange(of: pickerItem) { _, item in
+            guard let item else { return }
+            Task {
+                guard let data = try? await item.loadTransferable(type: Data.self),
+                      let img = UIImage(data: data),
+                      let saved = PhotoSkinStore.save(img)
+                else { return }
+                await MainActor.run {
+                    photoSkinImage = saved
+                    photoSkinVersion += 1
+                    skinIndex = PhotoSkinStore.skinId
+                    pickerItem = nil
+                }
+            }
         }
         .onDisappear { state.immersive3D = false }
         // 确认弹窗跟随点击部位：隐形锚点放在点击处上方 18pt，
@@ -533,8 +615,60 @@ struct Car3DPage: View {
                             }
                         }
                     }
+                    // 相册选图：任意图片当皮肤（大花袄/照片/纹理都行）。
+                    // 已有图时点它直接恢复上次图；选了它之后下方
+                    // 出现图案大小滑杆和「换一张」。
+                    Button {
+                        if photoSkinImage != nil {
+                            skinIndex = PhotoSkinStore.skinId
+                        } else {
+                            showPhotoPicker = true
+                        }
+                    } label: {
+                        VStack(spacing: 4) {
+                            Group {
+                                if let img = photoSkinImage {
+                                    Image(uiImage: img)
+                                        .resizable().scaledToFill()
+                                } else {
+                                    ZStack {
+                                        Color.white.opacity(0.10)
+                                        Image(systemName: "photo.badge.plus")
+                                            .foregroundColor(overlayInk)
+                                    }
+                                }
+                            }
+                            .frame(width: 52, height: 34)
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                            .overlay(RoundedRectangle(cornerRadius: 10)
+                                .stroke(skinIndex == PhotoSkinStore.skinId
+                                        ? Theme.mint
+                                        : overlaySub.opacity(0.45),
+                                        lineWidth: skinIndex == PhotoSkinStore.skinId
+                                            ? 2.5 : 1))
+                            Text("相册选图").font(.caption2)
+                                .foregroundColor(skinIndex == PhotoSkinStore.skinId
+                                                 ? overlayInk : overlaySub)
+                        }
+                    }
                 }
                 .padding(.vertical, 2)
+            }
+            if skinIndex == PhotoSkinStore.skinId {
+                HStack(spacing: 10) {
+                    Text("图案大小").font(.caption).foregroundColor(overlaySub)
+                    // 滑杆是平铺密度：往右图案越小越密，
+                    // 显示值取倒数让「大」对应大图案
+                    Slider(value: Binding(
+                        get: { 1.0 / photoSkinScale },
+                        set: { photoSkinScale = 1.0 / $0 }),
+                           in: 0.34...4.0).tint(Theme.mint)
+                    Button("换一张") { showPhotoPicker = true }
+                        .font(.caption.weight(.semibold))
+                        .foregroundColor(Theme.mint)
+                }
+                Text("图片只存本机，不上传")
+                    .font(.caption2).foregroundColor(overlaySub)
             }
         }
     }
@@ -724,6 +858,8 @@ struct CarSceneView: UIViewRepresentable {
     var soc: Double? = nil
     var clearToken: Int
     var skinIndex: Int = 0
+    var photoSkinScale: Double = 1.0
+    var photoSkinVersion: Int = 0
     var saveToken: Int = 0
     var onPartTap: (String, CGPoint) -> Void
     var onWindowSwipe: (Bool, CGPoint) -> Void
@@ -796,11 +932,13 @@ enum CarSceneCache {
         cached.view.frame = UIScreen.main.bounds
         cached.coordinator.attach(view: cached.view, clearToken: 0)
         let skinIndex = defaults.object(forKey: "car3d.skin.v1") as? Int ?? 0
+        let photoScale = defaults.object(forKey: "car3d.photoSkinScale.v1")
+            as? Double ?? 1.0
         cached.coordinator.apply(CarSceneView(
             paint: paint, background: background, systemDark: systemDark,
             mode: .viewControl, brushIndex: 0, brushSize: 8, sticker: nil,
             locked: true, windowOpen: false, charging: false, clearToken: 0,
-            skinIndex: skinIndex,
+            skinIndex: skinIndex, photoSkinScale: photoScale,
             onPartTap: { _, _ in }, onWindowSwipe: { _, _ in },
             onGraffitiSaved: {}))
         // 预渲染一帧：prepare 预编译 shader/上传贴图，snapshot 走完整
@@ -845,6 +983,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     private var lastClearToken = 0
     private var lastSaveToken = 0
     private var appliedSkinIndex: Int?
+    private var appliedPhotoVersion: Int?
     /// 已应用的背景档位/车漆：apply 每次 SwiftUI 更新都会被调用，
     /// 背景/车漆没变就不能重生成渐变图、重设场景背景（以前每帧都生成
     /// 2 张 512x256 渐变图，是进页卡顿的一部分）
@@ -860,6 +999,14 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     private var builtIsT5: Bool?
     private let modelNode = SCNNode()
     private var graffiti: [GraffitiPoint3D] = []
+    /// 没选相册图时的占位纹理：着色器声明了 skinTex 就必须绑一张，
+    /// 否则编译/绑定可能出问题；skinId≠7 时采样结果不用
+    private static let dummySkinImage: UIImage = {
+        UIGraphicsImageRenderer(size: CGSize(width: 2, height: 2)).image { ctx in
+            UIColor.white.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 2, height: 2))
+        }
+    }()
 
     // MARK: 建场景
 
@@ -1000,8 +1147,22 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             bodyMaterial.setValue(NSNumber(value: Float(p.skinIndex)),
                                   forKey: "skinId")
         }
+        bodyMaterial.setValue(NSNumber(value: Float(p.photoSkinScale)),
+                              forKey: "skinScale")
+        // 相册图纹理：版本变了（新选图/重建材质）才重设；
+        // 图从本机存储读，保存车图离屏渲染共用同一材质自动带上
+        if appliedPhotoVersion != p.photoSkinVersion {
+            appliedPhotoVersion = p.photoSkinVersion
+            let img = PhotoSkinStore.load() ?? Self.dummySkinImage
+            let prop = SCNMaterialProperty(contents: img)
+            prop.wrapS = .repeat
+            prop.wrapT = .repeat
+            prop.mipFilter = .linear
+            bodyMaterial.setValue(prop, forKey: "skinTex")
+        }
         // 环境反射按车漆倍率：星钻黑压低才黑得正，不被背景染成蓝灰
-        scene.lightingEnvironment.intensity = envBaseIntensity * p.paint.envScale
+        scene.lightingEnvironment.intensity = envBaseIntensity
+            * (p.skinIndex > 0 ? 0.9 : p.paint.envScale)
         // 背景档位没变不重生成/重设渐变图与地面色
         let style = p.background.resolved(systemDark: p.systemDark)
         // 五段光影随电量段换色：段变了才重设环境图/地面色
@@ -1017,7 +1178,8 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             scene.background.contents = style == .aurora ? nil : env
             scene.lightingEnvironment.contents = env
             envBaseIntensity = palette.dark ? 0.85 : 0.65
-            scene.lightingEnvironment.intensity = envBaseIntensity * p.paint.envScale
+            scene.lightingEnvironment.intensity = envBaseIntensity
+            * (p.skinIndex > 0 ? 0.9 : p.paint.envScale)
             // 地面颜色跟随背景档位，与渐变下部融合
             floorMaterial.diffuse.contents = palette.floor
         }
@@ -1539,8 +1701,18 @@ floorMaterial.diffuse.contents = UIColor.black
         ]
         bodyMaterial.setValue(NSNumber(value: Float(props?.skinIndex ?? 0)),
                               forKey: "skinId")
+        bodyMaterial.setValue(
+            NSNumber(value: Float(props?.photoSkinScale ?? 1.0)),
+            forKey: "skinScale")
+        let skinProp = SCNMaterialProperty(
+            contents: PhotoSkinStore.load() ?? Self.dummySkinImage)
+        skinProp.wrapS = .repeat
+        skinProp.wrapT = .repeat
+        skinProp.mipFilter = .linear
+        bodyMaterial.setValue(skinProp, forKey: "skinTex")
         appliedPaintKey = nil // 新材质实例，强制 apply 重设车漆乘色
         appliedSkinIndex = props?.skinIndex
+        appliedPhotoVersion = props?.photoSkinVersion
         if Self.cachedGeometry[isT5] == nil {
             Self.cachedGeometry[isT5] = CarModelData.makeGeometry(isT5: isT5)
         }
