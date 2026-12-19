@@ -342,7 +342,7 @@ struct MainTabView: View {
             // 提前做完并缓存），进 3D 页直接复用，不再卡一下。
             // 独立任务不阻塞冷启动刷新；立刻进 3D 则现场建并缓存后续复用。
             try? await Task.sleep(nanoseconds: 1_000_000_000)
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, Prefs.enable3D else { return }
             CarSceneCache.prewarm()
         }
         .onChange(of: scenePhase) { phase in
@@ -427,7 +427,8 @@ struct HomeCarRoadView: View {
     let dark: Bool
     var body: some View {
         // 新图比例 1.76:1（旧图 2.07:1）：高 68→78 保持宽度相近，不拉伸
-        carImage(dark ? CarFront45Image.front45Dark : CarFront45Image.front45,
+        carImage(Prefs.isT5 ? CarT5Image.front45
+                 : (dark ? CarFront45Image.front45Dark : CarFront45Image.front45),
                  height: 78)
             .frame(width: 150, height: 78)
     }
@@ -491,7 +492,9 @@ struct PageHeader: View {
         .frame(maxWidth: .infinity)
     }
     private var subtitle: String {
-        var model = Prefs.modelName.isEmpty ? "阿尔法S5" : Prefs.modelName
+        var model = Prefs.carModelChoice.isEmpty
+            ? (Prefs.modelName.isEmpty ? "阿尔法S5" : Prefs.modelName)
+            : Prefs.displayModelName
         if model.contains("阿尔法") && !model.uppercased().contains("ARCFOX") {
             model = "ARCFOX·" + model
         }
@@ -829,9 +832,11 @@ struct VehiclePage: View {
                 }
                 Spacer(minLength: 0)
                 ZStack(alignment: .bottom) {
-                    carImage(scheme == .dark ? CarTopImage.topDark
-                             : CarTopImage.top, height: 238)
+                    carImage(Prefs.isT5 ? CarT5Image.front45
+                             : (scheme == .dark ? CarTopImage.topDark : CarTopImage.top),
+                             height: Prefs.isT5 ? 90 : 238)
                         .frame(width: 112, height: 238)
+                    if Prefs.enable3D {
                     NavigationLink { Car3DPage() } label: {
                         HStack(spacing: 4) {
                             Image(systemName: "globe")
@@ -843,6 +848,7 @@ struct VehiclePage: View {
                         .foregroundColor(Theme.ink)
                     }.buttonStyle(.plain)
                     .accessibilityLabel("点击进入3D看车")
+                    }
                 }
             }
         }
@@ -1087,14 +1093,18 @@ struct VehiclePage: View {
             .buttonStyle(.plain)
             .accessibilityLabel("胎压卡片，点击查看胎压详情")
             Spacer(minLength: 0)
-            NavigationLink {
-                Car3DPage()
-            } label: {
+            if Prefs.enable3D {
+                NavigationLink {
+                    Car3DPage()
+                } label: {
+                    HomeCarRoadView(dark: scheme == .dark)
+                        .car3DZoomSource(car3DZoom)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("点击进入3D看车")
+            } else {
                 HomeCarRoadView(dark: scheme == .dark)
-                    .car3DZoomSource(car3DZoom)
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("点击进入3D看车")
         }
     }
     private func tireCell(_ kpa: Double?) -> some View {
@@ -1817,7 +1827,8 @@ struct ChargeCarAnim: View {
     var plugged: Bool
     var soc: Double = 0
     private var img: UIImage? {
-        (plugged || charging) ? (CarChargeImage.plugged ?? CarImages.side) : CarImages.side
+        Prefs.isT5 ? CarT5Image.side
+            : ((plugged || charging) ? (CarChargeImage.plugged ?? CarImages.side) : CarImages.side)
     }
     /// 100% 三位数+百分号比两位数宽，车图收窄到 170 让开百分号；
     /// 两位数时保持 204 原尺寸。跨到满电时平滑收窄，不硬跳。
@@ -2513,10 +2524,12 @@ struct MorePage: View {
                 PageHeader(title: "更多")
                 sectionTitle("车辆详情")
                 VStack(spacing: 0) {
-                    MenuLink(icon: "rotate.3d", title: "3D看车", note: "可旋转") {
-                        Car3DPage()
+                    if Prefs.enable3D {
+                        MenuLink(icon: "rotate.3d", title: "3D看车", note: "可旋转") {
+                            Car3DPage()
+                        }
+                        menuDivider()
                     }
-                    menuDivider()
                     MenuLink(icon: "gauge.medium", title: "胎压详情",
                              note: state.car?.tireText.map { "\($0) bar" } ?? "") {
                         TireDetailPage()
@@ -2817,6 +2830,8 @@ struct SettingsPage: View {
     @EnvironmentObject var state: AppState
     @Environment(\.colorScheme) private var scheme
     @State private var plateText: String = Prefs.plate
+    @State private var modelChoice: String = Prefs.isT5 ? "t5" : "s5"
+    @State private var enable3D: Bool = Prefs.enable3D
     @FocusState private var plateFocused: Bool
     var body: some View {
         DetailPage(title: "外观与关于") {
@@ -2824,8 +2839,36 @@ struct SettingsPage: View {
                 menuRow(icon: "circle.lefthalf.filled", title: "外观",
                         note: scheme == .dark ? "深色（跟随系统）" : "浅色（跟随系统）", chevron: false)
                 menuDivider()
-                menuRow(icon: "car.fill", title: "车型",
-                        note: Prefs.modelName.isEmpty ? "-" : Prefs.modelName, chevron: false)
+                HStack(spacing: 12) {
+                    Image(systemName: "car.fill").font(.system(size: 16))
+                        .foregroundColor(Theme.mint)
+                        .frame(width: 36, height: 36)
+                        .background(Theme.tile).cornerRadius(10)
+                    Text("车型").font(.body).foregroundColor(Theme.ink)
+                    Spacer()
+                    Picker("车型", selection: $modelChoice) {
+                        Text("阿尔法S5").tag("s5")
+                        Text("阿尔法T5").tag("t5")
+                    }.pickerStyle(.menu).tint(Theme.mint)
+                }.padding(.vertical, 10)
+                .onChange(of: modelChoice) { v in
+                    Prefs.carModelChoice = v
+                    state.syncWidgetSnapshot(car: state.car, reloadNow: true)
+                }
+                menuDivider()
+                HStack(spacing: 12) {
+                    Image(systemName: "rotate.3d").font(.system(size: 16))
+                        .foregroundColor(Theme.mint)
+                        .frame(width: 36, height: 36)
+                        .background(Theme.tile).cornerRadius(10)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("3D看车").font(.body).foregroundColor(Theme.ink)
+                        Text("关闭后隐藏3D入口").font(.caption).foregroundColor(Theme.ink3)
+                    }
+                    Spacer()
+                    Toggle("", isOn: $enable3D).labelsHidden().tint(Theme.mint)
+                }.padding(.vertical, 10)
+                .onChange(of: enable3D) { v in Prefs.enable3D = v }
                 menuDivider()
                 HStack(spacing: 12) {
                     Image(systemName: "number").font(.system(size: 16))
@@ -2854,7 +2897,11 @@ struct SettingsPage: View {
                     .fixedSize(horizontal: false, vertical: true)
             }.card()
         }
-        .onAppear { plateText = Prefs.plate }
+        .onAppear {
+            plateText = Prefs.plate
+            modelChoice = Prefs.isT5 ? "t5" : "s5"
+            enable3D = Prefs.enable3D
+        }
     }
     private func savePlate() {
         let v = plateText.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()

@@ -206,6 +206,23 @@ enum Prefs {
         get { SharedStore.string("modelName") }
         set { SharedStore.setString(newValue, for: "modelName") }
     }
+    /// 车型选择（外观与关于）：s5=阿尔法S5 / t5=阿尔法T5，空=按云端车型名推断。
+    /// 存 App Group，小组件同步换车图。
+    static var carModelChoice: String {
+        get { SharedStore.string("carModelChoice") }
+        set { SharedStore.setString(newValue, for: "carModelChoice") }
+    }
+    static var isT5: Bool {
+        if carModelChoice == "t5" { return true }
+        if carModelChoice == "s5" { return false }
+        return modelName.uppercased().contains("T5")
+    }
+    static var displayModelName: String { isT5 ? "阿尔法T5" : "阿尔法S5" }
+    /// 3D看车开关（外观与关于）：默认开，关掉隐藏全部3D入口且不预热
+    static var enable3D: Bool {
+        get { SharedStore.string("enable3D") != "0" }
+        set { SharedStore.setString(newValue ? "1" : "0", for: "enable3D") }
+    }
     static var plate: String {
         get { SharedStore.string("plate") }
         set { SharedStore.setString(newValue, for: "plate") }

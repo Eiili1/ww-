@@ -361,7 +361,7 @@ final class AppState: ObservableObject {
             trunkOpen = false
         }
         exportControlGuards(to: &snap)
-        snap.modelName = Prefs.modelName.isEmpty ? snap.modelName : Prefs.modelName
+        snap.modelName = Prefs.carModelChoice.isEmpty ? (Prefs.modelName.isEmpty ? snap.modelName : Prefs.modelName) : Prefs.displayModelName
         snap.ready = !Keychain.get("mainToken").isEmpty && !Prefs.vin.isEmpty
         return snap
     }
