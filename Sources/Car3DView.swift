@@ -465,11 +465,12 @@ struct Car3DPage: View {
     @State private var partNote = ""
 
     enum ConfirmKind: Identifiable {
-        case lockToggle, window(Bool), trunk
+        case lockToggle, window(Bool), windowVent, trunk
         var id: String {
             switch self {
             case .lockToggle: return "lock"
             case .window(let o): return o ? "winOpen" : "winClose"
+            case .windowVent: return "winVent"
             case .trunk: return "trunk"
             }
         }
@@ -582,6 +583,10 @@ struct Car3DPage: View {
                         Group {
                             if spot.id == "trunk" {
                                 TrunkIcon(open: false, color: .white)
+                                    .frame(width: 22, height: 22)
+                            } else if spot.id == "window" {
+                                WindowIcon(up: !(car?.windowOpen ?? false),
+                                           color: .white)
                                     .frame(width: 22, height: 22)
                             } else {
                                 Image(systemName: hotspotIcon(spot.id))
@@ -1160,6 +1165,7 @@ struct Car3DPage: View {
         switch confirm {
         case .lockToggle: return state.lockStateStale ? "锁车状态可能不是最新的，确认锁定车辆？" : ((car?.locked ?? true) ? "确认解锁车辆？" : "确认锁车？")
         case .window(let open): return open ? "确认打开车窗？" : "确认关闭车窗？"
+        case .windowVent: return "确认车窗通风留缝？"
         case .trunk: return "确认操作后备箱？请确认车后无障碍物"
         case nil: return ""
         }
@@ -1168,6 +1174,7 @@ struct Car3DPage: View {
         switch confirm {
         case .lockToggle: return state.lockStateStale ? "锁定" : ((car?.locked ?? true) ? "解锁" : "锁车")
         case .window(let open): return open ? "开窗" : "关窗"
+        case .windowVent: return "通风留缝"
         case .trunk: return "开后备箱"
         case nil: return "确定"
         }
@@ -1187,7 +1194,24 @@ struct Car3DPage: View {
                 }
             }
         case .window(let open):
-            Task { await state.operate(.window(open: open)) }
+            Task {
+                let ok = await state.operate(.window(open: open))
+                if ok && !Prefs.isT5 {
+                    // 指令成功后四门玻璃升降动画示意，失败不演；
+                    // 无开度回读，动画不冒充真实开度比例
+                    partActionKind = open ? "windowOpenAnim" : "windowCloseAnim"
+                    partActionToken += 1
+                    showPartNote("车窗动画为示意，开度以车辆为准")
+                }
+            }
+        case .windowVent:
+            Task {
+                let ok = await state.operate(.windowVent)
+                if ok && !Prefs.isT5 {
+                    partActionKind = "windowVentAnim"; partActionToken += 1
+                    showPartNote("车窗动画为示意，开度以车辆为准")
+                }
+            }
         case .trunk:
             Task {
                 let ok = await state.operate(.trunk(open: true))
@@ -1214,6 +1238,7 @@ struct Car3DPage: View {
         case "cap": return "bolt.fill"
         case "trunk": return "car.side.rear.open"
         case "spoiler": return "wind"
+        case "window": return "rectangle.portrait.split.2x1"
         default: return "circle"
         }
     }
@@ -1224,6 +1249,7 @@ struct Car3DPage: View {
         case "cap": return "充电口盖演示"
         case "trunk": return "开后备箱"
         case "spoiler": return "尾翼升起演示"
+        case "window": return "车窗升降"
         default: return id
         }
     }
@@ -1245,6 +1271,9 @@ struct Car3DPage: View {
         case "spoiler":
             partActionKind = "spoilerDemo"; partActionToken += 1
             showPartNote("尾翼动画演示（无远程尾翼指令）")
+        case "window":
+            partActionKind = "focusWindow"; partActionToken += 1
+            confirm = .window(!(car?.windowOpen ?? false))
         default: break
         }
     }
@@ -1259,6 +1288,14 @@ struct Car3DPage: View {
                     .font(.body.weight(.semibold)).foregroundColor(.white)
                     .frame(maxWidth: .infinity).padding(.vertical, 13)
                     .background(Theme.mint, in: RoundedRectangle(cornerRadius: 12))
+            }
+            if case .window = confirm {
+                Button { confirm = .windowVent } label: {
+                    Text("通风留缝")
+                        .font(.body.weight(.semibold)).foregroundColor(Theme.mint)
+                        .frame(maxWidth: .infinity).padding(.vertical, 13)
+                        .background(Theme.tile, in: RoundedRectangle(cornerRadius: 12))
+                }
             }
             Button { confirm = nil } label: {
                 Text("取消")
@@ -1276,7 +1313,11 @@ struct Car3DPage: View {
         confirmPoint = point
         switch part {
         case "door": confirm = .lockToggle
-        case "window": confirm = .window(!(car?.windowOpen ?? false))
+        case "window":
+            if !Prefs.isT5 {
+                partActionKind = "focusWindow"; partActionToken += 1
+            }
+            confirm = .window(!(car?.windowOpen ?? false))
         case "trunk": confirm = .trunk
         case "headlight":
             state.statusText = "车灯暂无远程接口（官方指令表未核实到车灯指令）"
@@ -1467,6 +1508,9 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     // S5 可动部件节点（四门/充电盖/后备箱组/尾翼），铰链 pivot 原地转动
     private var partNodes: [String: SCNNode] = [:]
     private var partOpen: [String: Bool] = [:]
+    // S5 四门玻璃节点（挂对应门下随门开合，自身下滑入门内）
+    private var windowNodes: [String: SCNNode] = [:]
+    private var windowDrop: Float = 0 // 0 全升起，1 全降下（示意）
     private static var cachedPartGeometry: [String: SCNGeometry] = [:]
     private var lastPartToken = 0
     private var camTarget = SCNVector3(0, 0.48, 0)
@@ -1755,6 +1799,28 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             }
             partOpen[id] = false
         }
+        setWindows(drop: 0, animated: animated)
+    }
+
+    /// 四门玻璃升降：drop 0 全升起 / 0.18 通风留缝示意 / 1 全降下。
+    /// 玻璃高约 0.45m，全降下滑 0.42m 入门内隐藏；缓入缓出。
+    /// 只是动画示意，无开度回读不冒充真实比例。
+    private func setWindows(drop: Float, animated: Bool) {
+        windowDrop = drop
+        for (id, node) in windowNodes {
+            guard let parent = CarModelData.s5WindowSpecs()
+                .first(where: { $0.id == id })?.parent,
+                  let hinge = Self.partHinges[parent] else { continue }
+            node.removeAllActions()
+            let target = SCNVector3(hinge.x, hinge.y - 0.42 * drop, hinge.z)
+            if animated {
+                let a = SCNAction.move(to: target, duration: 1.1)
+                a.timingMode = .easeInEaseOut
+                node.runAction(a)
+            } else {
+                node.position = target
+            }
+        }
     }
 
     private func togglePart(_ id: String, open: Bool? = nil) {
@@ -1825,6 +1891,21 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             focusCamera(yaw: -1.25, pitch: 0.34, distance: 6.6,
                         target: SCNVector3(-1.95, 0.90, 0))
             togglePart("trunk", open: true)
+        case "focusWindow":
+            focusCamera(yaw: 2.55, pitch: 0.26, distance: 6.2,
+                        target: SCNVector3(-0.10, 0.95, -0.55))
+        case "windowOpenAnim":
+            focusCamera(yaw: 2.55, pitch: 0.26, distance: 6.2,
+                        target: SCNVector3(-0.10, 0.95, -0.55))
+            setWindows(drop: 1, animated: true)
+        case "windowCloseAnim":
+            focusCamera(yaw: 2.55, pitch: 0.26, distance: 6.2,
+                        target: SCNVector3(-0.10, 0.95, -0.55))
+            setWindows(drop: 0, animated: true)
+        case "windowVentAnim":
+            focusCamera(yaw: 2.55, pitch: 0.26, distance: 6.2,
+                        target: SCNVector3(-0.10, 0.95, -0.55))
+            setWindows(drop: 0.18, animated: true)
         case "spoilerDemo":
             focusCamera(yaw: -1.25, pitch: 0.34, distance: 6.6,
                         target: SCNVector3(-1.95, 0.90, 0))
@@ -1843,6 +1924,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         }
         let anchors: [(String, SCNVector3, Bool)] = [
             ("door", SCNVector3(0.10, 0.88, -1.04), cos(yaw) < -0.15),
+            ("window", SCNVector3(0.28, 1.24, -1.00), cos(yaw) < -0.15),
             ("cap", SCNVector3(-1.60, 0.98, -1.02), cos(yaw) < -0.15),
             ("trunk", SCNVector3(-2.48, 0.92, 0.45), sin(yaw) < -0.15),
             ("spoiler", SCNVector3(-2.32, 1.28, -0.45), sin(yaw) < -0.15),
@@ -1907,6 +1989,9 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         }
         recolor(bodyNode, base: Self.cachedGeometry[Prefs.isT5])
         for (id, node) in partNodes {
+            recolor(node, base: Self.cachedPartGeometry[id])
+        }
+        for (id, node) in windowNodes {
             recolor(node, base: Self.cachedPartGeometry[id])
         }
         if let mirrors = Self.cachedMirrors {
@@ -2525,7 +2610,7 @@ floorMaterial.diffuse.contents = UIColor.black.withAlphaComponent(0.55)
         builtIsT5 = isT5
         modelNode.childNodes.forEach { $0.removeFromParentNode() }
         mirrorL = nil; mirrorR = nil; chargeLight = nil; bodyNode = nil
-        partNodes = [:]; partOpen = [:]
+        partNodes = [:]; partOpen = [:]; windowNodes = [:]; windowDrop = 0
         bodyMaterial = CarModelData.bodyMaterial() // PBR清漆展厅漆面
         caliperMaterial = SCNMaterial()
         caliperMaterial.lightingModel = .physicallyBased
@@ -2612,6 +2697,30 @@ floorMaterial.diffuse.contents = UIColor.black.withAlphaComponent(0.55)
                 } else {
                     modelNode.addChildNode(node)
                 }
+            }
+        }
+
+        if !isT5 {
+            // S5 四门玻璃：挂对应门节点下（开门跟随），pivot/position
+            // 同设门铰链，升降只改 position.y 下滑入门内隐藏。
+            for win in CarModelData.s5WindowSpecs() {
+                if Self.cachedPartGeometry[win.id] == nil {
+                    Self.cachedPartGeometry[win.id] =
+                        CarModelData.makeGeometry(spec: win.spec)
+                }
+                guard let geo = Self.cachedPartGeometry[win.id],
+                      let hinge = Self.partHinges[win.parent],
+                      let door = partNodes[win.parent] else { continue }
+                geo.materials = CarModelData.materials(
+                    body: bodyMaterial, caliper: caliperMaterial,
+                    vertexColored: true)
+                let node = SCNNode(geometry: geo)
+                node.name = "body"
+                node.position = hinge
+                node.pivot = SCNMatrix4MakeTranslation(
+                    hinge.x, hinge.y, hinge.z)
+                door.addChildNode(node)
+                windowNodes[win.id] = node
             }
         }
 

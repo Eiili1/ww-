@@ -182,6 +182,14 @@ final class HomeCar3DCoordinator: NSObject {
                     carRoot.addChildNode(SCNNode(geometry: geo))
                 }
             }
+            // 四门玻璃已从门几何拆出（3D 页升降动画），主页静态补齐
+            for win in CarModelData.s5WindowSpecs() {
+                if let geo = CarModelData.makeGeometry(spec: win.spec) {
+                    geo.materials = CarModelData.materials(
+                        body: CarModelData.bodyMaterial())
+                    carRoot.addChildNode(SCNNode(geometry: geo))
+                }
+            }
         }
         // 四轮轮心按模型低点簇量取：S5 ±1.47（轴距2.94），T5 前1.43/后-1.50
         let frontX: Float = isT5 ? 1.43 : 1.47

@@ -52,19 +52,19 @@ enum CarModelData {
     /// 源模型命名节点分区拆出；T5 单 mesh 无分区，返回空不冒充。
     static func s5PartSpecs() -> [(id: String, spec: Spec)] {
         [
-            ("doorFL", Spec(vertexCount: 5997, faceCount: 7095,
+            ("doorFL", Spec(vertexCount: 5725, faceCount: 6711,
                             lo: [-0.23247, 0.25083, -0.95501],
                             span: [1.18646, 1.16196, 0.30213],
                             parts: CarModelS5PartsData.doorFLParts)),
-            ("doorFR", Spec(vertexCount: 5996, faceCount: 7137,
+            ("doorFR", Spec(vertexCount: 5724, faceCount: 6753,
                             lo: [-0.23247, 0.25083, 0.6554],
                             span: [1.18646, 1.16086, 0.30166],
                             parts: CarModelS5PartsData.doorFRParts)),
-            ("doorRL", Spec(vertexCount: 5498, faceCount: 6208,
+            ("doorRL", Spec(vertexCount: 5206, faceCount: 5796,
                             lo: [-1.26709, 0.27286, -0.96066],
                             span: [1.08994, 1.14139, 0.31295],
                             parts: CarModelS5PartsData.doorRLParts)),
-            ("doorRR", Spec(vertexCount: 5485, faceCount: 6161,
+            ("doorRR", Spec(vertexCount: 5193, faceCount: 5749,
                             lo: [-1.26709, 0.27286, 0.65023],
                             span: [1.09112, 1.14066, 0.31248],
                             parts: CarModelS5PartsData.doorRRParts)),
@@ -80,6 +80,32 @@ enum CarModelData {
                              lo: [-2.41, 0.97393, -0.60206],
                              span: [0.36253, 0.16893, 1.20616],
                              parts: CarModelS5PartsData.spoilerParts)),
+        ]
+    }
+
+    /// S5 四门玻璃独立几何（v1.1.38 升降动画）：源模型本就是
+    /// WINDOW_FL/FR/RL/RR 独立节点，离线从门几何按玻璃类面
+    /// （class 1，前门 384 面/后门 412 面）拆出，lo/span 与所在
+    /// 门相同（整车坐标）；挂在对应门节点下随门开合，自身下滑
+    /// 入门内。T5 无分区不做、不冒充。
+    static func s5WindowSpecs() -> [(id: String, parent: String, spec: Spec)] {
+        [
+            ("winFL", "doorFL", Spec(vertexCount: 272, faceCount: 384,
+                            lo: [-0.23247, 0.25083, -0.95501],
+                            span: [1.18646, 1.16196, 0.30213],
+                            parts: CarModelS5PartsData.doorFLWinParts)),
+            ("winFR", "doorFR", Spec(vertexCount: 272, faceCount: 384,
+                            lo: [-0.23247, 0.25083, 0.6554],
+                            span: [1.18646, 1.16086, 0.30166],
+                            parts: CarModelS5PartsData.doorFRWinParts)),
+            ("winRL", "doorRL", Spec(vertexCount: 292, faceCount: 412,
+                            lo: [-1.26709, 0.27286, -0.96066],
+                            span: [1.08994, 1.14139, 0.31295],
+                            parts: CarModelS5PartsData.doorRLWinParts)),
+            ("winRR", "doorRR", Spec(vertexCount: 292, faceCount: 412,
+                            lo: [-1.26709, 0.27286, 0.65023],
+                            span: [1.09112, 1.14066, 0.31248],
+                            parts: CarModelS5PartsData.doorRRWinParts)),
         ]
     }
 
