@@ -702,20 +702,6 @@ struct VehiclePage: View {
                 stopLiveRefresh()
             }
         }
-        .confirmationDialog("锁车状态可能不是最新的",
-                            isPresented: $lockChoice,
-                            titleVisibility: .visible) {
-            Button("锁定车辆") {
-                Task { await state.operate(.lock(true)) }
-            }
-            Button("解锁车辆", role: .destructive) {
-                Task { await state.operate(.lock(false),
-                                           explicitUnlock: true) }
-            }
-            Button("取消", role: .cancel) {}
-        } message: {
-            Text("车辆数据\(state.vehicleReportedText.map { "更新于 \($0)，" } ?? "")手动开门/锁车后云端可能还没上报。点锁定只会锁车，不会误解锁；要解锁请明确选解锁。")
-        }
     }
     /// 锁钮点按：状态新鲜才按显示取反确认；过期/不确定不取反，
     /// 弹明确选择（默认动作锁定），防想锁车却发成解锁。
@@ -725,6 +711,51 @@ struct VehiclePage: View {
         } else {
             confirm = .lock(!(car.locked ?? false))
         }
+    }
+
+    /// 锁状态过期选择弹窗：锚定在车锁按钮上（popover 箭头朝下指按钮、
+    /// 本体在按钮上方留间隙），紧凑小窗不占半屏、不遮胎压和底部。
+    /// 大数字页与经典页共用，样式与 3D 页确认弹窗一致、深浅色适配。
+    private var lockChoicePopover: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("锁车状态可能不是最新的")
+                .font(.subheadline.weight(.semibold))
+                .foregroundColor(Theme.ink)
+            Text("车辆数据\(state.vehicleReportedText.map { "更新于 \($0)，" } ?? "")手动开门后云端可能还没上报。")
+                .font(.caption).foregroundColor(Theme.ink3)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 10) {
+                Button {
+                    lockChoice = false
+                    Task { await state.operate(.lock(true)) }
+                } label: {
+                    Text("锁定")
+                        .font(.body.weight(.semibold)).foregroundColor(.white)
+                        .frame(maxWidth: .infinity).padding(.vertical, 10)
+                        .background(Theme.mint,
+                                    in: RoundedRectangle(cornerRadius: 10))
+                }
+                Button {
+                    lockChoice = false
+                    Task { await state.operate(.lock(false),
+                                               explicitUnlock: true) }
+                } label: {
+                    Text("解锁")
+                        .font(.body.weight(.semibold))
+                        .foregroundColor(Theme.socLow)
+                        .frame(maxWidth: .infinity).padding(.vertical, 10)
+                        .background(Theme.tile,
+                                    in: RoundedRectangle(cornerRadius: 10))
+                }
+            }
+            Button { lockChoice = false } label: {
+                Text("取消").font(.caption).foregroundColor(Theme.ink3)
+                    .frame(maxWidth: .infinity)
+            }
+        }
+        .padding(14)
+        .frame(width: 252)
+        .presentationCompactAdaptation(.popover)
     }
 
     /// 主页实时刷新（Yard 2026-12-18 改定版，推翻此前「只冷启动
@@ -985,6 +1016,9 @@ struct VehiclePage: View {
                            on: car.locked == true && !state.lockStateStale) {
                     tapLock(car)
                 }
+                .popover(isPresented: $lockChoice, arrowEdge: .bottom) {
+                    lockChoicePopover
+                }
                 classicBtn(title: "空调", icon: "fan.fill",
                            on: car.acOn == true) {
                     Task { await state.operate(
@@ -1234,6 +1268,9 @@ struct VehiclePage: View {
                      icon: car.locked == true ? "lock.fill" : "lock.open.fill",
                      on: car.locked == true && !state.lockStateStale) {
                 tapLock(car)
+            }
+            .popover(isPresented: $lockChoice, arrowEdge: .bottom) {
+                lockChoicePopover
             }
             roundBtn(title: "空调", sub: car.acOn == true ? "开启" : "关闭",
                      icon: "fan.fill", on: car.acOn == true) {
@@ -2955,7 +2992,7 @@ struct MorePage: View {
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
         ("v1.1.32", "2026-12-19",
-         "问题：旧 3D 车模前灯/拉手/尾灯一直不对、没验收过，车型选 T5 时 3D 页显示的还是 S5。\n改法：3D 车模整体换成智行车衣工坊的 S5/T5 真模，按车型自动切换，主页小车模同步换；S5 卡钳改绿与实车一致，锁车后视镜真折叠；T5 玻璃改半透明透见内饰、前后灯加自发光，卡钳保持绿（T5 模型无独立镜面部件，锁车不折镜、不假装）。换漆/背景/涂鸦/点车门玻璃车尾控车都保留。\n原理：SceneKit 不能直读 GLB，两个模型离线转换成本软件的内嵌分片格式（材质归 15 类、位置量化+法线压缩），S5 按真车长 4.82 米缩放、后视镜单独分片绑枢轴折叠；几何缓存按车型各一份，切换不串。旧高模分片已从包中移除，包体积不涨反降。实机灯组/玻璃/帧率待确认。"),
+         "问题：旧 3D 车模前灯/拉手/尾灯一直不对、没验收过，车型选 T5 时 3D 页显示的还是 S5。\n改法：3D 车模整体换成智行车衣工坊的 S5/T5 真模，按车型自动切换，主页小车模同步换；S5 卡钳改绿与实车一致，锁车后视镜真折叠；T5 玻璃改半透明透见内饰、前后灯加自发光，卡钳保持绿（T5 模型无独立镜面部件，锁车不折镜、不假装）。换漆/背景/涂鸦/点车门玻璃车尾控车都保留。\n原理：SceneKit 不能直读 GLB，两个模型离线转换成本软件的内嵌分片格式（材质归 15 类、位置量化+法线压缩），S5 按真车长 4.82 米缩放、后视镜单独分片绑枢轴折叠；几何缓存按车型各一份，切换不串。旧高模分片已从包中移除，包体积不涨反降。实机灯组/玻璃/帧率待确认。\n另修：数据过期点车锁的锁定/解锁弹窗太丑太大、箭头没对准按钮——改紧凑小窗锚定车锁按钮，箭头指按钮、本体在上方不遮胎压底部，锁定/解锁并排，经典页同改。"),
         ("v1.1.31", "2026-12-19",
          "问题：停车下车后车实际没锁，软件还显示已锁车，刷新也不变；这时点锁钮会按显示取反发成解锁，要再点一次才锁上。\n改法：车辆数据超过3分钟没上报就标「状态可能不是最新/待确认」，锁钮点下去不再取反，而是明确选锁定或解锁；小组件状态过期时点锁钮只发锁车。锁车回执成功后多回读几次确认，上报没追上如实提示待更新。\n原理：云端车况是车辆上报的缓存，手动开门后没上报新状态时刷新拿到的还是旧值；以前软件不看上报时间、还按旧状态取反。现在用车辆上报时间判断新旧，不确定时只做无害的锁车，解锁必须明确选择。"),
         ("v1.1.30", "2026-12-19",
