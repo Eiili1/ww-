@@ -200,7 +200,7 @@ enum Car3DBackground: Int, CaseIterable, Identifiable {
         }
     }
     func resolved(systemDark: Bool) -> Car3DBackground {
-        self == .mist ? .lightHall : self // 旧雾面存档迁移极简浅灰
+        self == .mist ? Car3DBackground.lightHall : self // 旧雾面存档迁移极简浅灰
     }
     /// 地面倒影强度按背景：浅灰弱、展厅中、纯黑强
     var floorReflectivity: CGFloat {
@@ -522,19 +522,26 @@ struct Car3DPage: View {
     private var car: CarState? { state.car }
     private var paint: CarPaint { carPaint(id: paintIndex) }
     private var background: Car3DBackground {
-        Car3DBackground(rawValue: backgroundIndex) ?? .aurora
+        Car3DBackground(rawValue: backgroundIndex) ?? Car3DBackground.aurora
     }
     /// 悬浮控件前景跟随当前 3D 背景明暗（浅色展厅深字、夜景白字），
     /// 不能写死白字：浅色背景下返回/模式/芯片全看不见（实测）。
     private var bgDark: Bool {
         background.palette(systemDark: scheme == .dark).dark
     }
+    /// 悬浮控件 colorScheme 显式标注 ColorScheme：三目 leading-dot
+    /// 写在 .environment(\.colorScheme, ...) 里时编译器推断不出
+    /// .dark/.light 属于哪个类型（v1.1.39 编译失败），拆成具名
+    /// 计算变量并写全类型名，body 里只传变量。
+    private var overlayScheme: ColorScheme {
+        bgDark ? ColorScheme.dark : ColorScheme.light
+    }
     private var overlayInk: Color {
-        bgDark ? .white.opacity(0.92)
+        bgDark ? Color.white.opacity(0.92)
                : Color(red: 0.07, green: 0.10, blue: 0.13)
     }
     private var overlaySub: Color {
-        bgDark ? .white.opacity(0.68)
+        bgDark ? Color.white.opacity(0.68)
                : Color(red: 0.07, green: 0.10, blue: 0.13).opacity(0.62)
     }
 
@@ -641,7 +648,7 @@ struct Car3DPage: View {
             // 子树的 colorScheme。不能用 preferredColorScheme：它改的是
             // 整个窗口的明暗，进出转场时主页还露着，会被一起染成深色、
             // 退出后短暂变深再恢复（实测）。
-            .environment(\.colorScheme, bgDark ? .dark : .light)
+            .environment(\.colorScheme, overlayScheme)
         }
         .frame(width: geo.size.width, height: geo.size.height)
         .clipped()
@@ -745,7 +752,7 @@ struct Car3DPage: View {
             // 涂鸦入口：右侧小按钮（画笔+涂鸦），点进涂鸦状态；
             // 进 3D 页默认看车+控车合并，不再有顶部页签排
             Button {
-                mode = mode == .draw ? .viewControl : .draw
+                mode = mode == .draw ? Car3DMode.viewControl : Car3DMode.draw
             } label: {
                 HStack(spacing: 4) {
                     Image(systemName: mode == .draw
@@ -754,7 +761,7 @@ struct Car3DPage: View {
                     Text(mode == .draw ? "完成" : "涂鸦")
                         .font(.footnote.weight(.semibold))
                 }
-                .foregroundColor(mode == .draw ? .white : overlayInk)
+                .foregroundColor(mode == .draw ? Color.white : overlayInk)
                 .padding(.horizontal, 12)
                 .frame(height: 38)
                 .liquidGlass(cornerRadius: 19,
@@ -830,7 +837,7 @@ struct Car3DPage: View {
                     .font(.system(size: 13, weight: .semibold))
                 Text(env.title).font(.caption.weight(.semibold))
             }
-            .foregroundColor(selected ? .white : overlayInk)
+            .foregroundColor(selected ? Color.white : overlayInk)
             .padding(.horizontal, 12).padding(.vertical, 8)
             .background(selected ? Theme.mint : overlayInk.opacity(0.10),
                         in: Capsule())
@@ -874,7 +881,7 @@ struct Car3DPage: View {
         } label: {
             Text(stickerText).font(.system(size: 20, weight: .bold))
                 .frame(width: 38, height: 34)
-                .foregroundColor(selected ? .white : overlayInk)
+                .foregroundColor(selected ? Color.white : overlayInk)
                 .background(selected ? Theme.mint : overlayInk.opacity(0.08))
                 .cornerRadius(10)
         }
@@ -912,7 +919,7 @@ struct Car3DPage: View {
         return Button { customizeTab = index } label: {
             Text(title).font(.caption.weight(.semibold))
                 .lineLimit(1).minimumScaleFactor(0.8)
-                .foregroundColor(selected ? .white : overlayInk)
+                .foregroundColor(selected ? Color.white : overlayInk)
                 .frame(maxWidth: .infinity).padding(.vertical, 6)
                 .background(selected ? Theme.mint : overlayInk.opacity(0.10),
                             in: Capsule())
@@ -1468,7 +1475,7 @@ enum CarSceneCache {
         let paint = carPaint(id: paintIndex)
         let bgIndex = defaults.object(forKey: "car3d.background.v5") as? Int
             ?? Car3DBackground.aurora.rawValue
-        let background = Car3DBackground(rawValue: bgIndex) ?? .aurora
+        let background = Car3DBackground(rawValue: bgIndex) ?? Car3DBackground.aurora
         let systemDark = UITraitCollection.current.userInterfaceStyle == .dark
         let cached = obtain()
         cached.view.frame = UIScreen.main.bounds
@@ -1997,7 +2004,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     private func applyLightEnv(_ index: Int) {
         guard appliedLightEnv != index else { return }
         appliedLightEnv = index
-        let env = Car3DLightEnv(rawValue: index) ?? .studio
+        let env = Car3DLightEnv(rawValue: index) ?? Car3DLightEnv.studio
         func set(_ node: SCNNode?, _ intensity: CGFloat, _ color: UIColor) {
             node?.light?.intensity = intensity
             node?.light?.color = color

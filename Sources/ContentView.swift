@@ -3039,6 +3039,8 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.1.40", "2026-12-20",
+         "问题：v1.1.39 打包仍编译失败，报错在 3D 页 .environment(\\.colorScheme, bgDark ? .dark : .light) 一行类型推断不出。\n改法：把明暗选择拆成显式标注 ColorScheme 类型的计算变量 overlayScheme（三目两支写全 ColorScheme.dark/ColorScheme.light），.environment 只传变量；同文件其余三目/空合的 leading-dot（.white/.viewControl/.lightHall/.aurora）一并写全类型名（Color.white/Car3DMode/Car3DBackground）。功能和界面无变化。\n原理：.environment 的值参数是泛型，编译器无法从三目表达式反推 .dark/.light 属于 ColorScheme；显式类型后无需推断。编译结果以 Codemagic 为准。"),
         ("v1.1.39", "2026-12-20",
          "问题：v1.1.37/v1.1.38 打包时编译失败（Codemagic 构建 #63/#64），部件动画和车窗升降没能出包。\n改法：把 3D 页部件圆形图标按钮从页面主体里拆成独立子视图，热点数据改具名结构体，定制面板四页签、背景列表、车漆/卡钳/轮毂/彩绘/画笔/贴纸等同类复杂选择行全部拆成独立子视图并显式标注类型；功能和界面与 v1.1.38 设计一致，无行为变化。\n原理：失败是 Swift 编译器对内联在巨大 body 里的 ForEach+Button+条件分支表达式类型推断超时（unable to type-check expression in reasonable time），不是逻辑错误；拆小表达式、给闭包参数显式类型后推断量大幅下降。编译结果以 Codemagic 为准，部件动画待实机确认。"),
         ("v1.1.38", "2026-12-20",
