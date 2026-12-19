@@ -1,7 +1,7 @@
 import SwiftUI
 import SceneKit
 
-// MARK: - 真 3D 看车（AI 图生3D 车模 CarModelData，按 24 款阿尔法 S5 尺寸 4820×1930×1480）
+// MARK: - 真 3D 看车（智行工坊 S5/T5 真模 CarModelData，按车型切换，S5 长 4820）
 // 手指上下左右拖动跟随旋转（带惯性），双指缩放；
 // 交互控车融合在车模上：点车门锁/解锁、点/滑玻璃升降车窗、点车尾开后备箱、点车灯提示；
 // 涂鸦直接画在车身表面（3D 笔触点贴在车身上，旋转跟随，持久化）；
@@ -580,8 +580,12 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     private var appliedPaintKey: String?
     /// 渐变图按档位缓存（深/浅各一份），全进程只生成一次
     private static var gradientCache: [String: UIImage] = [:]
-    /// 模型几何/贴图缓存：解码只做一次
-    private static var cachedGeometry: SCNGeometry?
+    /// 模型几何缓存按车型各一份：解码只做一次，切换不串
+    private static var cachedGeometry: [Bool: SCNGeometry] = [:]
+    private static var cachedMirrors: (left: SCNGeometry, right: SCNGeometry)?
+    /// 当前场景里建的是哪款车模；Prefs.isT5 变了就重建
+    private var builtIsT5: Bool?
+    private let modelNode = SCNNode()
     private var graffiti: [GraffitiPoint3D] = []
 
     // MARK: 建场景
@@ -642,6 +646,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         scene.rootNode.addChildNode(rim)
 
         buildGround()
+        carNode.addChildNode(modelNode)
         buildCar()
         carNode.addChildNode(graffitiNode)
         scene.rootNode.addChildNode(carNode)
@@ -690,6 +695,8 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     func apply(_ p: CarSceneView) {
         let first = props == nil
         props = p
+        // 车型切换（S5/T5）后进页：几何缓存按车型取，重建车模节点
+        if builtIsT5 != Prefs.isT5 { buildCar() }
         // AI 车模顶点色乘车漆色：与白各半混合，玻璃/轮毂不被压黑。
         // 车漆没变不重设材质（apply 每次 SwiftUI 更新都会进来）
         var r: CGFloat = 1, g: CGFloat = 1, b: CGFloat = 1, a: CGFloat = 1
@@ -1072,45 +1079,78 @@ floorMaterial.diffuse.contents = UIColor.black
     }
 
     private func buildCar() {
-        // AI 图生3D 车模四视角定版（原UV原贴图, 深玻璃黑顶白车身与预览一致）
+        // 智行车衣工坊 S5/T5 真模（离线转换内嵌分片），按车型切换；
+        // 旧高模已移除。S5 后视镜独立节点可折叠，T5 无部件节点不折叠。
+        let isT5 = Prefs.isT5
+        builtIsT5 = isT5
+        modelNode.childNodes.forEach { $0.removeFromParentNode() }
+        mirrorL = nil; mirrorR = nil; chargeLight = nil
         bodyMaterial = CarModelData.bodyMaterial() // PBR清漆展厅漆面
-        if Self.cachedGeometry == nil {
-            Self.cachedGeometry = CarModelData.makeGeometry()
+        appliedPaintKey = nil // 新材质实例，强制 apply 重设车漆乘色
+        if Self.cachedGeometry[isT5] == nil {
+            Self.cachedGeometry[isT5] = CarModelData.makeGeometry(isT5: isT5)
         }
-        if let geo = Self.cachedGeometry {
+        if let geo = Self.cachedGeometry[isT5] {
             geo.materials = CarModelData.materials(body: bodyMaterial)
             let node = SCNNode(geometry: geo)
             node.name = "body"
             node.castsShadow = true
-            carNode.addChildNode(node)
-            // 高模自带真内饰、玻璃半透明，不再叠座舱暗芯（会挡内饰）
+            modelNode.addChildNode(node)
+            // 真内饰透玻璃，不叠座舱暗芯（会挡内饰）
         } else {
             // 模型解码失败兜底（界面可见，不空白）
-            let fallback = box(4.82, 1.1, 1.93,
+            let fallback = box(isT5 ? 4.70 : 4.82, 1.1, 1.93,
                                pbr(UIColor(white: 0.85, alpha: 1)),
                                name: "body", pos: SCNVector3(0, 0.65, 0),
                                chamfer: 0.18)
-            carNode.addChildNode(fallback)
+            modelNode.addChildNode(fallback)
+        }
+        if !isT5 {
+            // S5 左右后视镜独立分片：枢轴设镜根，锁车折叠绕 Y 轴
+            if Self.cachedMirrors == nil {
+                let specs = CarModelData.mirrorSpecs()
+                if let l = CarModelData.makeGeometry(spec: specs.left),
+                   let r = CarModelData.makeGeometry(spec: specs.right) {
+                    Self.cachedMirrors = (l, r)
+                }
+            }
+            if let mirrors = Self.cachedMirrors {
+                let specs = CarModelData.mirrorSpecs()
+                func mirrorNode(_ geo: SCNGeometry, pivot: SCNVector3) -> SCNNode {
+                    geo.materials = CarModelData.materials(body: bodyMaterial)
+                    let node = SCNNode(geometry: geo)
+                    node.name = "body"
+                    node.pivot = SCNMatrix4MakeTranslation(pivot.x, pivot.y, pivot.z)
+                    return node
+                }
+                mirrorL = mirrorNode(mirrors.left, pivot: specs.leftPivot)
+                mirrorR = mirrorNode(mirrors.right, pivot: specs.rightPivot)
+                modelNode.addChildNode(mirrorL!)
+                modelNode.addChildNode(mirrorR!)
+            }
         }
 
-        // 交互热区（透明盒略外于车身表面，点选优先于车身命中）
+        // 交互热区（透明盒略外于车身表面，点选优先于车身命中），按车型尺寸
         let blackMat = pbr(UIColor.black)
         func hotZone(_ name: String, _ w: CGFloat, _ h: CGFloat, _ l: CGFloat,
                      _ pos: SCNVector3) {
             let zone = box(w, h, l, blackMat, name: name, pos: pos)
             zone.geometry?.materials = [transparentMat()]
-            carNode.addChildNode(zone)
+            modelNode.addChildNode(zone)
         }
+        // S5 长4.82/高1.50，T5 长4.70/高1.67；车身半宽均约0.97
+        let noseX: Float = isT5 ? 2.34 : 2.40
+        let windowY: Float = isT5 ? 1.26 : 1.14
         for side: Float in [1, -1] {
             // 车门：点锁/解锁
             hotZone("door", 1.95, 0.66, 0.10, SCNVector3(-0.05, 0.58, side * 0.97))
             // 玻璃：点/滑升降车窗
-            hotZone("window", 2.0, 0.48, 0.10, SCNVector3(-0.15, 1.16, side * 0.82))
+            hotZone("window", 2.0, 0.48, 0.10, SCNVector3(-0.15, windowY, side * 0.84))
             // 车灯：点提示无远程接口
-            hotZone("headlight", 0.16, 0.30, 0.62, SCNVector3(2.40, 0.66, side * 0.56))
+            hotZone("headlight", 0.16, 0.30, 0.62, SCNVector3(noseX, 0.70, side * 0.56))
         }
         // 车尾：点开后备箱
-        hotZone("trunk", 0.18, 0.80, 1.50, SCNVector3(-2.40, 0.66, 0))
+        hotZone("trunk", 0.18, 0.80, 1.50, SCNVector3(-noseX, 0.70, 0))
 
         // 充电口呼吸灯（左后翼子板）
         let clMat = SCNMaterial()
@@ -1119,9 +1159,9 @@ floorMaterial.diffuse.contents = UIColor.black
         let cl = SCNSphere(radius: 0.035)
         cl.materials = [clMat]
         let clNode = SCNNode(geometry: cl)
-        clNode.position = SCNVector3(-1.56, 1.00, -0.93)
+        clNode.position = SCNVector3(isT5 ? -1.50 : -1.56, isT5 ? 1.05 : 1.00, -0.93)
         clNode.isHidden = true
-        carNode.addChildNode(clNode)
+        modelNode.addChildNode(clNode)
         chargeLight = clNode
     }
 

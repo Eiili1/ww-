@@ -2,7 +2,7 @@ import SwiftUI
 import SceneKit
 
 // MARK: - 主页 3D 车模跑动（Yard 2026-12-16 选定，替代静态车图+2D车道线）
-// 现有 Pocket GLB 是单几何、无独立轮节点：程序轮毂（胎体+双五辐+绿卡钳）
+// 车模单几何合并（智行工坊 S5/T5 按车型切换）：程序轮毂（胎体+双五辐+绿卡钳）
 // 覆盖在模型轮位上真旋转；地面两条透视车道虚线在 3D 地面沿车身轴向
 // 向车尾流动，方向与车轮滚动一致。固定左前45°视角如车机视频，
 // 白色车漆。30fps 省电，页面不可见暂停渲染，点按仍进 3D 页（外层链接）。
@@ -26,6 +26,7 @@ struct HomeCar3DView: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: SCNView, context: Context) {
+        context.coordinator.syncModel()
         context.coordinator.setDark(dark)
         if playing { context.coordinator.start() }
         else { context.coordinator.stop() }
@@ -46,12 +47,14 @@ final class HomeCar3DCoordinator: NSObject {
     private var appliedDark: Bool?
     private var running = false
 
-    // 模型几何/贴图只解码一次（与 3D 页各自缓存，互不影响材质）
-    private static var cachedGeometry: SCNGeometry?
+    // 模型几何按车型各缓存一份（与 3D 页各自缓存，互不影响材质）
+    private static var cachedGeometry: [Bool: SCNGeometry] = [:]
+    private var builtIsT5: Bool?
+    private let carRoot = SCNNode()
 
     // 跑动速度：地面虚线 4.5m/s 向车尾，轮角速度 = v/r 与之匹配
     private static let speed: Float = 4.5
-    private static let wheelRadius: Float = 0.345
+    private var wheelRadius: Float { builtIsT5 == true ? 0.36 : 0.345 }
 
     func setup(view: SCNView, dark: Bool) {
         self.view = view
@@ -96,6 +99,7 @@ final class HomeCar3DCoordinator: NSObject {
         scene.rootNode.addChildNode(fill)
 
         buildGround()
+        scene.rootNode.addChildNode(carRoot)
         buildCar()
         setDark(dark)
         start()
@@ -151,20 +155,30 @@ final class HomeCar3DCoordinator: NSObject {
 
     // MARK: 车身 + 程序轮
 
+    /// 车型切换后主页小车模同步换模（缓存按车型，不串）
+    func syncModel() {
+        if builtIsT5 != Prefs.isT5 { buildCar() }
+    }
+
     private func buildCar() {
-        if Self.cachedGeometry == nil {
-            Self.cachedGeometry = CarModelData.makeGeometry()
+        let isT5 = Prefs.isT5
+        builtIsT5 = isT5
+        carRoot.childNodes.forEach { $0.removeFromParentNode() }
+        if Self.cachedGeometry[isT5] == nil {
+            Self.cachedGeometry[isT5] = CarModelData.makeGeometry(isT5: isT5)
         }
-        if let geo = Self.cachedGeometry?.copy() as? SCNGeometry {
+        if let geo = Self.cachedGeometry[isT5]?.copy() as? SCNGeometry {
             geo.materials = CarModelData.materials(
                 body: CarModelData.bodyMaterial())
-            scene.rootNode.addChildNode(SCNNode(geometry: geo))
-            // 高模自带真内饰、玻璃半透明，不再叠座舱暗芯
+            carRoot.addChildNode(SCNNode(geometry: geo))
+            // 真内饰透玻璃，不叠座舱暗芯
         }
-        // 四轮：轮心按模型低点簇反推 x=±1.47、r=0.345（轴距2.94）
-        for x: Float in [1.47, -1.47] {
+        // 四轮轮心按模型低点簇量取：S5 ±1.47（轴距2.94），T5 前1.43/后-1.50
+        let frontX: Float = isT5 ? 1.43 : 1.47
+        let rearX: Float = isT5 ? -1.50 : -1.47
+        for x: Float in [frontX, rearX] {
             for side: Float in [1, -1] {
-                scene.rootNode.addChildNode(makeWheel(x: x, side: side))
+                carRoot.addChildNode(makeWheel(x: x, side: side))
             }
         }
     }
@@ -182,8 +196,8 @@ final class HomeCar3DCoordinator: NSObject {
             return m
         }
         let wheel = SCNNode()
-        wheel.position = SCNVector3(x, Self.wheelRadius, side * 0.82)
-        let tire = SCNCylinder(radius: CGFloat(Self.wheelRadius), height: 0.25)
+        wheel.position = SCNVector3(x, wheelRadius, side * (builtIsT5 == true ? 0.88 : 0.82))
+        let tire = SCNCylinder(radius: CGFloat(wheelRadius), height: 0.25)
         tire.materials = [mat(UIColor(red: 0.03, green: 0.03, blue: 0.035,
                                       alpha: 1), 0.92)]
         let tireNode = SCNNode(geometry: tire)
@@ -244,7 +258,7 @@ final class HomeCar3DCoordinator: NSObject {
         spinner.addChildNode(hubNode)
         wheel.addChildNode(spinner)
         // 向前滚：车头 +X，轮顶向 +X，绕 Z 轴负向转；角速度与地面速度匹配
-        let omega = Self.speed / Self.wheelRadius
+        let omega = Self.speed / wheelRadius
         let spin = SCNAction.rotateBy(x: 0, y: 0, z: -2 * .pi,
                                       duration: TimeInterval(2 * Float.pi / omega))
         spin.timingMode = .linear
