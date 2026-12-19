@@ -832,9 +832,8 @@ struct VehiclePage: View {
                 }
                 Spacer(minLength: 0)
                 ZStack(alignment: .bottom) {
-                    carImage(Prefs.isT5 ? CarT5Image.front45
-                             : (scheme == .dark ? CarTopImage.topDark : CarTopImage.top),
-                             height: Prefs.isT5 ? 90 : 238)
+                    carImage(CarTopImage.top(isT5: Prefs.isT5, dark: scheme == .dark),
+                             height: 238)
                         .frame(width: 112, height: 238)
                     if Prefs.enable3D {
                     NavigationLink { Car3DPage() } label: {
@@ -1865,15 +1864,23 @@ struct ChargeCarAnim: View {
         Group {
             if let img {
                 ZStack(alignment: .bottom) {
-                    // B 点阵地面：只铺车头到车尾之间、轮底正下方，呼吸波纹从车底中心扩散
+                    // B 点阵地面（贴视频）：车正下方一整片椭圆辉光池+密点阵网格，
+                    // 亮度波纹从车底中心一圈圈向外扩散；深色亮绿发光，
+                    // 浅色辉光压淡、点用深一档 accent 保对比，不糊成一片
                     if fxOn && fxStyle == "dots" {
-                        ChargeDotMatrix(accent: accent)
-                            .frame(width: carWidth * 0.96, height: 30)
-                            .offset(y: 14)
+                        Ellipse().fill(accent.opacity(scheme == .dark ? 0.38 : 0.16))
+                            .frame(width: carWidth * 1.04, height: 52)
+                            .blur(radius: 16)
+                            .offset(y: 16)
+                        ChargeDotMatrix(accent: accent, dark: scheme == .dark)
+                            .frame(width: carWidth * 1.04, height: 74)
+                            .offset(y: 24)
                     }
                     VStack(spacing: 1) {
                         carLayer(img)
-                        // 倒影：垂直翻转+渐隐+轻微模糊（点阵款下倒影压淡，不和点阵打架）
+                        // 倒影：垂直翻转+渐隐+轻微模糊（点阵款下倒影压淡，不和点阵打架；
+                        // T5 侧面图自带地面阴影，不再叠倒影免得影子翻上去）
+                        if !Prefs.isT5 {
                         Image(uiImage: img).resizable().aspectRatio(contentMode: .fit)
                             .frame(width: carWidth, height: carHeight)
                             .scaleEffect(x: 1, y: -1)
@@ -1882,6 +1889,7 @@ struct ChargeCarAnim: View {
                             .mask(LinearGradient(colors: [.black.opacity(fxOn && fxStyle == "dots" ? 0.18 : 0.45), .clear],
                                                  startPoint: .top, endPoint: .bottom))
                             .blur(radius: 1)
+                        }
                     }
                 }
             }
@@ -1893,28 +1901,30 @@ struct ChargeCarAnim: View {
     @ViewBuilder private func carLayer(_ img: UIImage) -> some View {
         let base = Image(uiImage: img).resizable().aspectRatio(contentMode: .fit)
             .frame(width: carWidth, height: carHeight)
-            // T5 图已抠净无影，只在最底边轻收；S5 带影图底部渐隐融进倒影
+            // T5 侧面图保留原图地面阴影，整图不渐隐；S5 带影图底部渐隐融进倒影
             .mask(Prefs.isT5
-                  ? LinearGradient(stops: [.init(color: .black, location: 0),
-                                           .init(color: .black, location: 0.88),
-                                           .init(color: .clear, location: 1)],
+                  ? LinearGradient(colors: [.black, .black],
                                    startPoint: .top, endPoint: .bottom)
                   : LinearGradient(colors: [.black, .black, .clear],
                                    startPoint: .top, endPoint: .bottom))
         if fxOn && fxStyle == "silhouette" {
-            // C 剪影扫光：整车压暗成剪影，背后同段色光晕，一道轮廓光周期扫过
+            // C 剪影扫光：整车压暗成剪影，背后同段色光晕，一道轮廓光周期扫过。
+            // 深色：黑剪影+强光晕；浅色：深灰剪影（纯黑太硬）+淡光晕，扫光压一档
             TimelineView(.animation(minimumInterval: 1.0 / 30)) { ctx in
                 let phase = ctx.date.timeIntervalSinceReferenceDate
                     .truncatingRemainder(dividingBy: 3.2) / 3.2  // 0→1 一次扫光
                 ZStack {
-                    base.colorMultiply(.black).opacity(0.88)
-                        .shadow(color: accent.opacity(0.85), radius: 14)
+                    base.colorMultiply(scheme == .dark ? .black
+                                       : Color(red: 0.16, green: 0.18, blue: 0.20))
+                        .opacity(scheme == .dark ? 0.88 : 0.94)
+                        .shadow(color: accent.opacity(scheme == .dark ? 0.85 : 0.45),
+                                radius: scheme == .dark ? 14 : 9)
                     base.colorMultiply(accent)
                         .mask(LinearGradient(colors: [.clear, .white, .clear],
                                              startPoint: .leading, endPoint: .trailing)
                             .frame(width: carWidth * 0.45)
                             .offset(x: (phase * 1.6 - 0.8) * carWidth))
-                        .opacity(0.75)
+                        .opacity(scheme == .dark ? 0.75 : 0.55)
                 }
             }
         } else {
@@ -1923,28 +1933,37 @@ struct ChargeCarAnim: View {
     }
 }
 
-/// B 点阵地面：透视点阵只在车正下方，亮度波纹从车底中心向外扩散，
-/// 颜色跟电量五段 accent。TimelineView 按时间算相位，刷新不打断。
+/// B 点阵地面（贴参考视频）：透视密网格铺满车正下方整片椭圆区，
+/// 点小而密、越靠前（下）行距越大点略大，椭圆边缘渐隐；
+/// 亮度波纹从车底中心一圈圈向外扩散。深色点亮、浅色点深一档保对比。
+/// 颜色跟电量五段 accent，TimelineView 按时间算相位，刷新不打断。
 struct ChargeDotMatrix: View {
     var accent: Color
+    var dark: Bool = true
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30)) { ctx in
             Canvas { gc, size in
                 let t = ctx.date.timeIntervalSinceReferenceDate
-                let rows = 5
+                let rows = 16, cols = 44
                 for r in 0..<rows {
-                    let v = Double(r) / Double(rows - 1)          // 0远→1近
-                    let y = size.height * (0.15 + 0.8 * v * v)    // 透视行距
-                    let cols = 15 + r * 3
-                    let dot = 1.4 + 2.2 * v
+                    let v = Double(r) / Double(rows - 1)            // 0远→1近
+                    let y = size.height * (0.04 + 0.92 * pow(v, 1.55))  // 透视行距
+                    let half = size.width * 0.5 * (0.72 + 0.28 * v)     // 越靠前越宽
+                    let dot = 1.1 + 1.5 * v
                     for c in 0..<cols {
-                        let u = cols == 1 ? 0.5 : Double(c) / Double(cols - 1)
-                        let x = size.width * (0.04 + 0.92 * u)
-                        let dist = abs(u - 0.5) * 2 + (1 - v) * 0.7
-                        let wave = 0.5 + 0.5 * sin(t * 3.4 - dist * 6.5)
-                        let alpha = 0.15 + 0.85 * wave * (0.35 + 0.65 * v)
-                        let rect = CGRect(x: x - dot / 2, y: y - dot / 2, width: dot, height: dot)
-                        gc.fill(Path(ellipseIn: rect), with: .color(accent.opacity(alpha)))
+                        let u = Double(c) / Double(cols - 1) * 2 - 1    // -1→1
+                        let x = size.width / 2 + u * half
+                        // 椭圆距离：中心0→边缘1，边缘渐隐
+                        let dist = sqrt(u * u * 0.85 + pow(v - 0.45, 2) * 1.9)
+                        if dist > 1.05 { continue }
+                        let edge = max(0, 1 - dist)
+                        let wave = 0.5 + 0.5 * sin(t * 2.8 - dist * 10)
+                        let alpha = (dark ? 0.18 : 0.30)
+                            + (dark ? 0.82 : 0.70) * wave * pow(edge, 0.7)
+                        let rect = CGRect(x: x - dot / 2, y: y - dot / 2,
+                                          width: dot, height: dot)
+                        gc.fill(Path(ellipseIn: rect),
+                                with: .color(accent.opacity(min(alpha, 1))))
                     }
                 }
             }
@@ -2753,7 +2772,7 @@ struct TireDetailPage: View {
                     let carH = min(h - 120, w * 1.18)
                     let chipX = max(46, w * 0.125)
                     ZStack {
-                        carImage(scheme == .dark ? CarTopImage.topDark : CarTopImage.top,
+                        carImage(CarTopImage.top(isT5: Prefs.isT5, dark: scheme == .dark),
                                  height: carH)
                             .shadow(color: .black.opacity(scheme == .dark ? 0.18 : 0.12),
                                     radius: 10, y: 6)
