@@ -223,6 +223,11 @@ enum Prefs {
         get { SharedStore.string("enable3D") != "0" }
         set { SharedStore.setString(newValue ? "1" : "0", for: "enable3D") }
     }
+    /// 充电特效款式：dots=B点阵地面 / silhouette=C剪影扫光，默认点阵，记住选择
+    static var chargeFxStyle: String {
+        get { let v = SharedStore.string("chargeFxStyle"); return v.isEmpty ? "dots" : v }
+        set { SharedStore.setString(newValue, for: "chargeFxStyle") }
+    }
     static var plate: String {
         get { SharedStore.string("plate") }
         set { SharedStore.setString(newValue, for: "plate") }
