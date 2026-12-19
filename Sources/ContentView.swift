@@ -1435,23 +1435,43 @@ struct VehicleMapPage: View {
 
 struct ChargePage: View {
     @EnvironmentObject var state: AppState
+    @Environment(\.colorScheme) private var scheme
     @State private var chargeDemo = false  // 充电演示：不充电也能看特效（不假装真充电）
+    @State private var fxStyle: String = Prefs.chargeFxStyle
+    @State private var demoSoc: Double = 10
+    private var fxOn: Bool { state.car?.charging == true || chargeDemo }
+    private var displaySoc: Double {
+        (chargeDemo && state.car?.charging != true) ? demoSoc : (state.car?.soc ?? 0)
+    }
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 16) {
                 if let car = state.car {
-                    ChargeContentView(car: car, demo: $chargeDemo)
+                    ChargeContentView(car: car, demo: $chargeDemo, fxStyle: $fxStyle, demoSoc: $demoSoc)
                 } else {
                     Text("暂无数据，下拉刷新。").foregroundColor(Theme.ink3).padding(.top, 40)
                 }
             }.padding(.horizontal, 16).padding(.vertical, 12)
         }
         .background {
-            // 充电时整页背景光影（按电量分段换风格/颜色）；未充电纯色无效果
-            if state.car?.charging == true || chargeDemo {
-                ChargeBgLight(soc: state.car?.soc).ignoresSafeArea()
+            // B 点阵：深色蓝灰石板底（贴视频），浅色纯白+舞台内深色面板；
+            // C 剪影：去掉原五段背景光影动画，中性底+整页扫光（见 overlay）；
+            // 未开特效纯色。演示时颜色跟演示电量走。
+            if fxOn && fxStyle == "dots" && scheme == .dark {
+                Color(red: 0.10, green: 0.13, blue: 0.16).ignoresSafeArea()
+            } else if fxOn && fxStyle == "silhouette" {
+                Theme.bg.ignoresSafeArea()
+            } else if fxOn {
+                ChargeBgLight(soc: displaySoc).ignoresSafeArea()
             } else {
                 Theme.bg.ignoresSafeArea()
+            }
+        }
+        .overlay {
+            // C 整页扫光：同一道斜光带扫过整页（背景/数字/车身/卡片同步），
+            // 颜色跟电量五段，演示时跟演示电量红→绿过渡
+            if fxOn && fxStyle == "silhouette" {
+                ChargePageSweep(soc: displaySoc).ignoresSafeArea()
             }
         }
         .refreshable { await state.refresh() }
@@ -1476,16 +1496,35 @@ struct ChargeContentView: View {
     @State private var settingChargeLimit = false
     var car: CarState
     @Binding var demo: Bool
-    @State private var fxStyle: String = Prefs.chargeFxStyle  // dots=B点阵地面 / silhouette=C剪影扫光
+    @Binding var fxStyle: String  // dots=B点阵地面 / silhouette=C剪影扫光
+    @Binding var demoSoc: Double  // 演示电量 10→100（仅演示且未真充电时用）
+    @State private var demoTask: Task<Void, Never>?
     /// 特效是否开启：真充电，或手动开演示（演示只演动画，状态文案仍如实显示未充电）
     private var fxOn: Bool { car.charging == true || demo }
+    /// 演示中（未真充电）显示电量自动 10→100 爬升看五段色；真充电永远真实电量
+    private var displaySoc: Double {
+        (demo && car.charging != true) ? demoSoc : (car.soc ?? 0)
+    }
+    private var displayRange: Double? {
+        guard demo && car.charging != true else { return car.rangeKm }
+        let per = (car.soc ?? 0) > 1 && car.rangeKm != nil
+            ? car.rangeKm! / car.soc! : 5.6
+        return displaySoc * per
+    }
     var body: some View {
         ZStack(alignment: .topTrailing) {
         VStack(alignment: .leading, spacing: 24) {
-            // Yard 定版：续航挪到原百分比位置（上），百分比+车图挪到原续航位置（下）
-            chargeBig(icon: "gauge.medium", value: intText(car.rangeKm), unit: "km",
-                      caption: "续航里程 · 总里程 \(intText(car.odoKm)) km")
-            chargeSocBig(car)
+            if fxOn && fxStyle == "dots" {
+                // B 点阵舞台：45°车图放大居中+双向透视地面（侧面图地面被压成带子，
+                // 分析结论换视角）；续航/电量改顶部一行，车占中间舞台
+                chargeStageHeader(car)
+                ChargeDotStage(soc: displaySoc)
+            } else {
+                // Yard 定版：续航挪到原百分比位置（上），百分比+车图挪到原续航位置（下）
+                chargeBig(icon: "gauge.medium", value: intText(displayRange), unit: "km",
+                          caption: "续航里程 · 总里程 \(intText(car.odoKm)) km")
+                chargeSocBig(car)
+            }
             chargeFxControls
             VStack(alignment: .leading, spacing: 8) {
                 Text(car.charging == true ? "实时充电功率" : "充电功率曲线")
@@ -1499,12 +1538,17 @@ struct ChargeContentView: View {
         .zIndex(1)  // 文字层在车图覆盖层之上，窄屏时百分号也不被车头盖住
         // 百分比行右侧空白区车图（覆盖层，不占布局）；与百分比同行对齐。
         // 100% 三位数比两位数宽一截，车图按电量收窄让位，免得盖住百分号
-        ChargeCarAnim(charging: car.charging == true, plugged: car.plugged == true,
-                      soc: car.soc ?? 0, fxOn: fxOn, fxStyle: fxStyle, demo: demo)
-            .padding(.top, 120)  // 车身中心与左侧百分比数字中心同高平行
+        if !(fxOn && fxStyle == "dots") {
+            ChargeCarAnim(charging: car.charging == true, plugged: car.plugged == true,
+                          soc: displaySoc, fxOn: fxOn, fxStyle: fxStyle, demo: demo)
+                .padding(.top, 120)  // 车身中心与左侧百分比数字中心同高平行
         }
-        .onAppear { startLiveRefresh() }
-        .onDisappear { liveTask?.cancel(); liveTask = nil }
+        }
+        .onAppear { startLiveRefresh(); syncDemoTask() }
+        .onDisappear { liveTask?.cancel(); liveTask = nil
+                       demoTask?.cancel(); demoTask = nil }
+        .onChange(of: demo) { _ in syncDemoTask() }
+        .onChange(of: car.charging) { _ in syncDemoTask() }
     }
 
     /// 充电页实时刷新：与空调页同口径，只在本页停留时每5秒静默回读
@@ -1515,6 +1559,51 @@ struct ChargeContentView: View {
             while !Task.isCancelled {
                 await state.refresh(silent: true, quietFail: true)
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
+            }
+        }
+    }
+    /// 演示电量爬升：10→100 约11秒 smoothstep 缓入缓出+停1秒循环，
+    /// 五段色随之平滑过渡；关演示/真充电立即停并恢复真实电量显示
+    private func syncDemoTask() {
+        demoTask?.cancel(); demoTask = nil
+        guard demo && car.charging != true else { return }
+        demoSoc = 10
+        demoTask = Task {
+            while !Task.isCancelled {
+                let start = Date()
+                while !Task.isCancelled {
+                    let t = Date().timeIntervalSince(start)
+                    if t >= 12 { break }
+                    let u = min(t / 11, 1)
+                    demoSoc = 10 + 90 * (u * u * (3 - 2 * u))
+                    try? await Task.sleep(nanoseconds: 33_000_000)
+                }
+                demoSoc = 10
+            }
+        }
+    }
+    /// B 舞台顶部一行：续航左、电量右（演示时跟演示电量爬升）
+    private func chargeStageHeader(_ car: CarState) -> some View {
+        HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text(intText(displayRange)).font(.system(size: 44, weight: .bold))
+                    Text("km").font(.system(size: 17, weight: .medium))
+                        .foregroundColor(Theme.ink3)
+                }
+                Text("续航里程").font(.subheadline).foregroundColor(Theme.ink3)
+            }
+            Spacer(minLength: 0)
+            VStack(alignment: .trailing, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    ChargeBatteryIcon(soc: displaySoc, charging: fxOn)
+                    Text(intText(displaySoc)).font(.system(size: 44, weight: .bold))
+                    Text("%").font(.system(size: 17, weight: .medium))
+                        .foregroundColor(Theme.ink3)
+                }
+                Text(car.charging == true ? "电量 · 充电中"
+                     : "电量 · 未充电\(demo ? " · 演示中" : "")")
+                    .font(.subheadline).foregroundColor(Theme.ink3)
             }
         }
     }
@@ -1541,11 +1630,11 @@ struct ChargeContentView: View {
     /// 「充电中」前加呼吸绿点、文字改薄荷绿加粗，与实时刷新绿点同口径，一眼看出在充。
     private func chargeSocBig(_ car: CarState) -> some View {
         HStack(alignment: .top, spacing: 12) {
-            ChargeBatteryIcon(soc: car.soc ?? 0, charging: car.charging == true)
+            ChargeBatteryIcon(soc: displaySoc, charging: fxOn)
                 .frame(width: 30).padding(.top, 18)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text(intText(car.soc)).font(.system(size: 56, weight: .bold))
+                    Text(intText(displaySoc)).font(.system(size: 56, weight: .bold))
                     Text("%").font(.system(size: 20, weight: .medium))
                         .foregroundColor(Theme.ink3)
                 }
@@ -1586,7 +1675,7 @@ struct ChargeContentView: View {
     /// 不假装在充。内边距/圆角/行高与原来一致，布局不动。
     private func chargeDataCard(_ car: CarState, fx: Bool) -> some View {
         let charging = fx
-        let accent = charging ? ChargeStage.accent(soc: car.soc, scheme: scheme) : nil
+        let accent = charging ? ChargeStage.accent(soc: displaySoc, scheme: scheme) : nil
         return VStack(spacing: 0) {
             chargeRow(icon: "bolt", title: car.powerEstimated ? "充电功率（估算）" : "充电功率",
                       value: car.effectivePowerKw.map { String(format: "%.1f kW", $0) } ?? "- kW",
@@ -1622,7 +1711,7 @@ struct ChargeContentView: View {
         .overlay(RoundedRectangle(cornerRadius: 20)
             .stroke(accent?.opacity(0.45) ?? Theme.stroke, lineWidth: 1))
         // 跨电量段时整卡颜色与背景/功率图同节奏平滑过渡，不硬切
-        .animation(.easeInOut(duration: 1.4), value: ChargeStage.index(soc: car.soc))
+        .animation(.easeInOut(duration: 1.4), value: ChargeStage.index(soc: displaySoc))
         .animation(.easeInOut(duration: 0.6), value: charging)
     }
     /// 充电上限可设置：点按弹出 60%–100%（步进 5%）菜单，
@@ -1691,7 +1780,7 @@ struct ChargeContentView: View {
     private func curveCard(_ car: CarState, fx: Bool) -> some View {
         let samples = state.chargeSamples
         let charging = fx
-        let accent = charging ? ChargeStage.accent(soc: car.soc, scheme: scheme) : Theme.mint
+        let accent = charging ? ChargeStage.accent(soc: displaySoc, scheme: scheme) : Theme.mint
         return VStack(alignment: .leading, spacing: 8) {
             if samples.count >= 2 {
                 HStack(alignment: .firstTextBaseline) {
@@ -1779,7 +1868,7 @@ struct ChargeContentView: View {
         .overlay(RoundedRectangle(cornerRadius: 20)
             .stroke(charging ? accent.opacity(0.45) : Theme.stroke, lineWidth: 1))
         // 跨电量段时整图颜色与背景同节奏平滑过渡，不硬切
-        .animation(.easeInOut(duration: 1.4), value: ChargeStage.index(soc: car.soc))
+        .animation(.easeInOut(duration: 1.4), value: ChargeStage.index(soc: displaySoc))
         .animation(.easeInOut(duration: 0.6), value: charging)
     }
 }
@@ -1864,18 +1953,6 @@ struct ChargeCarAnim: View {
         Group {
             if let img {
                 ZStack(alignment: .bottom) {
-                    // B 点阵地面（贴视频）：车正下方一整片椭圆辉光池+密点阵网格，
-                    // 亮度波纹从车底中心一圈圈向外扩散；深色亮绿发光，
-                    // 浅色辉光压淡、点用深一档 accent 保对比，不糊成一片
-                    if fxOn && fxStyle == "dots" {
-                        Ellipse().fill(accent.opacity(scheme == .dark ? 0.38 : 0.16))
-                            .frame(width: carWidth * 1.04, height: 52)
-                            .blur(radius: 16)
-                            .offset(y: 16)
-                        ChargeDotMatrix(accent: accent, dark: scheme == .dark)
-                            .frame(width: carWidth * 1.04, height: 74)
-                            .offset(y: 24)
-                    }
                     VStack(spacing: 1) {
                         carLayer(img)
                         // 倒影：垂直翻转+渐隐+轻微模糊（点阵款下倒影压淡，不和点阵打架；
@@ -1908,24 +1985,18 @@ struct ChargeCarAnim: View {
                   : LinearGradient(colors: [.black, .black, .clear],
                                    startPoint: .top, endPoint: .bottom))
         if fxOn && fxStyle == "silhouette" {
-            // C 剪影扫光：整车压暗成剪影，背后同段色光晕，一道轮廓光周期扫过。
-            // 深色：黑剪影+强光晕；浅色：深灰剪影（纯黑太硬）+淡光晕，扫光压一档
+            // C 剪影：原车模原位置压暗成剪影（保留明暗）+同段色淡光晕慢呼吸；
+            // 扫光不在车身单独扫，由整页 ChargePageSweep 同一相位扫过整页
             TimelineView(.animation(minimumInterval: 1.0 / 30)) { ctx in
-                let phase = ctx.date.timeIntervalSinceReferenceDate
-                    .truncatingRemainder(dividingBy: 3.2) / 3.2  // 0→1 一次扫光
-                ZStack {
-                    base.colorMultiply(scheme == .dark ? .black
-                                       : Color(red: 0.16, green: 0.18, blue: 0.20))
-                        .opacity(scheme == .dark ? 0.88 : 0.94)
-                        .shadow(color: accent.opacity(scheme == .dark ? 0.85 : 0.45),
-                                radius: scheme == .dark ? 14 : 9)
-                    base.colorMultiply(accent)
-                        .mask(LinearGradient(colors: [.clear, .white, .clear],
-                                             startPoint: .leading, endPoint: .trailing)
-                            .frame(width: carWidth * 0.45)
-                            .offset(x: (phase * 1.6 - 0.8) * carWidth))
-                        .opacity(scheme == .dark ? 0.75 : 0.55)
-                }
+                let t = ctx.date.timeIntervalSinceReferenceDate
+                let breathe = 0.5 + 0.5 * sin(t * 2 * .pi / 6.5)
+                base.colorMultiply(scheme == .dark
+                                   ? Color(red: 0.10, green: 0.11, blue: 0.12)
+                                   : Color(red: 0.16, green: 0.18, blue: 0.20))
+                    .opacity(scheme == .dark ? 0.92 : 0.94)
+                    .shadow(color: accent.opacity((scheme == .dark ? 0.38 : 0.22)
+                                                  + 0.10 * breathe),
+                            radius: scheme == .dark ? 16 : 10)
             }
         } else {
             base
@@ -1933,41 +2004,121 @@ struct ChargeCarAnim: View {
     }
 }
 
-/// B 点阵地面（贴参考视频）：透视密网格铺满车正下方整片椭圆区，
-/// 点小而密、越靠前（下）行距越大点略大，椭圆边缘渐隐；
-/// 亮度波纹从车底中心一圈圈向外扩散。深色点亮、浅色点深一档保对比。
-/// 颜色跟电量五段 accent，TimelineView 按时间算相位，刷新不打断。
+/// B 点阵舞台（A方案）：左前45°车图放大居中，双向透视点阵地面+接触阴影，
+/// 深色石板底（页面背景）、浅色深色舞台面板；动画只淡入+微呼吸（贴视频安静感），
+/// 去掉行波扩散。颜色跟电量五段，演示时跟演示电量。
+struct ChargeDotStage: View {
+    @Environment(\.colorScheme) private var scheme
+    var soc: Double
+    @State private var appeared = false
+    private var accent: Color { ChargeStage.accent(soc: soc, scheme: .dark) }
+    private var img: UIImage? {
+        Prefs.isT5 ? CarT5Image.front45 : CarFront45Image.front45
+    }
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            if scheme == .light {
+                RoundedRectangle(cornerRadius: 24)
+                    .fill(Color(red: 0.10, green: 0.13, blue: 0.16))
+            }
+            // 辉光池：椭圆径向长衰减，微呼吸
+            TimelineView(.animation(minimumInterval: 1.0 / 30)) { ctx in
+                let t = ctx.date.timeIntervalSinceReferenceDate
+                let breathe = 0.97 + 0.03 * sin(t * 2 * .pi / 6.5)
+                Ellipse().fill(accent.opacity(0.26 * breathe))
+                    .frame(width: 340, height: 92).blur(radius: 34)
+                    .offset(y: 6)
+            }
+            ChargeDotMatrix(accent: accent)
+                .frame(width: 360, height: 118)
+                .offset(y: 10)
+            // 接触阴影把车钉在地面上
+            Ellipse().fill(Color.black.opacity(0.45))
+                .frame(width: 270, height: 30).blur(radius: 12)
+                .offset(y: -16)
+            if let img {
+                Image(uiImage: img).resizable().aspectRatio(contentMode: .fit)
+                    .frame(width: 322)
+                    .colorMultiply(Color(red: 0.86, green: 0.89, blue: 0.94))
+                    .padding(.bottom, 30)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: 252)
+        .opacity(appeared ? 1 : 0)
+        .onAppear { withAnimation(.easeIn(duration: 1.0)) { appeared = true } }
+        .allowsHitTesting(false)
+    }
+}
+
+/// 双向透视点阵：纵深行距压缩、横向间距随纵深收拢，点小而软融进辉光，
+/// 径向长衰减无硬边；亮度只微呼吸，不扩散波纹（视频几乎静止）。
 struct ChargeDotMatrix: View {
     var accent: Color
-    var dark: Bool = true
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30)) { ctx in
             Canvas { gc, size in
                 let t = ctx.date.timeIntervalSinceReferenceDate
-                let rows = 16, cols = 44
+                let breathe = 0.97 + 0.03 * sin(t * 2 * .pi / 6.5)
+                let rows = 18
                 for r in 0..<rows {
-                    let v = Double(r) / Double(rows - 1)            // 0远→1近
-                    let y = size.height * (0.04 + 0.92 * pow(v, 1.55))  // 透视行距
-                    let half = size.width * 0.5 * (0.72 + 0.28 * v)     // 越靠前越宽
-                    let dot = 1.1 + 1.5 * v
-                    for c in 0..<cols {
-                        let u = Double(c) / Double(cols - 1) * 2 - 1    // -1→1
+                    let v = Double(r) / Double(rows - 1)       // 0远→1近
+                    let y = size.height * (0.03 + 0.94 * pow(v, 1.7))
+                    let half = size.width * 0.5 * (0.52 + 0.48 * v)
+                    let cols = 15 + Int(23 * v)
+                    let dot = 1.0 + 1.7 * v
+                    for c in 0...cols {
+                        let u = Double(c) / Double(cols) * 2 - 1
                         let x = size.width / 2 + u * half
-                        // 椭圆距离：中心0→边缘1，边缘渐隐
-                        let dist = sqrt(u * u * 0.85 + pow(v - 0.45, 2) * 1.9)
-                        if dist > 1.05 { continue }
-                        let edge = max(0, 1 - dist)
-                        let wave = 0.5 + 0.5 * sin(t * 2.8 - dist * 10)
-                        let alpha = (dark ? 0.18 : 0.30)
-                            + (dark ? 0.82 : 0.70) * wave * pow(edge, 0.7)
-                        let rect = CGRect(x: x - dot / 2, y: y - dot / 2,
-                                          width: dot, height: dot)
-                        gc.fill(Path(ellipseIn: rect),
-                                with: .color(accent.opacity(min(alpha, 1))))
+                        let dist = sqrt(u * u * 0.8 + pow(v - 0.42, 2) * 2.2)
+                        if dist > 1.12 { continue }
+                        let edge = pow(max(0, 1 - dist / 1.12), 0.9)
+                        let alpha = 0.55 * edge * breathe
+                        if alpha < 0.01 { continue }
+                        // 软点：大而淡的晕+小芯，融进辉光不像珠子排队
+                        let halo = dot * 2.6
+                        gc.fill(Path(ellipseIn: CGRect(x: x - halo / 2, y: y - halo / 2,
+                                                       width: halo, height: halo)),
+                                with: .color(accent.opacity(alpha * 0.35)))
+                        gc.fill(Path(ellipseIn: CGRect(x: x - dot / 2, y: y - dot / 2,
+                                                       width: dot, height: dot)),
+                                with: .color(accent.opacity(alpha)))
                     }
                 }
             }
         }
+    }
+}
+
+/// C 整页扫光：一道斜向光带同一相位扫过整个充电页，
+/// 背景/数字/车身/控件/功率图/数据卡同步被扫到；4.5秒一周期，
+/// 起止都在页面外循环无跳变；颜色跟电量五段（演示跟演示电量）。
+struct ChargePageSweep: View {
+    @Environment(\.colorScheme) private var scheme
+    var soc: Double
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30)) { ctx in
+            GeometryReader { geo in
+                let t = ctx.date.timeIntervalSinceReferenceDate
+                let phase = t.truncatingRemainder(dividingBy: 4.5) / 4.5
+                let accent = ChargeStage.accent(soc: soc, scheme: scheme)
+                let w = geo.size.width, h = geo.size.height
+                LinearGradient(
+                    colors: [.clear,
+                             accent.opacity(scheme == .dark ? 0.05 : 0.04),
+                             accent.opacity(scheme == .dark ? 0.26 : 0.16),
+                             Color.white.opacity(scheme == .dark ? 0.10 : 0.05),
+                             accent.opacity(scheme == .dark ? 0.26 : 0.16),
+                             accent.opacity(scheme == .dark ? 0.05 : 0.04),
+                             .clear],
+                    startPoint: .leading, endPoint: .trailing)
+                    .frame(width: w * 0.55, height: h * 1.6)
+                    .rotationEffect(.degrees(16))
+                    .position(x: -w * 0.45 + phase * w * 1.9, y: h / 2)
+                    .blendMode(scheme == .dark ? .screen : .normal)
+            }
+        }
+        .allowsHitTesting(false)
     }
 }
 
@@ -2153,10 +2304,12 @@ struct ChargeBgLight: View {
 struct ChargeDetailPage: View {
     @EnvironmentObject var state: AppState
     @State private var chargeDemo = false
+    @State private var fxStyle: String = Prefs.chargeFxStyle
+    @State private var demoSoc: Double = 10
     var body: some View {
         DetailPage(title: "充电曲线") {
             if let car = state.car {
-                ChargeContentView(car: car, demo: $chargeDemo)
+                ChargeContentView(car: car, demo: $chargeDemo, fxStyle: $fxStyle, demoSoc: $demoSoc)
             } else {
                 Text("暂无数据，返回车辆页下拉刷新。").foregroundColor(Theme.ink3)
             }
