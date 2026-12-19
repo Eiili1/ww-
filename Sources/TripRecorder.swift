@@ -8,6 +8,10 @@ import UIKit
 /// 还要云端车辆速度（vehSpd）确认自家车也在动——只看手机速度
 /// 的话，人带着手机坐别人的车/停车后没满 5 分钟都会显得在记。
 /// 轨迹点只存手机本地、不上传任何服务器。
+/// 省电：平时只开系统显著位置变化（低功耗哨兵，不持续开 GPS），
+/// 哨兵/前台刷新发现云端车速 >3 才开精确 GPS；车速归零且锁车
+/// 就收段并关 GPS 回哨兵。iOS 后台不能常驻轮询云端，哨兵是
+/// 唤醒查车速的触发器，起步头一小段可能晚几十秒才开记。
 /// 权限用途必须在授权前说清（行程页有说明卡 + 开启时弹窗，
 /// Info.plist 权限文案同口径）：只用于生成行程路线地图，
 /// 可随时在行程页关闭。后台定位会耗电，记录时状态栏有蓝色提示。
@@ -80,6 +84,10 @@ final class TripRecorder: NSObject, ObservableObject,
     private var suppressUntil: Date?         // 车速为 0 被否后暂不开段
     private var lastSpeedCheckAt: Date?      // 后台查车速节流
     private var checkingVehicleSpeed = false
+    private var gpsOn = false            // 精确 GPS 是否开着（省电开关）
+    private var gpsStartedAt: Date?      // 本次开 GPS 时刻（防空转）
+    private var phoneMovedSinceGPS = false
+    private var gpsSuppressUntil: Date?  // 手机没上车时防 GPS 反复空转
 
     private static let stateKey = "tripGPSStateV1"
     private struct State: Codable {
@@ -95,8 +103,8 @@ final class TripRecorder: NSObject, ObservableObject,
         manager.desiredAccuracy = kCLLocationAccuracyBest
         manager.distanceFilter = 10
         manager.activityType = .automotiveNavigation
-        // 开车途中停等红灯不能被系统暂停后醒不过来；静止时靠
-        // 收段逻辑结束行程，代价是开启期间更耗电，说明里写清。
+        // 精确 GPS 只在车速 >3 时开、锁车归零就关，开启期间
+        // 停等红灯不能被系统暂停后醒不过来，所以不自动暂停。
         manager.pausesLocationUpdatesAutomatically = false
         manager.showsBackgroundLocationIndicator = true
         authStatus = manager.authorizationStatus
@@ -120,8 +128,9 @@ final class TripRecorder: NSObject, ObservableObject,
             finishCurrent()
             saveState()
         }
-        if enabled { startUpdates() }
-        if recording || !pending.isEmpty { checkVehicleSpeed() }
+        if enabled { startSentinel() }
+        // 回前台/冷启动查一次车速：车已在动就开 GPS，停稳锁车就关
+        if enabled { checkVehicleSpeed(force: true) }
     }
 
     /// 手动结束并保存当前行程（行程页按钮），不用等静止满 5 分钟
@@ -133,6 +142,7 @@ final class TripRecorder: NSObject, ObservableObject,
             lastMoving = current.last?.t
         }
         finishCurrent()
+        stopGPS()
         saveState()
     }
 
@@ -189,6 +199,7 @@ final class TripRecorder: NSObject, ObservableObject,
         vehicleSpeedKmh = speed
         lastVehicleSpeedAt = at
         if speed > 3 {
+            startGPS()   // 识别到车辆产生速度才开精确 GPS
             lastVehicleMovingAt = at
             vehicleZeroSince = nil
             suppressUntil = nil
@@ -212,6 +223,7 @@ final class TripRecorder: NSObject, ObservableObject,
                     // 提前收段，不用等静止满 5 分钟还显示「记录中」。
                     // 只凭车速归零不能收——等红灯也会归零。
                     finishCurrent()
+                    if locked == true { stopGPS() }
                 } else if phoneStillFor < 30, zeroFor >= 120 {
                     // 手机还在高速移动、自家车速却持续为 0：
                     // 人已不在自家车上（换乘/坐别人的车）。
@@ -230,6 +242,21 @@ final class TripRecorder: NSObject, ObservableObject,
                 pending = []
                 suppressUntil = at.addingTimeInterval(180)
                 publishLive()
+            }
+            // 车速为 0 且已锁车：不管记没记，关精确 GPS 回哨兵省电
+            // （等红灯车速归零但没锁车，不关，免得切段）
+            let phoneStill = lastMoving
+                .map { at.timeIntervalSince($0) } ?? 999
+            if locked == true, zeroFor >= 10,
+               !recording || phoneStill >= 30 {
+                // 记录中还要手机静止满 30 秒：行车中车门也是锁着的，
+                // 等红灯车速归零不能误关 GPS 切段
+                if recording { finishCurrent() }
+                pending = []
+                stopGPS()
+                publishLive()
+            } else if !recording, pending.isEmpty, zeroFor >= 180 {
+                stopGPS()   // 未锁车但长时间停稳也不空转 GPS
             }
         } else {
             vehicleZeroSince = nil       // 1~3km/h 挪车，不算停稳
@@ -267,9 +294,9 @@ final class TripRecorder: NSObject, ObservableObject,
     /// 后台自查车速：手机动起来（pending/recording）时每约 45 秒
     /// 查一次云端车况，只取 vehSpd。App 在前台时 AppState 的
     /// 5 秒刷新也会喂 noteVehicleSpeed，两条路共用同一判断。
-    private func checkVehicleSpeed() {
+    private func checkVehicleSpeed(force: Bool = false) {
         guard enabled, !checkingVehicleSpeed else { return }
-        if let last = lastSpeedCheckAt,
+        if !force, let last = lastSpeedCheckAt,
            Date().timeIntervalSince(last) < 45 { return }
         let vin = Prefs.vin
         guard !vin.isEmpty, !Keychain.get("tspToken").isEmpty else {
@@ -326,9 +353,11 @@ final class TripRecorder: NSObject, ObservableObject,
         case .authorizedWhenInUse:
             askedAlways = true
             manager.requestAlwaysAuthorization()
-            startUpdates()
+            startSentinel()
+            checkVehicleSpeed(force: true)
         case .authorizedAlways:
-            startUpdates()
+            startSentinel()
+            checkVehicleSpeed(force: true)
         default:
             break   // 被拒绝：界面引导去系统设置
         }
@@ -340,22 +369,45 @@ final class TripRecorder: NSObject, ObservableObject,
         finishCurrent()          // 正在记的先收尾保存，不丢
         pending = []
         publishLive()
-        manager.stopUpdatingLocation()
+        stopGPS()
         manager.stopMonitoringSignificantLocationChanges()
         saveState()
     }
 
-    private func startUpdates() {
+    /// 平时只开显著位置变化哨兵：系统靠基站/Wi-Fi 判断大移动，
+    /// 不持续开 GPS 芯片，耗电低得多；哨兵触发时查云端车速，
+    /// 车在动才开精确 GPS。App 被杀后哨兵也能把 App 拉起来。
+    private func startSentinel() {
         let s = manager.authorizationStatus
         guard s == .authorizedAlways || s == .authorizedWhenInUse
         else { return }
-        // 只有「始终」才能后台持续记录；「使用期间」只能前台记，
-        // 界面会如实提示去改成始终，不假装后台在记。
         manager.allowsBackgroundLocationUpdates = (s == .authorizedAlways)
-        manager.startUpdatingLocation()
-        // 显著位置变化兜底唤醒：App 被杀后移动时系统拉起续记。
-        // 「使用期间」时也先注册：之后升级「始终」不用再等下次打开
         manager.startMonitoringSignificantLocationChanges()
+        if recording { startGPS() }   // 续记中的行程不能断 GPS
+    }
+
+    private func startGPS() {
+        let s = manager.authorizationStatus
+        guard enabled,
+              s == .authorizedAlways || s == .authorizedWhenInUse
+        else { return }
+        if !recording, let until = gpsSuppressUntil, Date() < until {
+            return   // 手机没上车刚关过，哨兵再触发也不反复开
+        }
+        manager.allowsBackgroundLocationUpdates = (s == .authorizedAlways)
+        if !gpsOn {
+            gpsOn = true
+            gpsStartedAt = Date()
+            phoneMovedSinceGPS = recording
+            manager.startUpdatingLocation()
+        }
+    }
+
+    private func stopGPS() {
+        if gpsOn { manager.stopUpdatingLocation() }
+        gpsOn = false
+        gpsStartedAt = nil
+        // 哨兵保持开着，下次开车靠它唤醒查车速
     }
 
     func locationManagerDidChangeAuthorization(_ m: CLLocationManager) {
@@ -365,12 +417,28 @@ final class TripRecorder: NSObject, ObservableObject,
             askedAlways = true
             m.requestAlwaysAuthorization()
         }
-        startUpdates()
+        startSentinel()
+        checkVehicleSpeed(force: true)
     }
 
     func locationManager(_ m: CLLocationManager,
                          didUpdateLocations locations: [CLLocation]) {
         guard enabled else { return }
+        if !gpsOn {
+            // 哨兵触发（显著位置变化）：这时没开精确 GPS，
+            // 先查云端车速，车在动 noteVehicleSpeed 会开 GPS；
+            // 车没动（步行/坐别人的车）就不开，继续省电。
+            if let loc = locations.max(by: {
+                $0.timestamp < $1.timestamp }) {
+                lastFix = GPSPoint(
+                    t: loc.timestamp,
+                    lat: loc.coordinate.latitude,
+                    lon: loc.coordinate.longitude, speedKmh: 0)
+            }
+            checkVehicleSpeed(force: true)
+            saveState()
+            return
+        }
         for loc in locations.sorted(by: { $0.timestamp < $1.timestamp }) {
             feed(loc)
         }
@@ -409,6 +477,17 @@ final class TripRecorder: NSObject, ObservableObject,
             }
         }
         lastFix = pt
+        if speed > 10 { phoneMovedSinceGPS = true }
+        // 车在动开了 GPS、但手机一直没动（车被别人开走/手机没上车）：
+        // 3 分钟后关 GPS 防空转，10 分钟内哨兵触发也不再开
+        if !recording, !phoneMovedSinceGPS,
+           let started = gpsStartedAt,
+           pt.t.timeIntervalSince(started) >= 180 {
+            gpsSuppressUntil = pt.t.addingTimeInterval(600)
+            stopGPS()
+            publishLive(); saveState()
+            return
+        }
 
         if recording {
             if speed >= 5 { lastMoving = pt.t }
@@ -454,6 +533,7 @@ final class TripRecorder: NSObject, ObservableObject,
                     lastMoving = pt.t
                 } else if age > 360 {
                     pending = []         // 确认太久没结果，作废重来
+                    stopGPS()            // 车速一直没确认，关 GPS 省电
                 }
             }
         } else if speed < 5 {

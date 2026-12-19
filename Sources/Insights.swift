@@ -145,7 +145,7 @@ struct TripHistoryPage: View {
             if recorder.livePointCount >= 2 {
                 return "检测到手机移动，正在用车辆速度确认是不是开自家车…"
             }
-            return "已开启，开车时自动记录"
+            return "已开启 · 省电守候中，车辆动起来才开 GPS"
         case .authorizedWhenInUse:
             return "只有「使用期间」权限，后台记不了，请改成「始终」"
         case .denied, .restricted:
@@ -173,7 +173,7 @@ struct TripHistoryPage: View {
                             .foregroundColor(Theme.ink2)
                     }
                 }
-                Text("开启后，手机在车上开车时会在后台记录 GPS 轨迹，生成真实行程路线。定位只用于行程记录，轨迹只存手机本地、不上传；手机速度超过 10km/h 且车辆速度确认自家车在动才开始记，步行、坐别人的车不会记；停车锁车后自动收段。后台定位会多耗一点电，记录时状态栏有蓝色提示，可随时在这里关闭。不开启则只有靠打开 App 刷新推算的估算行程，轨迹点稀疏。")
+                Text("开启后平时不开 GPS，只用系统低功耗位置哨兵守着；识别到车辆产生速度才打开 GPS 记录轨迹，车速为 0 且锁车后自动收段并关闭 GPS，回到哨兵省电。定位只用于行程记录，轨迹只存手机本地、不上传；步行、坐别人的车不会记。记录时状态栏有蓝色提示，可随时在这里关闭。不开启则只有靠打开 App 刷新推算的估算行程，轨迹点稀疏。")
                     .font(.footnote).foregroundColor(Theme.ink3)
                 if recorder.enabled,
                    recorder.authStatus == .denied
