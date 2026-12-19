@@ -3,52 +3,6 @@ import SceneKit
 import WidgetKit
 import PhotosUI
 
-/// 部件热点（圆形图标按钮锚点）。具名结构体替代元组，
-/// 减轻 SwiftUI 表达式类型推断负担（v1.1.39 编译超时修复）。
-struct PartHotspot: Identifiable {
-    let id: String
-    let point: CGPoint
-    let visible: Bool
-}
-
-/// 部件圆形图标按钮，独立子视图（原内联在 body 的 ForEach 里，
-/// 条件分支 Group 让编译器 unable to type-check in reasonable time）。
-struct PartHotspotButton: View {
-    let spot: PartHotspot
-    let iconName: String
-    let windowUp: Bool
-    let label: String
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) { icon }
-            .position(spot.point)
-            .accessibilityLabel(label)
-    }
-
-    private var icon: some View {
-        Group {
-            if spot.id == "trunk" {
-                TrunkIcon(open: false, color: .white)
-                    .frame(width: 12, height: 12)
-            } else if spot.id == "window" {
-                WindowIcon(up: windowUp, color: .white)
-                    .frame(width: 12, height: 12)
-            } else {
-                Image(systemName: iconName)
-            }
-        }
-        .font(.system(size: 9, weight: .semibold))
-        .foregroundColor(.white.opacity(0.92))
-        // 视觉直径 24pt 小而透明不挡车身，透明外框把热区撑到 44pt 好点
-        .frame(width: 24, height: 24)
-        .background(Color.black.opacity(0.22), in: Circle())
-        .overlay(Circle().stroke(Color.white.opacity(0.28), lineWidth: 0.8))
-        .frame(width: 44, height: 44)
-        .contentShape(Rectangle())
-    }
-}
-
 // MARK: - 真 3D 看车（智行工坊 S5/T5 真模 CarModelData，按车型切换，S5 长 4820）
 // 手指上下左右拖动跟随旋转（带惯性），双指缩放；
 // 交互控车融合在车模上：点车门锁/解锁、点/滑玻璃升降车窗、点车尾开后备箱、点车灯提示；
@@ -173,13 +127,10 @@ enum Car3DLightEnv: Int, CaseIterable, Identifiable {
     }
 }
 
-/// 3D 页背景档位（v1.1.35 六档为准，点背景按钮下拉选择，AppStorage 记住）
+/// 3D 页背景档位（悬浮按钮循环切换，AppStorage 记住）
 /// 程序化渐变 + 光效绘制：极光带 / 星野 / 落日光晕
 enum Car3DBackground: Int, CaseIterable, Identifiable {
-    // rawValue 与 v1.1.35 一致不重排：0晚霞 1雾面 2纯黑展厅 3浅色展厅 4五段 5深蓝
-    // v1.1.36 曾加的霓虹夜(raw 6)已按 Yard 要求回滚，存档为 6 时回落五段光影
     case sunset, mist, deepSpace, lightHall, aurora, deepBlueHall
-    static let pickerCases: [Car3DBackground] = [.aurora, .deepBlueHall, .sunset, .mist, .lightHall, .deepSpace]
     var id: Int { rawValue }
     var title: String {
         switch self {
@@ -477,20 +428,14 @@ struct Car3DPage: View {
     @State private var sticker: String?
     @State private var graffitiNote = ""
     @State private var clearToken = 0
-    @State private var showBgPicker = false
-    // 部件动画（S5）：圆形图标按钮贴部件投影位置，点按镜头推近+部件转动
-    @State private var partActionKind = ""
-    @State private var partActionToken = 0
-    @State private var hotspots: [PartHotspot] = []
-    @State private var partNote = ""
+    @State private var showBackgroundMenu = false
 
     enum ConfirmKind: Identifiable {
-        case lockToggle, window(Bool), windowVent, trunk
+        case lockToggle, window(Bool), trunk
         var id: String {
             switch self {
             case .lockToggle: return "lock"
             case .window(let o): return o ? "winOpen" : "winClose"
-            case .windowVent: return "winVent"
             case .trunk: return "trunk"
             }
         }
@@ -499,35 +444,28 @@ struct Car3DPage: View {
     private var car: CarState? { state.car }
     private var paint: CarPaint { carPaint(id: paintIndex) }
     private var background: Car3DBackground {
-        Car3DBackground(rawValue: backgroundIndex) ?? Car3DBackground.aurora
+        Car3DBackground(rawValue: backgroundIndex) ?? .aurora
     }
     /// 悬浮控件前景跟随当前 3D 背景明暗（浅色展厅深字、夜景白字），
     /// 不能写死白字：浅色背景下返回/模式/芯片全看不见（实测）。
     private var bgDark: Bool {
         background.palette(systemDark: scheme == .dark).dark
     }
-    /// 悬浮控件 colorScheme 显式标注 ColorScheme：三目 leading-dot
-    /// 写在 .environment(\.colorScheme, ...) 里时编译器推断不出
-    /// .dark/.light 属于哪个类型（v1.1.39 编译失败），拆成具名
-    /// 计算变量并写全类型名，body 里只传变量。
-    private var overlayScheme: ColorScheme {
-        bgDark ? ColorScheme.dark : ColorScheme.light
-    }
     private var overlayInk: Color {
-        bgDark ? Color.white.opacity(0.92)
+        bgDark ? .white.opacity(0.92)
                : Color(red: 0.07, green: 0.10, blue: 0.13)
     }
     private var overlaySub: Color {
-        bgDark ? Color.white.opacity(0.68)
+        bgDark ? .white.opacity(0.68)
                : Color(red: 0.07, green: 0.10, blue: 0.13).opacity(0.62)
     }
 
     // 整页沉浸：车模全屏铺满（背景展台全屏），隐藏导航栏与底部标签栏，
     // 返回 / 模式 / 颜色 / 状态芯片全部液态玻璃悬浮在车模上。
     var body: some View {
-        // 根容器锁屏宽：ChargeBgLight 内部 560-620pt 固定宽光带会把
-        // ZStack 撑宽居中、两侧裁切（右上钮半截/页签左侧被裁根源），
-        // .frame(maxWidth:) 限不住固定宽内容，必须按屏宽定框+裁剪。
+        // 根容器按屏宽定框裁剪：五段光影光带 560-620pt 固定宽，
+        // 只写 frame(maxWidth:.infinity) 压不住固定宽内容，整页会被
+        // 撑宽居中，顶部按钮和底部页签同时被裁（35 版实机问题根源）
         GeometryReader { geo in
         ZStack {
             // 五段光影：复用充电页整页光影（同配色/同漂移呼吸动画），
@@ -538,6 +476,7 @@ struct Car3DPage: View {
                 ChargeBgLight(soc: car?.soc)
                     .frame(width: geo.size.width, height: geo.size.height)
                     .clipped()
+                    .ignoresSafeArea()
             }
             CarSceneView(paint: paint,
                          background: background,
@@ -558,18 +497,6 @@ struct Car3DPage: View {
                          photoSkinScale: photoSkinScale,
                          photoSkinVersion: photoSkinVersion,
                          saveToken: saveToken,
-                         partActionKind: partActionKind,
-                         partActionToken: partActionToken,
-                         onHotspots: { spots in
-                             // 投影位置变化超过 1pt 才更新，避免每帧刷 SwiftUI
-                             let changed = spots.count != hotspots.count
-                                 || zip(spots, hotspots).contains {
-                                     $0.id != $1.id || $0.visible != $1.visible
-                                         || abs($0.point.x - $1.point.x) > 2
-                                         || abs($0.point.y - $1.point.y) > 2
-                                 }
-                             if changed { hotspots = spots }
-                         },
                          onPartTap: { handlePartTap($0, at: $1) },
                          onWindowSwipe: { open, pt in
                              confirmPoint = pt; confirm = .window(open)
@@ -581,72 +508,45 @@ struct Car3DPage: View {
                                  ? "已保存为我的车图，主页和小组件已换上"
                                  : "保存失败，再试一次"
                          })
-                .frame(width: geo.size.width, height: geo.size.height)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .ignoresSafeArea()
             VStack(spacing: 10) {
                 topBar
                 Spacer().allowsHitTesting(false)
                 statusChips.allowsHitTesting(false)
                 bottomPanel
             }
+            // frame 在 padding 内侧：宽高先扣掉边距，总宽=屏宽不溢出
+            .frame(width: geo.size.width - 32, height: geo.size.height - 56)
             .padding(.horizontal, 16)
-            // 整页忽略安全区，顶部留 40pt 让返回/背景/涂鸦钮落在
-            // 灵动岛下方（原 8pt 与灵动岛同排挤在一起）
+            // 顶部排下移到灵动岛下方留间距，不与灵动岛同排
             .padding(.top, 40)
             .padding(.bottom, 16)
-            .frame(width: geo.size.width, height: geo.size.height)
-            // 背景下拉：独立浮层挂在顶部按钮排下方，不进纵向布局
-            // （旧版塞在 VStack 里与 Spacer 抢高度，实机列表被压没、
-            // 看起来像点一下切一个）。空白层在下、列表在上，
-            // 点空白关闭，列表内滑动选择。
-            if showBgPicker {
-                Color.black.opacity(0.001)
-                    .frame(width: geo.size.width, height: geo.size.height)
+            // 悬浮控件（液态玻璃材质）跟随 3D 背景明暗，只覆写这一棵
+            // 子树的 colorScheme。不能用 preferredColorScheme：它改的是
+            // 整个窗口的明暗，进出转场时主页还露着，会被一起染成深色、
+            // 退出后短暂变深再恢复（实测）。
+            .environment(\.colorScheme, bgDark ? .dark : .light)
+            if showBackgroundMenu {
+                // 点空白关闭（菜单打开时盖住场景，点任意空白收起）
+                Color.clear
                     .contentShape(Rectangle())
-                    .onTapGesture {
-                        withAnimation(.easeOut(duration: 0.18)) {
-                            showBgPicker = false
-                        }
+                    .onTapGesture { showBackgroundMenu = false }
+                VStack {
+                    HStack {
+                        Spacer()
+                        backgroundMenu
                     }
-                VStack(spacing: 0) {
-                    bgPickerPanel
-                    Spacer().allowsHitTesting(false)
+                    Spacer()
                 }
                 .padding(.horizontal, 16)
-                .padding(.top, 88)
-                .frame(width: geo.size.width, height: geo.size.height)
-            }
-            // 部件圆形图标按钮：贴部件投影位置跟随旋转（S5 专有，
-            // T5 源模型无部件分区不显示、不冒充）
-            if mode != .draw {
-                hotspotLayer
-            }
-            if !partNote.isEmpty {
-                VStack {
-                    Spacer()
-                    Text(partNote)
-                        .font(.caption.weight(.medium))
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 12).padding(.vertical, 7)
-                        .background(Color.black.opacity(0.5),
-                                    in: Capsule())
-                        .padding(.bottom, 190)
-                }
-                .frame(width: geo.size.width, height: geo.size.height)
-                .allowsHitTesting(false)
+                .padding(.top, 86)
+                .environment(\.colorScheme, bgDark ? .dark : .light)
             }
         }
-        // 悬浮控件（液态玻璃材质）跟随 3D 背景明暗，只覆写这一棵
-        // 子树的 colorScheme。不能用 preferredColorScheme：它改的是
-        // 整个窗口的明暗，进出转场时主页还露着，会被一起染成深色、
-        // 退出后短暂变深再恢复（实测）。
-        // 注意必须挂在 ZStack 闭合括号外：写在 ZStack 内部跟在 if 块
-        // 后面会挂到条件内容上、修饰对象不是确定的 View，
-        // .environment 推断失败（v1.1.40 编译失败）。
-        .environment(\.colorScheme, overlayScheme)
         .frame(width: geo.size.width, height: geo.size.height)
         .clipped()
         }
-        .ignoresSafeArea()
         // 状态栏不再靠 preferredColorScheme 跟随背景（见上，会染主页）；
         // 整页沉浸直接隐藏，浅色系统+深色背景时也不会黑字压黑底。
         .statusBarHidden(true)
@@ -703,24 +603,6 @@ struct Car3DPage: View {
         }
     }
 
-    // 部件热点层独立成子视图：v1.1.37/38 内联在 body 里时
-    // ForEach+Button+Group 条件分支让编译器类型推断超时
-    // （unable to type-check in reasonable time），拆出并显式类型后解决
-    private var visibleHotspots: [PartHotspot] {
-        hotspots.filter { (spot: PartHotspot) -> Bool in spot.visible }
-    }
-
-    private var hotspotLayer: some View {
-        ForEach(visibleHotspots) { (spot: PartHotspot) in
-            PartHotspotButton(
-                spot: spot,
-                iconName: hotspotIcon(spot.id),
-                windowUp: !(car?.windowOpen ?? false),
-                label: hotspotLabel(spot.id),
-                action: { tapHotspot(spot.id, at: spot.point) })
-        }
-    }
-
     private var topBar: some View {
         HStack(spacing: 10) {
             Button { dismiss() } label: {
@@ -731,30 +613,28 @@ struct Car3DPage: View {
                     .liquidGlassCircle()
             }
             Spacer()
-            // 背景：点开向下展开选项列表点选，不再点一下轮换一个
+            // 背景选择：点按钮往下出选项列表滑动选，不再点一下切一个
             Button {
-                withAnimation(.easeOut(duration: 0.18)) { showBgPicker.toggle() }
+                showBackgroundMenu.toggle()
             } label: {
-                HStack(spacing: 3) {
+                HStack(spacing: 4) {
                     Image(systemName: background.icon)
                         .font(.system(size: 13, weight: .semibold))
                     Text("背景").font(.footnote.weight(.semibold))
-                    Image(systemName: showBgPicker
+                    Image(systemName: showBackgroundMenu
                           ? "chevron.up" : "chevron.down")
-                        .font(.system(size: 10, weight: .bold))
+                        .font(.system(size: 10, weight: .semibold))
                 }
                 .foregroundColor(overlayInk)
-                .padding(.horizontal, 11)
+                .padding(.horizontal, 12)
                 .frame(height: 38)
-                .contentShape(Capsule())
                 .liquidGlass(cornerRadius: 19, interactive: true)
             }
-            .buttonStyle(.plain)
             .accessibilityLabel("背景 · \(background.title)")
             // 涂鸦入口：右侧小按钮（画笔+涂鸦），点进涂鸦状态；
             // 进 3D 页默认看车+控车合并，不再有顶部页签排
             Button {
-                mode = mode == .draw ? Car3DMode.viewControl : Car3DMode.draw
+                mode = mode == .draw ? .viewControl : .draw
             } label: {
                 HStack(spacing: 4) {
                     Image(systemName: mode == .draw
@@ -763,7 +643,7 @@ struct Car3DPage: View {
                     Text(mode == .draw ? "完成" : "涂鸦")
                         .font(.footnote.weight(.semibold))
                 }
-                .foregroundColor(mode == .draw ? Color.white : overlayInk)
+                .foregroundColor(mode == .draw ? .white : overlayInk)
                 .padding(.horizontal, 12)
                 .frame(height: 38)
                 .liquidGlass(cornerRadius: 19,
@@ -781,111 +661,6 @@ struct Car3DPage: View {
             if car?.windowOpen == true { windowChip }
             if car?.charging == true { chip("充电中", icon: "bolt.fill") }
             Spacer()
-        }
-    }
-
-
-    // MARK: 选择器行子视图（拆出 ForEach 内联复杂表达式，防编译推断超时）
-
-    private func swatchButton(color: Color, name: String,
-                              selected: Bool,
-                              action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 5) {
-                Circle().fill(color)
-                    .frame(width: 28, height: 28)
-                    .overlay(Circle().stroke(
-                        selected ? Theme.mint : overlaySub.opacity(0.55),
-                        lineWidth: selected ? 2.5 : 1))
-                Text(name).font(.caption2)
-                    .foregroundColor(selected ? overlayInk : overlaySub)
-            }
-        }
-    }
-
-    private func bgPickerRow(_ bg: Car3DBackground) -> some View {
-        let selected: Bool =
-            background.resolved(systemDark: scheme == .dark) == bg
-        return Button {
-            backgroundIndex = bg.rawValue
-            withAnimation(.easeOut(duration: 0.18)) { showBgPicker = false }
-        } label: {
-            HStack(spacing: 10) {
-                RoundedRectangle(cornerRadius: 6)
-                    .fill(LinearGradient(colors: bgThumbColors(bg),
-                                         startPoint: .top, endPoint: .bottom))
-                    .frame(width: 44, height: 28)
-                    .overlay(RoundedRectangle(cornerRadius: 6)
-                        .stroke(overlaySub.opacity(0.4), lineWidth: 0.5))
-                Text(bg.title).font(.subheadline.weight(.medium))
-                    .foregroundColor(overlayInk)
-                Spacer()
-                if selected {
-                    Image(systemName: "checkmark")
-                        .font(.footnote.weight(.bold))
-                        .foregroundColor(Theme.mint)
-                }
-            }
-            .padding(.horizontal, 10).padding(.vertical, 7)
-            .contentShape(Rectangle())
-        }
-    }
-
-    private func lightEnvButton(_ env: Car3DLightEnv) -> some View {
-        let selected: Bool = lightEnvIndex == env.id
-        return Button { lightEnvIndex = env.id } label: {
-            HStack(spacing: 5) {
-                Image(systemName: env.icon)
-                    .font(.system(size: 13, weight: .semibold))
-                Text(env.title).font(.caption.weight(.semibold))
-            }
-            .foregroundColor(selected ? Color.white : overlayInk)
-            .padding(.horizontal, 12).padding(.vertical, 8)
-            .background(selected ? Theme.mint : overlayInk.opacity(0.10),
-                        in: Capsule())
-        }
-    }
-
-    private func skinButton(_ skin: CarSkin) -> some View {
-        let selected: Bool = skinIndex == skin.id
-        return Button { skinIndex = skin.id } label: {
-            VStack(spacing: 4) {
-                RoundedRectangle(cornerRadius: 10)
-                    .fill(LinearGradient(colors: skin.preview,
-                                         startPoint: .topLeading,
-                                         endPoint: .bottomTrailing))
-                    .frame(width: 52, height: 34)
-                    .overlay(RoundedRectangle(cornerRadius: 10)
-                        .stroke(selected ? Theme.mint
-                                         : overlaySub.opacity(0.45),
-                                lineWidth: selected ? 2.5 : 1))
-                Text(skin.name).font(.caption2)
-                    .foregroundColor(selected ? overlayInk : overlaySub)
-            }
-        }
-    }
-
-    private func brushButton(index: Int, color: BrushColor) -> some View {
-        let selected: Bool = brushIndex == index
-        return Button { brushIndex = index } label: {
-            Circle().fill(color.color)
-                .frame(width: 30, height: 30)
-                .overlay(Circle().stroke(
-                    selected ? Theme.mint : overlaySub.opacity(0.55),
-                    lineWidth: selected ? 2.5 : 1))
-        }
-    }
-
-    private func stickerButton(_ stickerText: String) -> some View {
-        let selected: Bool = sticker == stickerText
-        return Button {
-            sticker = selected ? nil : stickerText
-        } label: {
-            Text(stickerText).font(.system(size: 20, weight: .bold))
-                .frame(width: 38, height: 34)
-                .foregroundColor(selected ? Color.white : overlayInk)
-                .background(selected ? Theme.mint : overlayInk.opacity(0.08))
-                .cornerRadius(10)
         }
     }
 
@@ -913,54 +688,67 @@ struct Car3DPage: View {
         .opacity(0.94)
     }
 
-    private static let customizeTabTitles: [String] =
-        ["车漆", "卡钳·轮毂", "灯光", "彩绘"]
-
-    private func customizeTabButton(index: Int, title: String) -> some View {
-        let selected: Bool = customizeTab == index
-        return Button { customizeTab = index } label: {
-            Text(title).font(.caption.weight(.semibold))
-                .lineLimit(1).minimumScaleFactor(0.8)
-                .foregroundColor(selected ? Color.white : overlayInk)
-                .frame(maxWidth: .infinity).padding(.vertical, 6)
-                .background(selected ? Theme.mint : overlayInk.opacity(0.10),
-                            in: Capsule())
-        }
-    }
-
     private var customizeTabs: some View {
-        // 四页签等宽一屏全显：每签占满一份宽，不靠内容宽+Spacer 挤裁
-        HStack(spacing: 6) {
-            ForEach(Self.customizeTabTitles.indices, id: \.self) { (i: Int) in
-                customizeTabButton(index: i,
-                                   title: Self.customizeTabTitles[i])
-            }
-        }
-    }
-
-    /// 背景选项列表：缩略色块+名称+选中打勾，点选切换，点空白收起
-    private var bgPickerPanel: some View {
-        HStack {
-            Spacer()
-            ScrollView(showsIndicators: true) {
-                VStack(spacing: 2) {
-                    ForEach(Car3DBackground.pickerCases) { (bg: Car3DBackground) in
-                        bgPickerRow(bg)
-                    }
+        HStack(spacing: 8) {
+            ForEach(Array(["车漆", "卡钳·轮毂", "灯光", "彩绘"].enumerated()),
+                    id: \.offset) { i, title in
+                Button { customizeTab = i } label: {
+                    Text(title).font(.caption.weight(.semibold))
+                        .foregroundColor(customizeTab == i ? .white : overlayInk)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                        .background(customizeTab == i
+                                    ? Theme.mint : overlayInk.opacity(0.10),
+                                    in: Capsule())
                 }
-                .padding(6)
             }
-            .frame(width: 216, height: 264)
-            .liquidGlass(cornerRadius: 18)
-            .contentShape(RoundedRectangle(cornerRadius: 18))
         }
-        .transition(.opacity.combined(with: .move(edge: .top)))
     }
 
-    private func bgThumbColors(_ bg: Car3DBackground) -> [Color] {
-        let pal = bg.palette(systemDark: scheme == .dark, soc: car?.soc)
-        return [Color(uiColor: pal.top), Color(uiColor: pal.mid),
-                Color(uiColor: pal.bot)]
+    // 背景下拉选项：独立浮层固定高度，缩略色块+名称+选中打勾，
+    // 可滑动点选，选中收起并记住（AppStorage 同原切换）
+    private var backgroundMenu: some View {
+        ScrollView(.vertical, showsIndicators: false) {
+            VStack(spacing: 2) {
+                ForEach(Car3DBackground.allCases) { bg in
+                    backgroundRow(bg)
+                }
+            }
+            .padding(6)
+        }
+        .frame(width: 216, height: 264)
+        .liquidGlass(cornerRadius: 18)
+    }
+
+    private func backgroundRow(_ bg: Car3DBackground) -> some View {
+        let selected: Bool = bg.rawValue == backgroundIndex
+        let pal = bg.palette(systemDark: scheme == .dark)
+        return Button {
+            backgroundIndex = bg.rawValue
+            showBackgroundMenu = false
+        } label: {
+            HStack(spacing: 10) {
+                RoundedRectangle(cornerRadius: 7)
+                    .fill(LinearGradient(
+                        colors: [Color(pal.top), Color(pal.mid), Color(pal.bot)],
+                        startPoint: .top, endPoint: .bottom))
+                    .frame(width: 40, height: 28)
+                    .overlay(RoundedRectangle(cornerRadius: 7)
+                        .stroke(overlaySub.opacity(0.4), lineWidth: 0.5))
+                Text(bg.title).font(.subheadline.weight(.semibold))
+                    .foregroundColor(overlayInk)
+                Spacer()
+                if selected {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundColor(Theme.mint)
+                }
+            }
+            .padding(.horizontal, 10).padding(.vertical, 8)
+            .background(selected ? overlayInk.opacity(0.12) : Color.clear,
+                        in: RoundedRectangle(cornerRadius: 12))
+            .contentShape(Rectangle())
+        }
     }
 
     private var caliperWheelControls: some View {
@@ -968,10 +756,21 @@ struct Car3DPage: View {
             Text("卡钳颜色").font(.caption).foregroundColor(overlaySub)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 14) {
-                    ForEach(carCalipers) { (c: CarCaliper) in
-                        swatchButton(color: c.color, name: c.name,
-                                     selected: caliperIndex == c.id) {
-                            caliperIndex = c.id
+                    ForEach(carCalipers) { c in
+                        Button { caliperIndex = c.id } label: {
+                            VStack(spacing: 5) {
+                                Circle().fill(c.color)
+                                    .frame(width: 28, height: 28)
+                                    .overlay(Circle().stroke(
+                                        caliperIndex == c.id
+                                            ? Theme.mint
+                                            : overlaySub.opacity(0.55),
+                                        lineWidth: caliperIndex == c.id
+                                            ? 2.5 : 1))
+                                Text(c.name).font(.caption2)
+                                    .foregroundColor(caliperIndex == c.id
+                                                     ? overlayInk : overlaySub)
+                            }
                         }
                     }
                 }
@@ -980,10 +779,21 @@ struct Car3DPage: View {
             Text("轮毂颜色").font(.caption).foregroundColor(overlaySub)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 14) {
-                    ForEach(carWheelStyles) { (w: CarWheelStyle) in
-                        swatchButton(color: w.color, name: w.name,
-                                     selected: wheelIndex == w.id) {
-                            wheelIndex = w.id
+                    ForEach(carWheelStyles) { w in
+                        Button { wheelIndex = w.id } label: {
+                            VStack(spacing: 5) {
+                                Circle().fill(w.color)
+                                    .frame(width: 28, height: 28)
+                                    .overlay(Circle().stroke(
+                                        wheelIndex == w.id
+                                            ? Theme.mint
+                                            : overlaySub.opacity(0.55),
+                                        lineWidth: wheelIndex == w.id
+                                            ? 2.5 : 1))
+                                Text(w.name).font(.caption2)
+                                    .foregroundColor(wheelIndex == w.id
+                                                     ? overlayInk : overlaySub)
+                            }
                         }
                     }
                 }
@@ -999,8 +809,21 @@ struct Car3DPage: View {
             Text("灯光环境（与右上角背景切换分开）")
                 .font(.caption).foregroundColor(overlaySub)
             HStack(spacing: 10) {
-                ForEach(Car3DLightEnv.allCases) { (env: Car3DLightEnv) in
-                    lightEnvButton(env)
+                ForEach(Car3DLightEnv.allCases) { env in
+                    Button { lightEnvIndex = env.id } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: env.icon)
+                                .font(.system(size: 13, weight: .semibold))
+                            Text(env.title)
+                                .font(.caption.weight(.semibold))
+                        }
+                        .foregroundColor(lightEnvIndex == env.id
+                                         ? .white : overlayInk)
+                        .padding(.horizontal, 12).padding(.vertical, 8)
+                        .background(lightEnvIndex == env.id
+                                    ? Theme.mint : overlayInk.opacity(0.10),
+                                    in: Capsule())
+                    }
                 }
                 Spacer()
             }
@@ -1010,10 +833,17 @@ struct Car3DPage: View {
     private var paintRow: some View {
         ScrollView(.horizontal, showsIndicators: false) {
         HStack(spacing: 16) {
-            ForEach(carPaints) { (paintOption: CarPaint) in
-                swatchButton(color: paintOption.color, name: paintOption.name,
-                             selected: paintIndex == paintOption.id) {
-                    paintIndex = paintOption.id
+            ForEach(carPaints) { p in
+                Button { paintIndex = p.id } label: {
+                    VStack(spacing: 5) {
+                        Circle().fill(p.color)
+                            .frame(width: 28, height: 28)
+                            .overlay(Circle().stroke(
+                                paintIndex == p.id ? Theme.mint : overlaySub.opacity(0.55),
+                                lineWidth: paintIndex == p.id ? 2.5 : 1))
+                        Text(p.name).font(.caption2)
+                            .foregroundColor(paintIndex == p.id ? overlayInk : overlaySub)
+                    }
                 }
             }
         }
@@ -1026,8 +856,26 @@ struct Car3DPage: View {
             Text("彩绘（自有图案 + 相册选图）").font(.caption).foregroundColor(overlaySub)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 10) {
-                    ForEach(carSkins) { (skin: CarSkin) in
-                        skinButton(skin)
+                    ForEach(carSkins) { skin in
+                        Button { skinIndex = skin.id } label: {
+                            VStack(spacing: 4) {
+                                RoundedRectangle(cornerRadius: 10)
+                                    .fill(LinearGradient(
+                                        colors: skin.preview,
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing))
+                                    .frame(width: 52, height: 34)
+                                    .overlay(RoundedRectangle(cornerRadius: 10)
+                                        .stroke(skinIndex == skin.id
+                                                ? Theme.mint
+                                                : overlaySub.opacity(0.45),
+                                                lineWidth: skinIndex == skin.id
+                                                    ? 2.5 : 1))
+                                Text(skin.name).font(.caption2)
+                                    .foregroundColor(skinIndex == skin.id
+                                                     ? overlayInk : overlaySub)
+                            }
+                        }
                     }
                     // 相册选图：任意图片当皮肤（大花袄/照片/纹理都行）。
                     // 已有图时点它直接恢复上次图；选了它之后下方
@@ -1126,8 +974,14 @@ struct Car3DPage: View {
             skinRow
             customImageControls
             HStack(spacing: 12) {
-                ForEach(brushColors.indices, id: \.self) { (i: Int) in
-                    brushButton(index: i, color: brushColors[i])
+                ForEach(Array(brushColors.enumerated()), id: \.offset) { i, c in
+                    Button { brushIndex = i } label: {
+                        Circle().fill(c.color)
+                            .frame(width: 30, height: 30)
+                            .overlay(Circle().stroke(
+                                brushIndex == i ? Theme.mint : overlaySub.opacity(0.55),
+                                lineWidth: brushIndex == i ? 2.5 : 1))
+                    }
                 }
                 Spacer()
                 Button(role: .destructive) {
@@ -1144,8 +998,14 @@ struct Car3DPage: View {
             }
             HStack(spacing: 10) {
                 Text("贴纸").font(.caption).foregroundColor(overlaySub)
-                ForEach(stickerOptions, id: \.self) { (st: String) in
-                    stickerButton(st)
+                ForEach(stickerOptions, id: \.self) { st in
+                    Button { sticker = (sticker == st ? nil : st) } label: {
+                        Text(st).font(.system(size: 20, weight: .bold))
+                            .frame(width: 38, height: 34)
+                            .foregroundColor(sticker == st ? .white : overlayInk)
+                            .background(sticker == st ? Theme.mint : overlayInk.opacity(0.08))
+                            .cornerRadius(10)
+                    }
                 }
                 Spacer()
                 if !graffitiNote.isEmpty {
@@ -1181,7 +1041,6 @@ struct Car3DPage: View {
         switch confirm {
         case .lockToggle: return state.lockStateStale ? "锁车状态可能不是最新的，确认锁定车辆？" : ((car?.locked ?? true) ? "确认解锁车辆？" : "确认锁车？")
         case .window(let open): return open ? "确认打开车窗？" : "确认关闭车窗？"
-        case .windowVent: return "确认车窗通风留缝？"
         case .trunk: return "确认操作后备箱？请确认车后无障碍物"
         case nil: return ""
         }
@@ -1190,7 +1049,6 @@ struct Car3DPage: View {
         switch confirm {
         case .lockToggle: return state.lockStateStale ? "锁定" : ((car?.locked ?? true) ? "解锁" : "锁车")
         case .window(let open): return open ? "开窗" : "关窗"
-        case .windowVent: return "通风留缝"
         case .trunk: return "开后备箱"
         case nil: return "确定"
         }
@@ -1201,86 +1059,12 @@ struct Car3DPage: View {
         switch kind {
         case .lockToggle:
             let target = state.lockStateStale ? true : !(car?.locked ?? true)
-            Task {
-                let ok = await state.operate(.lock(target))
-                if ok {
-                    // 指令成功后车门开合动画示意（明示示意，非车门真开）
-                    partActionKind = "lockDemo"; partActionToken += 1
-                    showPartNote("车门动画为示意，锁车状态以状态显示为准")
-                }
-            }
+            Task { await state.operate(.lock(target)) }
         case .window(let open):
-            Task {
-                let ok = await state.operate(.window(open: open))
-                if ok && !Prefs.isT5 {
-                    // 指令成功后四门玻璃升降动画示意，失败不演；
-                    // 无开度回读，动画不冒充真实开度比例
-                    partActionKind = open ? "windowOpenAnim" : "windowCloseAnim"
-                    partActionToken += 1
-                    showPartNote("车窗动画为示意，开度以车辆为准")
-                }
-            }
-        case .windowVent:
-            Task {
-                let ok = await state.operate(.windowVent)
-                if ok && !Prefs.isT5 {
-                    partActionKind = "windowVentAnim"; partActionToken += 1
-                    showPartNote("车窗动画为示意，开度以车辆为准")
-                }
-            }
+            Task { await state.operate(.window(open: open)) }
         case .trunk:
-            Task {
-                let ok = await state.operate(.trunk(open: true))
-                if ok {
-                    // 后备箱指令成功才掀开动画，失败不演
-                    partActionKind = "trunkOpen"; partActionToken += 1
-                }
-            }
+            Task { await state.operate(.trunk(open: true)) }
         case nil: break
-        }
-    }
-
-    private func showPartNote(_ text: String) {
-        partNote = text
-        Task {
-            try? await Task.sleep(nanoseconds: 3_200_000_000)
-            await MainActor.run { if partNote == text { partNote = "" } }
-        }
-    }
-
-    private func hotspotIcon(_ id: String) -> String {
-        switch id {
-        case "door": return (car?.locked ?? true) ? "lock.fill" : "lock.open.fill"
-        case "trunk": return "car.side.rear.open"
-        case "window": return "rectangle.portrait.split.2x1"
-        default: return "circle"
-        }
-    }
-
-    private func hotspotLabel(_ id: String) -> String {
-        switch id {
-        case "door": return "车门锁解锁"
-        case "trunk": return "开后备箱"
-        case "window": return "车窗升降"
-        default: return id
-        }
-    }
-
-    /// 圆形图标按钮：镜头推近部件+部件动画；车门/车窗/后备箱
-    /// 仍走原控车确认弹窗，动画只在指令成功后演。
-    private func tapHotspot(_ id: String, at point: CGPoint) {
-        confirmPoint = point
-        switch id {
-        case "door":
-            partActionKind = "focusDoor"; partActionToken += 1
-            confirm = .lockToggle
-        case "trunk":
-            partActionKind = "focusTrunk"; partActionToken += 1
-            confirm = .trunk
-        case "window":
-            partActionKind = "focusWindow"; partActionToken += 1
-            confirm = .window(!(car?.windowOpen ?? false))
-        default: break
         }
     }
 
@@ -1294,14 +1078,6 @@ struct Car3DPage: View {
                     .font(.body.weight(.semibold)).foregroundColor(.white)
                     .frame(maxWidth: .infinity).padding(.vertical, 13)
                     .background(Theme.mint, in: RoundedRectangle(cornerRadius: 12))
-            }
-            if case .window = confirm {
-                Button { confirm = .windowVent } label: {
-                    Text("通风留缝")
-                        .font(.body.weight(.semibold)).foregroundColor(Theme.mint)
-                        .frame(maxWidth: .infinity).padding(.vertical, 13)
-                        .background(Theme.tile, in: RoundedRectangle(cornerRadius: 12))
-                }
             }
             Button { confirm = nil } label: {
                 Text("取消")
@@ -1319,11 +1095,7 @@ struct Car3DPage: View {
         confirmPoint = point
         switch part {
         case "door": confirm = .lockToggle
-        case "window":
-            if !Prefs.isT5 {
-                partActionKind = "focusWindow"; partActionToken += 1
-            }
-            confirm = .window(!(car?.windowOpen ?? false))
+        case "window": confirm = .window(!(car?.windowOpen ?? false))
         case "trunk": confirm = .trunk
         case "headlight":
             state.statusText = "车灯暂无远程接口（官方指令表未核实到车灯指令）"
@@ -1354,9 +1126,6 @@ struct CarSceneView: UIViewRepresentable {
     var photoSkinScale: Double = 1.0
     var photoSkinVersion: Int = 0
     var saveToken: Int = 0
-    var partActionKind: String = ""
-    var partActionToken: Int = 0
-    var onHotspots: ([PartHotspot]) -> Void = { _ in }
     var onPartTap: (String, CGPoint) -> Void
     var onWindowSwipe: (Bool, CGPoint) -> Void
     var onGraffitiSaved: () -> Void
@@ -1422,7 +1191,7 @@ enum CarSceneCache {
         let paint = carPaint(id: paintIndex)
         let bgIndex = defaults.object(forKey: "car3d.background.v5") as? Int
             ?? Car3DBackground.aurora.rawValue
-        let background = Car3DBackground(rawValue: bgIndex) ?? Car3DBackground.aurora
+        let background = Car3DBackground(rawValue: bgIndex) ?? .aurora
         let systemDark = UITraitCollection.current.userInterfaceStyle == .dark
         let cached = obtain()
         cached.view.frame = UIScreen.main.bounds
@@ -1511,18 +1280,6 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     private var appliedLightEnv: Int?
     private var mirrorL: SCNNode?
     private var mirrorR: SCNNode?
-    // S5 可动部件节点（四门/充电盖/后备箱组/尾翼），铰链 pivot 原地转动
-    private var partNodes: [String: SCNNode] = [:]
-    private var partOpen: [String: Bool] = [:]
-    // S5 四门玻璃节点（挂对应门下随门开合，自身下滑入门内）
-    private var windowNodes: [String: SCNNode] = [:]
-    private var windowDrop: Float = 0 // 0 全升起，1 全降下（示意）
-    private static var cachedPartGeometry: [String: SCNGeometry] = [:]
-    private var lastPartToken = 0
-    private var camTarget = SCNVector3(0, 0.48, 0)
-    private var camAnim: (from: (Float, Float, Float, SCNVector3),
-                          to: (Float, Float, Float, SCNVector3),
-                          start: CFTimeInterval)?
     private var chargeLight: SCNNode?
     private var graffitiNode = SCNNode()
     private var floorMaterial = SCNMaterial()
@@ -1658,9 +1415,6 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         velYaw = 0; velPitch = 0
         yaw = Self.homeYaw; pitch = Self.homePitch
         distance = Self.homeDistance
-        camTarget = SCNVector3(0, 0.48, 0)
-        camAnim = nil
-        closeAllParts(animated: false)
         drawing = false
         lastDrawPoint = nil
         props = nil
@@ -1742,7 +1496,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             envBaseIntensity = palette.dark ? 0.85 : 0.65
             scene.lightingEnvironment.intensity = envBaseIntensity
             * (p.skinIndex > 0 ? 0.9 : p.paint.envScale)
-            // 地面颜色跟随背景档位，与渐变下部融合（v1.1.35 口径）
+            // 地面颜色跟随背景档位，与渐变下部融合
             floorMaterial.diffuse.contents = palette.floor.withAlphaComponent(0.55)
             // 深蓝展厅地面反光更强（工坊式镜面地面），其余档位常规
             (floorNode?.geometry as? SCNFloor)?.reflectivity =
@@ -1769,179 +1523,6 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             }
         }
         lastSaveToken = p.saveToken
-        if !first && p.partActionToken != lastPartToken {
-            performPartAction(p.partActionKind)
-        }
-        lastPartToken = p.partActionToken
-        publishHotspots()
-    }
-
-    // MARK: 部件动画（S5 开关门/车窗升降/后备箱真几何铰链转动；
-    // 充电盖/尾翼只作静态几何补齐整车，不加图标不演动画）
-
-    /// 铰链（整车坐标，按部件包围盒前缘/上缘量取）：
-    /// 前门 x=0.95、后门 x=-0.18（前缘竖轴），充电盖 x=-1.49，
-    /// 后备箱 x=-1.90,y=1.18（上缘横轴），尾翼 x=-2.05,y=1.02。
-    private static let partHinges: [String: SCNVector3] = [
-        "doorFL": SCNVector3(0.95, 0.8, -0.90),
-        "doorFR": SCNVector3(0.95, 0.8, 0.90),
-        "doorRL": SCNVector3(-0.18, 0.8, -0.90),
-        "doorRR": SCNVector3(-0.18, 0.8, 0.90),
-        "cap": SCNVector3(-1.49, 0.94, -0.91),
-        "trunk": SCNVector3(-1.90, 1.18, 0),
-        "spoiler": SCNVector3(-2.05, 1.02, 0),
-    ]
-
-    private func closeAllParts(animated: Bool) {
-        for (id, node) in partNodes {
-            node.removeAllActions()
-            if animated {
-                node.runAction(.group([
-                    .rotateTo(x: 0, y: 0, z: 0, duration: 0.7),
-                    .move(to: Self.partHinges[id] ?? node.position,
-                          duration: 0.7),
-                ]))
-            } else {
-                node.eulerAngles = SCNVector3Zero
-                if let hinge = Self.partHinges[id] { node.position = hinge }
-            }
-            partOpen[id] = false
-        }
-        setWindows(drop: 0, animated: animated)
-    }
-
-    /// 四门玻璃升降：drop 0 全升起 / 0.18 通风留缝示意 / 1 全降下。
-    /// 玻璃高约 0.45m，全降下滑 0.42m 入门内隐藏；缓入缓出。
-    /// 只是动画示意，无开度回读不冒充真实比例。
-    private func setWindows(drop: Float, animated: Bool) {
-        windowDrop = drop
-        for (id, node) in windowNodes {
-            guard let parent = CarModelData.s5WindowSpecs()
-                .first(where: { $0.id == id })?.parent,
-                  let hinge = Self.partHinges[parent] else { continue }
-            node.removeAllActions()
-            let target = SCNVector3(hinge.x, hinge.y - 0.42 * drop, hinge.z)
-            if animated {
-                let a = SCNAction.move(to: target, duration: 1.1)
-                a.timingMode = .easeInEaseOut
-                node.runAction(a)
-            } else {
-                node.position = target
-            }
-        }
-    }
-
-    private func togglePart(_ id: String, open: Bool? = nil) {
-        guard let node = partNodes[id] else { return }
-        let target = open ?? !(partOpen[id] ?? false)
-        partOpen[id] = target
-        node.removeAllActions()
-        let dur: TimeInterval = 0.9
-        func rot(_ x: CGFloat, _ y: CGFloat, _ z: CGFloat) -> SCNAction {
-            let a = SCNAction.rotateTo(x: target ? x : 0,
-                                       y: target ? y : 0,
-                                       z: target ? z : 0, duration: dur)
-            a.timingMode = .easeInEaseOut
-            return a
-        }
-        switch id {
-        case "doorFL", "doorRL": node.runAction(rot(0, -0.85, 0))
-        case "doorFR", "doorRR": node.runAction(rot(0, 0.85, 0))
-        case "cap": node.runAction(rot(0, -1.15, 0))
-        case "trunk": node.runAction(rot(0, 0, -0.62))
-        case "spoiler":
-            // 尾翼升起：上抬 0.13 + 后倾，演示动画（无远程指令）
-            let hinge = Self.partHinges[id]!
-            let move = SCNAction.move(
-                to: SCNVector3(hinge.x, hinge.y + (target ? 0.13 : 0),
-                               hinge.z), duration: dur)
-            move.timingMode = .easeInEaseOut
-            node.runAction(.group([move, rot(0, 0, -0.16)]))
-        default: break
-        }
-    }
-
-    /// 镜头平滑推近部件：yaw/pitch/distance/注视点四元组缓动插值
-    private func focusCamera(yaw ty: Float, pitch tp: Float,
-                             distance td: Float, target tt: SCNVector3) {
-        // yaw 走最短弧，避免绕远路转一圈
-        var dy = ty - yaw
-        while dy > .pi { dy -= 2 * .pi }
-        while dy < -.pi { dy += 2 * .pi }
-        camAnim = (from: (yaw, pitch, distance, camTarget),
-                   to: (yaw + dy, tp, td, tt),
-                   start: CACurrentMediaTime())
-        startInertia()
-    }
-
-    private func performPartAction(_ kind: String) {
-        guard !Prefs.isT5 else { return } // T5 无部件分区，不演
-        switch kind {
-        case "focusDoor":
-            focusCamera(yaw: 2.55, pitch: 0.30, distance: 6.4,
-                        target: SCNVector3(0.30, 0.75, -0.55))
-        case "lockDemo":
-            // 锁/解锁成功后左前门开合示意（界面已明示非车门真开）
-            focusCamera(yaw: 2.55, pitch: 0.30, distance: 6.4,
-                        target: SCNVector3(0.30, 0.75, -0.55))
-            togglePart("doorFL", open: true)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.15) {
-                [weak self] in self?.togglePart("doorFL", open: false)
-            }
-        case "focusTrunk":
-            focusCamera(yaw: -1.25, pitch: 0.34, distance: 6.6,
-                        target: SCNVector3(-1.95, 0.90, 0))
-        case "trunkOpen":
-            focusCamera(yaw: -1.25, pitch: 0.34, distance: 6.6,
-                        target: SCNVector3(-1.95, 0.90, 0))
-            togglePart("trunk", open: true)
-        case "focusWindow":
-            focusCamera(yaw: 2.55, pitch: 0.26, distance: 6.2,
-                        target: SCNVector3(-0.10, 0.95, -0.55))
-        case "windowOpenAnim":
-            focusCamera(yaw: 2.55, pitch: 0.26, distance: 6.2,
-                        target: SCNVector3(-0.10, 0.95, -0.55))
-            setWindows(drop: 1, animated: true)
-        case "windowCloseAnim":
-            focusCamera(yaw: 2.55, pitch: 0.26, distance: 6.2,
-                        target: SCNVector3(-0.10, 0.95, -0.55))
-            setWindows(drop: 0, animated: true)
-        case "windowVentAnim":
-            focusCamera(yaw: 2.55, pitch: 0.26, distance: 6.2,
-                        target: SCNVector3(-0.10, 0.95, -0.55))
-            setWindows(drop: 0.18, animated: true)
-        default: break
-        }
-    }
-
-    /// 部件锚点投影到屏幕，圆形图标按钮贴部件跟随旋转；
-    /// 背向相机的一侧隐藏（左门/充电盖看左侧，尾部看车尾）。
-    private var lastHotspotPublish: CFTimeInterval = 0
-    private func publishHotspots(force: Bool = false) {
-        // 节流到约 20fps：每帧回调会触发整页 SwiftUI 重算（背景模糊+
-        // 玻璃面板），是旋转卡顿主因；按钮跟随 50ms 一跳肉眼无感
-        let now = CACurrentMediaTime()
-        if !force && now - lastHotspotPublish < 0.05 { return }
-        lastHotspotPublish = now
-        guard let v = view, let p = props else { return }
-        if Prefs.isT5 || p.mode == .draw {
-            p.onHotspots([])
-            return
-        }
-        let anchors: [(String, SCNVector3, Bool)] = [
-            ("door", SCNVector3(0.10, 0.88, -1.04), cos(yaw) < -0.15),
-            ("window", SCNVector3(0.28, 1.24, -1.00), cos(yaw) < -0.15),
-            ("trunk", SCNVector3(-2.48, 0.92, 0.45), sin(yaw) < -0.15),
-        ]
-        let spots = anchors.map { id, pos, facing in
-            let proj = v.projectPoint(pos)
-            let pt = CGPoint(x: CGFloat(proj.x), y: CGFloat(proj.y))
-            let inBounds = pt.x > 24 && pt.x < v.bounds.width - 24
-                && pt.y > 70 && pt.y < v.bounds.height - 210
-            return PartHotspot(id: id, point: pt,
-                               visible: facing && inBounds && proj.z < 1)
-        }
-        p.onHotspots(spots)
     }
 
     /// 灯光环境：只调四盏灯强度/色温与环境反射倍率，
@@ -1949,7 +1530,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     private func applyLightEnv(_ index: Int) {
         guard appliedLightEnv != index else { return }
         appliedLightEnv = index
-        let env = Car3DLightEnv(rawValue: index) ?? Car3DLightEnv.studio
+        let env = Car3DLightEnv(rawValue: index) ?? .studio
         func set(_ node: SCNNode?, _ intensity: CGFloat, _ color: UIColor) {
             node?.light?.intensity = intensity
             node?.light?.color = color
@@ -1992,12 +1573,6 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
                 vertexColored: true)
         }
         recolor(bodyNode, base: Self.cachedGeometry[Prefs.isT5])
-        for (id, node) in partNodes {
-            recolor(node, base: Self.cachedPartGeometry[id])
-        }
-        for (id, node) in windowNodes {
-            recolor(node, base: Self.cachedPartGeometry[id])
-        }
         if let mirrors = Self.cachedMirrors {
             recolor(mirrorL, base: mirrors.left)
             recolor(mirrorR, base: mirrors.right)
@@ -2115,10 +1690,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         let size = CGSize(width: 1320, height: 700)
         // 暂存并切到主页角度
         let savedYaw = yaw, savedPitch = pitch, savedDistance = distance
-        let savedTarget = camTarget
-        closeAllParts(animated: false)
         yaw = Self.homeYaw; pitch = 0.22; distance = 8.8
-        camTarget = SCNVector3(0, 0.48, 0)
         updateCamera()
         let groundNodes = scene.rootNode.childNodes.filter { $0.name == "ground" }
         groundNodes.forEach { $0.isHidden = true }
@@ -2130,7 +1702,6 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             groundNodes.forEach { $0.isHidden = false }
             chargeLight?.isHidden = chargeWasHidden
             yaw = savedYaw; pitch = savedPitch; distance = savedDistance
-            camTarget = savedTarget
             updateCamera()
         }
         let renderer = SCNRenderer(device: nil, options: nil)
@@ -2614,7 +2185,6 @@ floorMaterial.diffuse.contents = UIColor.black.withAlphaComponent(0.55)
         builtIsT5 = isT5
         modelNode.childNodes.forEach { $0.removeFromParentNode() }
         mirrorL = nil; mirrorR = nil; chargeLight = nil; bodyNode = nil
-        partNodes = [:]; partOpen = [:]; windowNodes = [:]; windowDrop = 0
         bodyMaterial = CarModelData.bodyMaterial() // PBR清漆展厅漆面
         caliperMaterial = SCNMaterial()
         caliperMaterial.lightingModel = .physicallyBased
@@ -2671,60 +2241,6 @@ floorMaterial.diffuse.contents = UIColor.black.withAlphaComponent(0.55)
                 mirrorR = mirrorNode(mirrors.right, pivot: specs.rightPivot)
                 modelNode.addChildNode(mirrorL!)
                 modelNode.addChildNode(mirrorR!)
-            }
-        }
-
-        if !isT5 {
-            // S5 可动部件：四门/充电盖/后备箱/尾翼独立节点，
-            // pivot 设铰链、position 同设铰链（同后视镜口径防偏移）。
-            // 尾翼挂在后备箱组下：后备箱掀开时尾翼跟随，自身还能升起。
-            for part in CarModelData.s5PartSpecs() {
-                if Self.cachedPartGeometry[part.id] == nil {
-                    Self.cachedPartGeometry[part.id] =
-                        CarModelData.makeGeometry(spec: part.spec)
-                }
-                guard let geo = Self.cachedPartGeometry[part.id],
-                      let hinge = Self.partHinges[part.id] else { continue }
-                geo.materials = CarModelData.materials(
-                    body: bodyMaterial, caliper: caliperMaterial,
-                    vertexColored: true)
-                let node = SCNNode(geometry: geo)
-                node.name = "body"
-                node.castsShadow = true
-                node.position = hinge
-                node.pivot = SCNMatrix4MakeTranslation(
-                    hinge.x, hinge.y, hinge.z)
-                partNodes[part.id] = node
-                partOpen[part.id] = false
-                if part.id == "spoiler", let trunk = partNodes["trunk"] {
-                    trunk.addChildNode(node)
-                } else {
-                    modelNode.addChildNode(node)
-                }
-            }
-        }
-
-        if !isT5 {
-            // S5 四门玻璃：挂对应门节点下（开门跟随），pivot/position
-            // 同设门铰链，升降只改 position.y 下滑入门内隐藏。
-            for win in CarModelData.s5WindowSpecs() {
-                if Self.cachedPartGeometry[win.id] == nil {
-                    Self.cachedPartGeometry[win.id] =
-                        CarModelData.makeGeometry(spec: win.spec)
-                }
-                guard let geo = Self.cachedPartGeometry[win.id],
-                      let hinge = Self.partHinges[win.parent],
-                      let door = partNodes[win.parent] else { continue }
-                geo.materials = CarModelData.materials(
-                    body: bodyMaterial, caliper: caliperMaterial,
-                    vertexColored: true)
-                let node = SCNNode(geometry: geo)
-                node.name = "body"
-                node.position = hinge
-                node.pivot = SCNMatrix4MakeTranslation(
-                    hinge.x, hinge.y, hinge.z)
-                door.addChildNode(node)
-                windowNodes[win.id] = node
             }
         }
 
@@ -2922,13 +2438,12 @@ floorMaterial.diffuse.contents = UIColor.black.withAlphaComponent(0.55)
     // MARK: 相机轨道（上下左右跟随 + 惯性）
 
     private func updateCamera() {
-        let target = camTarget
+        let target = SCNVector3(0, 0.48, 0)
         let cx = target.x + distance * cos(pitch) * sin(yaw)
         let cy = target.y + distance * sin(pitch)
         let cz = target.z + distance * cos(pitch) * cos(yaw)
         cameraNode.position = SCNVector3(cx, cy, cz)
         cameraNode.look(at: target, up: SCNVector3(0, 1, 0), localFront: SCNVector3(0, 0, -1))
-        publishHotspots()
     }
 
     @objc private func handlePan(_ g: UIPanGestureRecognizer) {
@@ -2936,7 +2451,6 @@ floorMaterial.diffuse.contents = UIColor.black.withAlphaComponent(0.55)
         let loc = g.location(in: v)
         switch g.state {
         case .began:
-            camAnim = nil
             stopInertia()
             lastPanPoint = loc
             panStartPoint = loc
@@ -2989,12 +2503,9 @@ floorMaterial.diffuse.contents = UIColor.black.withAlphaComponent(0.55)
 
     @objc private func handleDoubleTap() {
         stopInertia()
-        camAnim = nil
         yaw = Self.homeYaw
         pitch = Self.homePitch
         distance = Self.homeDistance
-        camTarget = SCNVector3(0, 0.48, 0)
-        closeAllParts(animated: true)
         updateCamera()
     }
 
@@ -3025,25 +2536,10 @@ floorMaterial.diffuse.contents = UIColor.black.withAlphaComponent(0.55)
         displayLink = nil
     }
     @objc private func inertiaStep() {
-        if let anim = camAnim {
-            let t = min(1, (CACurrentMediaTime() - anim.start) / 0.9)
-            let e = Float(t * t * (3 - 2 * t)) // smoothstep 缓入缓出
-            yaw = anim.from.0 + (anim.to.0 - anim.from.0) * e
-            pitch = anim.from.1 + (anim.to.1 - anim.from.1) * e
-            distance = anim.from.2 + (anim.to.2 - anim.from.2) * e
-            camTarget = SCNVector3(
-                anim.from.3.x + (anim.to.3.x - anim.from.3.x) * e,
-                anim.from.3.y + (anim.to.3.y - anim.from.3.y) * e,
-                anim.from.3.z + (anim.to.3.z - anim.from.3.z) * e)
-            updateCamera()
-            if t >= 1 { camAnim = nil; stopInertia() }
-            return
-        }
         velYaw *= 0.94
         velPitch *= 0.94
         if abs(velYaw) < 0.0004 && abs(velPitch) < 0.0004 {
             stopInertia()
-            publishHotspots(force: true)
             return
         }
         yaw += velYaw

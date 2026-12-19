@@ -24,8 +24,7 @@ enum CarModelData {
                         parts: CarModelT5Data.parts + CarModelT5Data2.parts
                             + CarModelT5Data3.parts)
         }
-        // 主体（不含可动部件与后视镜，部件见 s5PartSpecs，合计面数同原整车）
-        return Spec(vertexCount: 97435, faceCount: 142112,
+        return Spec(vertexCount: 137282, faceCount: 186570,
                     lo: [-2.41, 0, -0.96254], span: [4.82, 1.50386, 1.92713],
                     parts: CarModelS5Data.parts + CarModelS5Data2.parts)
     }
@@ -46,67 +45,6 @@ enum CarModelData {
         return (left, right,
                 SCNVector3(0.64, 1.06, -0.86),
                 SCNVector3(0.64, 1.06, 0.86))
-    }
-
-    /// S5 可动部件独立几何（整车坐标）：四门/充电口盖/后备箱/尾翼。
-    /// 源模型命名节点分区拆出；T5 单 mesh 无分区，返回空不冒充。
-    static func s5PartSpecs() -> [(id: String, spec: Spec)] {
-        [
-            ("doorFL", Spec(vertexCount: 5725, faceCount: 6711,
-                            lo: [-0.23247, 0.25083, -0.95501],
-                            span: [1.18646, 1.16196, 0.30213],
-                            parts: CarModelS5PartsData.doorFLParts)),
-            ("doorFR", Spec(vertexCount: 5724, faceCount: 6753,
-                            lo: [-0.23247, 0.25083, 0.6554],
-                            span: [1.18646, 1.16086, 0.30166],
-                            parts: CarModelS5PartsData.doorFRParts)),
-            ("doorRL", Spec(vertexCount: 5206, faceCount: 5796,
-                            lo: [-1.26709, 0.27286, -0.96066],
-                            span: [1.08994, 1.14139, 0.31295],
-                            parts: CarModelS5PartsData.doorRLParts)),
-            ("doorRR", Spec(vertexCount: 5193, faceCount: 5749,
-                            lo: [-1.26709, 0.27286, 0.65023],
-                            span: [1.09112, 1.14066, 0.31248],
-                            parts: CarModelS5PartsData.doorRRParts)),
-            ("cap", Spec(vertexCount: 335, faceCount: 386,
-                         lo: [-1.71084, 0.8711, -0.94607],
-                         span: [0.22246, 0.14249, 0.0673],
-                         parts: CarModelS5PartsData.capParts)),
-            ("trunk", Spec(vertexCount: 9525, faceCount: 10097,
-                           lo: [-2.40647, 0.56996, -0.59735],
-                           span: [0.52967, 0.62982, 1.19487],
-                           parts: CarModelS5PartsData.trunkParts)),
-            ("spoiler", Spec(vertexCount: 7020, faceCount: 7374,
-                             lo: [-2.41, 0.97393, -0.60206],
-                             span: [0.36253, 0.16893, 1.20616],
-                             parts: CarModelS5PartsData.spoilerParts)),
-        ]
-    }
-
-    /// S5 四门玻璃独立几何（v1.1.38 升降动画）：源模型本就是
-    /// WINDOW_FL/FR/RL/RR 独立节点，离线从门几何按玻璃类面
-    /// （class 1，前门 384 面/后门 412 面）拆出，lo/span 与所在
-    /// 门相同（整车坐标）；挂在对应门节点下随门开合，自身下滑
-    /// 入门内。T5 无分区不做、不冒充。
-    static func s5WindowSpecs() -> [(id: String, parent: String, spec: Spec)] {
-        [
-            ("winFL", "doorFL", Spec(vertexCount: 272, faceCount: 384,
-                            lo: [-0.23247, 0.25083, -0.95501],
-                            span: [1.18646, 1.16196, 0.30213],
-                            parts: CarModelS5PartsData.doorFLWinParts)),
-            ("winFR", "doorFR", Spec(vertexCount: 272, faceCount: 384,
-                            lo: [-0.23247, 0.25083, 0.6554],
-                            span: [1.18646, 1.16086, 0.30166],
-                            parts: CarModelS5PartsData.doorFRWinParts)),
-            ("winRL", "doorRL", Spec(vertexCount: 292, faceCount: 412,
-                            lo: [-1.26709, 0.27286, -0.96066],
-                            span: [1.08994, 1.14139, 0.31295],
-                            parts: CarModelS5PartsData.doorRLWinParts)),
-            ("winRR", "doorRR", Spec(vertexCount: 292, faceCount: 412,
-                            lo: [-1.26709, 0.27286, 0.65023],
-                            span: [1.09112, 1.14066, 0.31248],
-                            parts: CarModelS5PartsData.doorRRWinParts)),
-        ]
     }
 
     /// 元素顺序：灯罩(11)/玻璃(1)放最后，保证半透明混合盖在内饰与灯组之上
