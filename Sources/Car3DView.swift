@@ -169,131 +169,104 @@ let carSkins: [CarSkin] = [
                       Color(red: 0.15, green: 0.95, blue: 0.65), .purple]),
 ]
 
-/// 车漆材质着色器：把车身坐标传到片元，按 skinId 生成图案色。
-/// skinId=0 时不改 diffuse，走原车漆乘色。
-enum CarSkinShader {
-    static let geometry = """
-    #pragma declarations
-    varying vec3 vCarPos;
-    varying vec3 vCarNormal;
-    #pragma body
-    vCarPos = _geometry.position.xyz;
-    vCarNormal = _geometry.normal.xyz;
-    """
-
-    static let surface = """
-    #pragma declarations
-    varying vec3 vCarPos;
-    varying vec3 vCarNormal;
-    float wHash(vec3 p) {
-        return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453);
+/// 皮肤图案引擎（CPU 顶点色）：v1.1.33 用 SceneKit shaderModifiers
+/// 在实机编译/绑定失败，整车品红且车漆/皮肤切换全被盖掉。
+/// 改为按车身坐标逐顶点算颜色写入 .color source，材质 diffuse
+/// 乘顶点色显示——不挂任何着色器，失败模式不存在，绝不品红。
+/// skinId=0 时顶点色全白，diffuse 走原车漆色。
+enum CarSkinPaint {
+    private static func hash(_ x: Float, _ y: Float, _ z: Float) -> Float {
+        let v = sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453
+        return v - floor(v)
     }
-    float wNoise(vec3 p) {
-        vec3 i = floor(p);
-        vec3 f = fract(p);
-        f = f * f * (3.0 - 2.0 * f);
+    private static func noise(_ x: Float, _ y: Float, _ z: Float) -> Float {
+        let ix = floor(x), iy = floor(y), iz = floor(z)
+        var fx = x - ix, fy = y - iy, fz = z - iz
+        fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy)
+        fz = fz * fz * (3 - 2 * fz)
+        func mix(_ a: Float, _ b: Float, _ t: Float) -> Float { a + (b - a) * t }
         return mix(
-            mix(mix(wHash(i), wHash(i + vec3(1, 0, 0)), f.x),
-                mix(wHash(i + vec3(0, 1, 0)), wHash(i + vec3(1, 1, 0)), f.x), f.y),
-            mix(mix(wHash(i + vec3(0, 0, 1)), wHash(i + vec3(1, 0, 1)), f.x),
-                mix(wHash(i + vec3(0, 1, 1)), wHash(i + vec3(1, 1, 1)), f.x), f.y),
-            f.z);
+            mix(mix(hash(ix, iy, iz), hash(ix + 1, iy, iz), fx),
+                mix(hash(ix, iy + 1, iz), hash(ix + 1, iy + 1, iz), fx), fy),
+            mix(mix(hash(ix, iy, iz + 1), hash(ix + 1, iy, iz + 1), fx),
+                mix(hash(ix, iy + 1, iz + 1), hash(ix + 1, iy + 1, iz + 1), fx), fy),
+            fz)
     }
-    float wFbm(vec3 p) {
-        float v = 0.0;
-        float a = 0.55;
-        for (int i = 0; i < 4; i++) {
-            v += a * wNoise(p);
-            p *= 2.13;
-            a *= 0.5;
+    private static func fbm(_ x: Float, _ y: Float, _ z: Float) -> Float {
+        var v: Float = 0, a: Float = 0.55
+        var px = x, py = y, pz = z
+        for _ in 0..<4 {
+            v += a * noise(px, py, pz)
+            px *= 2.13; py *= 2.13; pz *= 2.13; a *= 0.5
         }
-        return v;
+        return v
     }
-    vec3 wSkinColor(vec3 p, float skin) {
-        if (skin < 1.5) {
-            // 幻彩渐变：车头蓝 -> 中段紫 -> 车尾粉，带细珠光噪点
-            float t = clamp((p.x + 2.41) / 4.82, 0.0, 1.0);
-            vec3 c = mix(vec3(0.10, 0.35, 0.95), vec3(0.55, 0.20, 0.90),
-                         smoothstep(0.0, 0.55, t));
-            c = mix(c, vec3(0.98, 0.35, 0.65), smoothstep(0.55, 1.0, t));
-            c += (wNoise(p * 90.0) - 0.5) * 0.10;
-            return c;
-        } else if (skin < 2.5) {
-            // 赛道条纹：珍珠白底，车顶中线双条纹贯穿机盖/车顶/尾门，
-            // 侧裙一条薄荷腰线
-            vec3 c = vec3(0.93, 0.94, 0.95);
-            float az = abs(p.z);
-            if (p.y > 0.72 && az < 0.34) {
-                c = vec3(0.05, 0.08, 0.10);
-                if (az > 0.10 && az < 0.26) c = vec3(0.08, 0.72, 0.52);
+    private static func smooth(_ a: Float, _ b: Float, _ x: Float) -> Float {
+        let t = min(max((x - a) / (b - a), 0), 1)
+        return t * t * (3 - 2 * t)
+    }
+    private static func mix3(_ a: (Float, Float, Float),
+                             _ b: (Float, Float, Float),
+                             _ t: Float) -> (Float, Float, Float) {
+        (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t, a.2 + (b.2 - a.2) * t)
+    }
+
+    /// 预设皮肤 1-6 的逐顶点色（与原着色器同图案口径）
+    static func color(skin: Int, x: Float, y: Float, z: Float)
+        -> (Float, Float, Float) {
+        switch skin {
+        case 1: // 幻彩渐变
+            let t = min(max((x + 2.41) / 4.82, 0), 1)
+            var c = mix3((0.10, 0.35, 0.95), (0.55, 0.20, 0.90),
+                         smooth(0, 0.55, t))
+            c = mix3(c, (0.98, 0.35, 0.65), smooth(0.55, 1, t))
+            let n = (noise(x * 90, y * 90, z * 90) - 0.5) * 0.10
+            return (c.0 + n, c.1 + n, c.2 + n)
+        case 2: // 赛道条纹
+            var c: (Float, Float, Float) = (0.93, 0.94, 0.95)
+            let az = abs(z)
+            if y > 0.72 && az < 0.34 {
+                c = (0.05, 0.08, 0.10)
+                if az > 0.10 && az < 0.26 { c = (0.08, 0.72, 0.52) }
             }
-            if (p.y > 0.30 && p.y < 0.42 && az > 0.80) {
-                c = vec3(0.08, 0.72, 0.52);
-            }
-            return c;
-        } else if (skin < 3.5) {
-            // 丛林迷彩：三层噪点阈值切色块
-            float n = wFbm(p * 2.6);
-            float m = wFbm(p * 5.2 + 7.3);
-            vec3 c = vec3(0.32, 0.38, 0.22);
-            if (n > 0.52) c = vec3(0.16, 0.24, 0.13);
-            if (n > 0.66) c = vec3(0.45, 0.40, 0.27);
-            if (m > 0.68) c = vec3(0.07, 0.09, 0.06);
-            return c;
-        } else if (skin < 4.5) {
-            // 星空：深蓝底 + 紫蓝星云 + 细密星点
-            float neb = wFbm(p * 1.8 + 3.1);
-            vec3 c = mix(vec3(0.015, 0.03, 0.10), vec3(0.16, 0.08, 0.38),
-                         smoothstep(0.35, 0.85, neb));
-            c = mix(c, vec3(0.05, 0.25, 0.45),
-                    smoothstep(0.55, 0.95, wFbm(p * 2.6 + 11.0)) * 0.7);
-            vec3 cell = floor(p * 46.0);
-            float star = step(0.985, wHash(cell));
-            c += star * vec3(0.9, 0.95, 1.0);
-            return c;
-        } else if (skin < 5.5) {
-            // 火焰：黑底，火舌从车头下方向车尾上方舔
-            float flow = wFbm(vec3(p.x * 1.6 - p.y * 2.2, p.y * 3.4, p.z * 2.0));
-            float flame = clamp(1.15 - p.y * 1.25 + (flow - 0.5) * 1.1
-                                - max(p.x - 0.6, 0.0) * 0.22, 0.0, 1.0);
-            vec3 c = vec3(0.03, 0.03, 0.04);
-            c = mix(c, vec3(0.75, 0.08, 0.02), smoothstep(0.25, 0.55, flame));
-            c = mix(c, vec3(0.98, 0.45, 0.05), smoothstep(0.55, 0.78, flame));
-            c = mix(c, vec3(1.0, 0.85, 0.30), smoothstep(0.78, 0.97, flame));
-            return c;
+            if y > 0.30 && y < 0.42 && az > 0.80 { c = (0.08, 0.72, 0.52) }
+            return c
+        case 3: // 丛林迷彩
+            let n = fbm(x * 2.6, y * 2.6, z * 2.6)
+            let m = fbm(x * 5.2 + 7.3, y * 5.2 + 7.3, z * 5.2 + 7.3)
+            var c: (Float, Float, Float) = (0.32, 0.38, 0.22)
+            if n > 0.52 { c = (0.16, 0.24, 0.13) }
+            if n > 0.66 { c = (0.45, 0.40, 0.27) }
+            if m > 0.68 { c = (0.07, 0.09, 0.06) }
+            return c
+        case 4: // 星空
+            let neb = fbm(x * 1.8 + 3.1, y * 1.8 + 3.1, z * 1.8 + 3.1)
+            var c = mix3((0.015, 0.03, 0.10), (0.16, 0.08, 0.38),
+                         smooth(0.35, 0.85, neb))
+            c = mix3(c, (0.05, 0.25, 0.45),
+                     smooth(0.55, 0.95,
+                            fbm(x * 2.6 + 11, y * 2.6 + 11, z * 2.6 + 11)) * 0.7)
+            let star: Float = hash(floor(x * 46), floor(y * 46),
+                                   floor(z * 46)) > 0.985 ? 1 : 0
+            return (c.0 + star * 0.9, c.1 + star * 0.95, c.2 + star)
+        case 5: // 火焰
+            let flow = fbm(x * 1.6 - y * 2.2, y * 3.4, z * 2.0)
+            let flame = min(max(1.15 - y * 1.25 + (flow - 0.5) * 1.1
+                                - max(x - 0.6, 0) * 0.22, 0), 1)
+            var c: (Float, Float, Float) = (0.03, 0.03, 0.04)
+            c = mix3(c, (0.75, 0.08, 0.02), smooth(0.25, 0.55, flame))
+            c = mix3(c, (0.98, 0.45, 0.05), smooth(0.55, 0.78, flame))
+            c = mix3(c, (1.0, 0.85, 0.30), smooth(0.78, 0.97, flame))
+            return c
+        default: // 6 极光波纹
+            let wave = sin(x * 2.4 + fbm(x * 1.5, y * 1.5, z * 1.5) * 6
+                           + y * 2.0)
+            var c: (Float, Float, Float) = (0.02, 0.10, 0.16)
+            c = mix3(c, (0.10, 0.85, 0.55), smooth(0.15, 0.95, wave) * 0.85)
+            c = mix3(c, (0.45, 0.25, 0.85), smooth(0.55, 1, -wave) * 0.55)
+            return c
         }
-        // 极光波纹：深青底，绿紫光带沿车身起伏
-        float wave = sin(p.x * 2.4 + wFbm(p * 1.5) * 6.0 + p.y * 2.0);
-        vec3 c = vec3(0.02, 0.10, 0.16);
-        c = mix(c, vec3(0.10, 0.85, 0.55),
-                smoothstep(0.15, 0.95, wave) * 0.85);
-        c = mix(c, vec3(0.45, 0.25, 0.85),
-                smoothstep(0.55, 1.0, -wave) * 0.55);
-        return c;
     }
-    #pragma arguments
-    float skinId;
-    float skinScale;
-    sampler2D skinTex;
-    #pragma body
-    if (skinId > 6.5) {
-        // 相册图皮肤（id 7）：无 UV，三平面投影采样——按法线方向
-        // 在侧面(x,y)/顶面(x,z)/前后(z,y)三组坐标间加权混合，
-        // 接缝只出现在曲面过渡带且被权重抹平，是无 UV 下
-        // 接缝最不明显的方案。skinScale = 每米平铺次数，调图案大小。
-        vec3 w = pow(abs(normalize(vCarNormal)), vec3(4.0));
-        w /= (w.x + w.y + w.z);
-        vec3 cSide = texture2D(skinTex,
-            vec2(vCarPos.x, -vCarPos.y) * skinScale).rgb;
-        vec3 cTop = texture2D(skinTex,
-            vec2(vCarPos.x, vCarPos.z) * skinScale).rgb;
-        vec3 cEnd = texture2D(skinTex,
-            vec2(vCarPos.z, -vCarPos.y) * skinScale).rgb;
-        _surface.diffuse.rgb = cEnd * w.x + cTop * w.y + cSide * w.z;
-    } else if (skinId > 0.5) {
-        _surface.diffuse.rgb = wSkinColor(vCarPos, skinId);
-    }
-    """
 }
 
 /// 相册图皮肤存储：选的图压缩后只存本机 Documents，不上传。
@@ -398,7 +371,12 @@ struct Car3DPage: View {
             // 五段光影：复用充电页整页光影（同配色/同漂移呼吸动画），
             // SceneKit 背景透明透出这一层，车模/倒影在上层
             if background == .aurora {
-                ChargeBgLight(soc: car?.soc).ignoresSafeArea()
+                // 光影层光带是 560-620pt 固定宽：不限宽会把 ZStack
+                // 撑出屏幕，顶部按钮被推出屏外（v1.1.33 实机半截出屏）
+                ChargeBgLight(soc: car?.soc)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .clipped()
+                    .ignoresSafeArea()
             }
             CarSceneView(paint: paint,
                          background: background,
@@ -427,6 +405,7 @@ struct Car3DPage: View {
                                  ? "已保存为我的车图，主页和小组件已换上"
                                  : "保存失败，再试一次"
                          })
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .ignoresSafeArea()
             VStack(spacing: 10) {
                 topBar
@@ -434,6 +413,7 @@ struct Car3DPage: View {
                 statusChips.allowsHitTesting(false)
                 bottomPanel
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(.horizontal, 16)
             .padding(.top, 8)
             .padding(.bottom, 12)
@@ -951,6 +931,51 @@ enum CarSceneCache {
     }
 }
 
+/// 相册图 CPU 采样器：三平面投影（按法线权重混合侧/顶/前后三组
+/// 坐标），与原着色器同口径，但全在 CPU 算顶点色，不依赖 GPU 绑定。
+struct PhotoSampler {
+    private let pixels: [UInt8]
+    private let w: Int
+    private let h: Int
+
+    init?(image: UIImage?) {
+        guard let cg = image?.cgImage else { return nil }
+        w = cg.width; h = cg.height
+        guard w > 0, h > 0 else { return nil }
+        var buf = [UInt8](repeating: 0, count: w * h * 4)
+        guard let ctx = CGContext(
+            data: &buf, width: w, height: h, bitsPerComponent: 8,
+            bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return nil }
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        pixels = buf
+    }
+
+    private func texel(u: Float, v: Float) -> (Float, Float, Float) {
+        let fu = u - floor(u), fv = v - floor(v)
+        let px = min(w - 1, max(0, Int(fu * Float(w))))
+        let py = min(h - 1, max(0, Int(fv * Float(h))))
+        let i = (py * w + px) * 4
+        return (Float(pixels[i]) / 255, Float(pixels[i + 1]) / 255,
+                Float(pixels[i + 2]) / 255)
+    }
+
+    func sample(x: Float, y: Float, z: Float,
+                nx: Float, ny: Float, nz: Float,
+                scale: Float) -> (Float, Float, Float) {
+        var wx = pow(abs(nx), 4), wy = pow(abs(ny), 4), wz = pow(abs(nz), 4)
+        let sum = max(wx + wy + wz, 0.0001)
+        wx /= sum; wy /= sum; wz /= sum
+        let side = texel(u: x * scale, v: -y * scale)
+        let top = texel(u: x * scale, v: z * scale)
+        let end = texel(u: z * scale, v: -y * scale)
+        return (end.0 * wx + top.0 * wy + side.0 * wz,
+                end.1 * wx + top.1 * wy + side.1 * wz,
+                end.2 * wx + top.2 * wy + side.2 * wz)
+    }
+}
+
 final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     private weak var view: SCNView?
     private let scene = SCNScene()
@@ -982,8 +1007,8 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     private var props: CarSceneView?
     private var lastClearToken = 0
     private var lastSaveToken = 0
-    private var appliedSkinIndex: Int?
-    private var appliedPhotoVersion: Int?
+    private var appliedSkinKey: String?
+    private var bodyNode: SCNNode?
     /// 已应用的背景档位/车漆：apply 每次 SwiftUI 更新都会被调用，
     /// 背景/车漆没变就不能重生成渐变图、重设场景背景（以前每帧都生成
     /// 2 张 512x256 渐变图，是进页卡顿的一部分）
@@ -999,15 +1024,6 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     private var builtIsT5: Bool?
     private let modelNode = SCNNode()
     private var graffiti: [GraffitiPoint3D] = []
-    /// 没选相册图时的占位纹理：着色器声明了 skinTex 就必须绑一张，
-    /// 否则编译/绑定可能出问题；skinId≠7 时采样结果不用
-    private static let dummySkinImage: UIImage = {
-        UIGraphicsImageRenderer(size: CGSize(width: 2, height: 2)).image { ctx in
-            UIColor.white.setFill()
-            ctx.fill(CGRect(x: 0, y: 0, width: 2, height: 2))
-        }
-    }()
-
     // MARK: 建场景
 
     func setup(view: SCNView) {
@@ -1127,11 +1143,13 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         let paintKey = "\(p.paint.id)-\(p.skinIndex)"
         if appliedPaintKey != paintKey {
             appliedPaintKey = paintKey
-            bodyMaterial.multiply.contents = UIColor(
-                red: min(r / 0.94, 1), green: min(g / 0.94, 1),
-                blue: min(b / 0.94, 1), alpha: 1)
-            // 皮肤图案自带颜色：材质参数统一成清漆膜面质感；
-            // 原车漆走每色独立参数（星钻黑压反射等）
+            // 车漆色走 diffuse（顶点色全白时即原车漆）；
+            // 皮肤时 diffuse 置白，图案色全在顶点色里
+            bodyMaterial.diffuse.contents = p.skinIndex > 0
+                ? UIColor.white
+                : UIColor(red: min(r / 0.94, 1), green: min(g / 0.94, 1),
+                          blue: min(b / 0.94, 1), alpha: 1)
+            bodyMaterial.multiply.contents = UIColor.white
             if p.skinIndex > 0 {
                 bodyMaterial.roughness.contents = 0.30
                 bodyMaterial.metalness.contents = 0.10
@@ -1142,23 +1160,12 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
                 bodyMaterial.clearCoatRoughness.contents = p.paint.clearCoatRoughness
             }
         }
-        if appliedSkinIndex != p.skinIndex {
-            appliedSkinIndex = p.skinIndex
-            bodyMaterial.setValue(NSNumber(value: Float(p.skinIndex)),
-                                  forKey: "skinId")
-        }
-        bodyMaterial.setValue(NSNumber(value: Float(p.photoSkinScale)),
-                              forKey: "skinScale")
-        // 相册图纹理：版本变了（新选图/重建材质）才重设；
-        // 图从本机存储读，保存车图离屏渲染共用同一材质自动带上
-        if appliedPhotoVersion != p.photoSkinVersion {
-            appliedPhotoVersion = p.photoSkinVersion
-            let img = PhotoSkinStore.load() ?? Self.dummySkinImage
-            let prop = SCNMaterialProperty(contents: img)
-            prop.wrapS = .repeat
-            prop.wrapT = .repeat
-            prop.mipFilter = .linear
-            bodyMaterial.setValue(prop, forKey: "skinTex")
+        // 皮肤切换：重算顶点色几何并换上（CPU 计算，无着色器）
+        let skinKey = "\(p.skinIndex)-\(p.photoSkinVersion)"
+            + "-\(String(format: "%.3f", p.photoSkinScale))-\(Prefs.isT5)"
+        if appliedSkinKey != skinKey {
+            appliedSkinKey = skinKey
+            applySkinGeometry(skin: p.skinIndex, scale: Float(p.photoSkinScale))
         }
         // 环境反射按车漆倍率：星钻黑压低才黑得正，不被背景染成蓝灰
         scene.lightingEnvironment.intensity = envBaseIntensity
@@ -1181,7 +1188,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             scene.lightingEnvironment.intensity = envBaseIntensity
             * (p.skinIndex > 0 ? 0.9 : p.paint.envScale)
             // 地面颜色跟随背景档位，与渐变下部融合
-            floorMaterial.diffuse.contents = palette.floor
+            floorMaterial.diffuse.contents = palette.floor.withAlphaComponent(0.55)
         }
         // 锁车折叠后视镜 / 解锁展开
         let fold: Float = p.locked ? 0.55 : 0.0
@@ -1204,6 +1211,89 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             }
         }
         lastSaveToken = p.saveToken
+    }
+
+    // MARK: 皮肤顶点色（CPU 计算，替代失败的 shaderModifiers）
+
+    /// 按当前皮肤重算车身/后视镜几何的顶点色并换上。
+    /// skin=0 顶点色全白（diffuse 车漆色直出）；1-6 预设图案；
+    /// 7 相册图三平面采样。非车漆类顶点保持白色，不染玻璃/轮毂。
+    private func applySkinGeometry(skin: Int, scale: Float) {
+        let photo = skin == PhotoSkinStore.skinId
+            ? PhotoSampler(image: PhotoSkinStore.load()) : nil
+        func recolor(_ node: SCNNode?, base: SCNGeometry?) {
+            guard let node, let base else { return }
+            node.geometry = Self.coloredGeometry(base, skin: skin,
+                                                 scale: scale, photo: photo)
+            node.geometry?.materials = CarModelData.materials(body: bodyMaterial)
+        }
+        recolor(bodyNode, base: Self.cachedGeometry[Prefs.isT5])
+        if let mirrors = Self.cachedMirrors {
+            recolor(mirrorL, base: mirrors.left)
+            recolor(mirrorR, base: mirrors.right)
+        }
+    }
+
+    /// 给基础几何加 .color source：车漆类（element 0）顶点按图案上色，
+    /// 其余白色。读不出位置/索引就原样返回基础几何（纯车漆，绝不品红）。
+    private static func coloredGeometry(_ base: SCNGeometry, skin: Int,
+                                        scale: Float,
+                                        photo: PhotoSampler?) -> SCNGeometry {
+        guard skin > 0,
+              let posSrc = base.sources(for: .vertex).first,
+              let nrmSrc = base.sources(for: .normal).first,
+              let firstElement = base.elements.first
+        else { return base }
+        let count = posSrc.vectorCount
+        func floats(_ src: SCNGeometrySource) -> [Float] {
+            let n = src.vectorCount * src.componentsPerVector
+            var out = [Float](repeating: 0, count: n)
+            src.data.withUnsafeBytes { buf in
+                guard let addr = buf.baseAddress else { return }
+                // 本软件几何源均为 Float 紧密排布（makeGeometry 构造）
+                memcpy(&out, addr, min(n * 4, src.data.count))
+            }
+            return out
+        }
+        let pos = floats(posSrc)
+        let nrm = floats(nrmSrc)
+        guard pos.count >= count * 3, nrm.count >= count * 3 else { return base }
+        // 车漆类顶点集合（elementOrder 首个即 class 0）
+        var isBody = [Bool](repeating: false, count: count)
+        firstElement.data.withUnsafeBytes { buf in
+            guard let addr = buf.baseAddress else { return }
+            let idx = addr.assumingMemoryBound(to: UInt32.self)
+            let n = firstElement.data.count / 4
+            for i in 0..<n {
+                let v = Int(idx[i])
+                if v < count { isBody[v] = true }
+            }
+        }
+        var colors = [Float](repeating: 1, count: count * 3)
+        for i in 0..<count where isBody[i] {
+            let x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2]
+            let c: (Float, Float, Float)
+            if skin == PhotoSkinStore.skinId, let photo {
+                c = photo.sample(x: x, y: y, z: z,
+                                 nx: nrm[i * 3], ny: nrm[i * 3 + 1],
+                                 nz: nrm[i * 3 + 2], scale: scale)
+            } else if skin == PhotoSkinStore.skinId {
+                c = (1, 1, 1) // 图丢了退白，不贴不存在的图
+            } else {
+                c = CarSkinPaint.color(skin: skin, x: x, y: y, z: z)
+            }
+            colors[i * 3] = min(max(c.0, 0), 1)
+            colors[i * 3 + 1] = min(max(c.1, 0), 1)
+            colors[i * 3 + 2] = min(max(c.2, 0), 1)
+        }
+        let colorSrc = colors.withUnsafeBufferPointer {
+            SCNGeometrySource(data: Data(buffer: $0), semantic: .color,
+                              vectorCount: count, usesFloatComponents: true,
+                              componentsPerVector: 3, bytesPerComponent: 4,
+                              dataOffset: 0, dataStride: 12)
+        }
+        let sources = base.sources.filter { $0.semantic != .color } + [colorSrc]
+        return SCNGeometry(sources: sources, elements: base.elements)
     }
 
     // MARK: 保存为我的车图（离屏渲染 + 透明抠图 + 自动裁剪）
@@ -1459,7 +1549,8 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         floor.reflectionFalloffStart = 1.2
         floor.reflectionFalloffEnd = 4.5
         floorMaterial.lightingModel = .constant
-floorMaterial.diffuse.contents = UIColor.black
+floorMaterial.diffuse.contents = UIColor.black.withAlphaComponent(0.55)
+        floorMaterial.transparencyMode = .dualLayer
         floorMaterial.roughness.contents = 0.5
         floorMaterial.metalness.contents = 0.0
         floor.materials = [floorMaterial]
@@ -1692,27 +1783,12 @@ floorMaterial.diffuse.contents = UIColor.black
         let isT5 = Prefs.isT5
         builtIsT5 = isT5
         modelNode.childNodes.forEach { $0.removeFromParentNode() }
-        mirrorL = nil; mirrorR = nil; chargeLight = nil
+        mirrorL = nil; mirrorR = nil; chargeLight = nil; bodyNode = nil
         bodyMaterial = CarModelData.bodyMaterial() // PBR清漆展厅漆面
-        // 皮肤着色器挂车漆材质（后视镜共用同一材质实例，皮肤一起上）
-        bodyMaterial.shaderModifiers = [
-            .geometry: CarSkinShader.geometry,
-            .surface: CarSkinShader.surface,
-        ]
-        bodyMaterial.setValue(NSNumber(value: Float(props?.skinIndex ?? 0)),
-                              forKey: "skinId")
-        bodyMaterial.setValue(
-            NSNumber(value: Float(props?.photoSkinScale ?? 1.0)),
-            forKey: "skinScale")
-        let skinProp = SCNMaterialProperty(
-            contents: PhotoSkinStore.load() ?? Self.dummySkinImage)
-        skinProp.wrapS = .repeat
-        skinProp.wrapT = .repeat
-        skinProp.mipFilter = .linear
-        bodyMaterial.setValue(skinProp, forKey: "skinTex")
-        appliedPaintKey = nil // 新材质实例，强制 apply 重设车漆乘色
-        appliedSkinIndex = props?.skinIndex
-        appliedPhotoVersion = props?.photoSkinVersion
+        // 不挂 shaderModifiers：v1.1.33 着色器实机绑定失败整车品红；
+        // 皮肤走 CPU 顶点色（applySkinGeometry），原车漆走 diffuse
+        appliedPaintKey = nil // 新材质实例，强制 apply 重设车漆
+        appliedSkinKey = nil   // 新节点，强制 apply 重算顶点色几何
         if Self.cachedGeometry[isT5] == nil {
             Self.cachedGeometry[isT5] = CarModelData.makeGeometry(isT5: isT5)
         }
@@ -1721,6 +1797,7 @@ floorMaterial.diffuse.contents = UIColor.black
             let node = SCNNode(geometry: geo)
             node.name = "body"
             node.castsShadow = true
+            bodyNode = node
             modelNode.addChildNode(node)
             // 真内饰透玻璃，不叠座舱暗芯（会挡内饰）
         } else {
