@@ -1454,7 +1454,7 @@ struct ChargePage: View {
             }.padding(.horizontal, 16).padding(.vertical, 12)
         }
         .background {
-            // B/C 都用原五段背景光影动画（C 回最开始的剪影扫光，不再整页扫光）
+            // 两款都用原五段背景光影动画（五段光影就是最开始那种整页按电量变色；点阵在其上加车底点阵）
             if fxOn {
                 ChargeBgLight(soc: displaySoc).ignoresSafeArea()
             } else {
@@ -1483,7 +1483,7 @@ struct ChargeContentView: View {
     @State private var settingChargeLimit = false
     var car: CarState
     @Binding var demo: Bool
-    @Binding var fxStyle: String  // dots=B点阵地面 / silhouette=C剪影扫光
+    @Binding var fxStyle: String  // dots=点阵地面 / aurora=五段光影（旧存的 silhouette 已在 Prefs 迁移）
     @Binding var demoSoc: Double  // 演示电量 10→100（仅演示且未真充电时用）
     @State private var demoTask: Task<Void, Never>?
     /// 特效是否开启：真充电，或手动开演示（演示只演动画，状态文案仍如实显示未充电）
@@ -1605,14 +1605,14 @@ struct ChargeContentView: View {
             Spacer(minLength: 0)
         }
     }
-    /// 充电特效控制行：B点阵地面 / C剪影扫光两款可切换（记住选择），
+    /// 充电特效控制行：点阵地面 / 五段光影两款可切换（记住选择），
     /// 演示开关不充电也能看动画；演示时状态文案仍显示未充电·演示中，不冒充真充电。
     private var chargeFxControls: some View {
         HStack(spacing: 10) {
             Text("充电特效").font(.subheadline).foregroundColor(Theme.ink3)
             Picker("充电特效", selection: $fxStyle) {
                 Text("点阵地面").tag("dots")
-                Text("剪影扫光").tag("silhouette")
+                Text("五段光影").tag("aurora")
             }
             .pickerStyle(.segmented).frame(width: 168)
             .onChange(of: fxStyle) { v in Prefs.chargeFxStyle = v }
@@ -1891,36 +1891,40 @@ struct ChargeCarAnim: View {
     var plugged: Bool
     var soc: Double = 0
     var fxOn: Bool = false       // 真充电或演示
-    var fxStyle: String = "dots" // dots=B点阵地面 / silhouette=C剪影扫光
+    var fxStyle: String = "dots" // dots=点阵地面 / aurora=五段光影
     var demo: Bool = false
     private var isDots: Bool { fxOn && fxStyle == "dots" && !Prefs.isT5 }
     private var img: UIImage? {
         if Prefs.isT5 { return CarT5Image.side }
         // 点阵款用 Yard 新图（左前45°插枪+充电桩，车底阴影已去掉、点阵替代）；
-        // 剪影扫光/未开特效用原来那张侧面插枪图
+        // 五段光影/未开特效用原来那张侧面插枪图（白色光泽+车底倒影）
         if isDots { return CarChargeImage.dots45 ?? CarChargeImage.plugged ?? CarImages.side }
         return (plugged || charging || demo) ? (CarChargeImage.plugged ?? CarImages.side) : CarImages.side
     }
     /// 100% 三位数+百分号比两位数宽，车图收窄到 170 让开百分号；
     /// 两位数时保持 204 原尺寸。跨到满电时平滑收窄，不硬跳。
     private var carWidth: CGFloat { soc >= 99.5 ? 170 : 204 }
-    private var carHeight: CGFloat { isDots ? carWidth * 283 / 660 : carWidth * 70 / 204 }
+    private var carHeight: CGFloat { isDots ? carWidth * 537 / 1120 : carWidth * 70 / 204 }
     private var accent: Color { ChargeStage.accent(soc: soc, scheme: scheme) }
+    /// 点阵色随电量连续平滑过渡（跨段不硬切），与整页五段背景同色不打架
+    private var dotAccent: Color { ChargeStage.accentSmooth(soc: soc, scheme: scheme) }
     var body: some View {
         Group {
             if let img {
                 ZStack(alignment: .bottom) {
                     if fxOn && fxStyle == "dots" {
-                        Ellipse().fill(accent.opacity(scheme == .dark ? 0.22 : 0.14))
-                            .frame(width: carWidth * 1.05, height: 44).blur(radius: 18)
-                            .offset(y: 8)
-                        ChargeDotMatrix(accent: accent)
-                            .frame(width: carWidth * 1.08, height: 52)
-                            .offset(y: 12)
+                        // 点阵只铺车模正下方：比车身略窄、中心对车身（充电桩在右，略左移），
+                        // 上沿贴轮胎/门槛下沿、下沿只探出胎底一点，不再像一块垫子摊开
+                        Ellipse().fill(dotAccent.opacity(scheme == .dark ? 0.18 : 0.10))
+                            .frame(width: carWidth * 0.92, height: 34).blur(radius: 16)
+                            .offset(x: -6, y: 10)
+                        ChargeDotMatrix(accent: dotAccent)
+                            .frame(width: carWidth * 0.96, height: 40)
+                            .offset(x: -6, y: 14)
                     }
                     VStack(spacing: 1) {
                         carLayer(img)
-                        // 倒影：垂直翻转+渐隐+轻微模糊（点阵款下倒影压淡，不和点阵打架；
+                        // 倒影：垂直翻转+渐隐+轻微模糊（点阵款不叠倒影，点阵替代；
                         // T5 侧面图自带地面阴影，不再叠倒影免得影子翻上去）
                         if !Prefs.isT5 && !isDots {
                         Image(uiImage: img).resizable().aspectRatio(contentMode: .fit)
@@ -1928,7 +1932,7 @@ struct ChargeCarAnim: View {
                             .scaleEffect(x: 1, y: -1)
                             .frame(height: 26, alignment: .top)
                             .clipped()
-                            .mask(LinearGradient(colors: [.black.opacity(fxOn && fxStyle == "dots" ? 0.18 : 0.45), .clear],
+                            .mask(LinearGradient(colors: [.black.opacity(0.45), .clear],
                                                  startPoint: .top, endPoint: .bottom))
                             .blur(radius: 1)
                         }
@@ -1949,31 +1953,8 @@ struct ChargeCarAnim: View {
                                    startPoint: .top, endPoint: .bottom)
                   : LinearGradient(colors: [.black, .black, .clear],
                                    startPoint: .top, endPoint: .bottom))
-        if fxOn && fxStyle == "silhouette" {
-            // C 回最开始那种：原车图压暗成剪影+同段色光晕，一道轮廓光周期扫过车身
-            TimelineView(.animation(minimumInterval: 1.0 / 30)) { ctx in
-                let t = ctx.date.timeIntervalSinceReferenceDate
-                let phase = t.truncatingRemainder(dividingBy: 4.5) / 4.5
-                let breathe = 0.5 + 0.5 * sin(t * 2 * .pi / 6.5)
-                base
-                    .colorMultiply(Color(red: 0.16, green: 0.17, blue: 0.19))
-                    .shadow(color: accent.opacity((scheme == .dark ? 0.45 : 0.30) + 0.10 * breathe),
-                            radius: scheme == .dark ? 16 : 11)
-                    .overlay {
-                        LinearGradient(colors: [.clear, accent.opacity(0.85),
-                                                Color.white.opacity(0.55), accent.opacity(0.85), .clear],
-                                       startPoint: .leading, endPoint: .trailing)
-                            .frame(width: carWidth * 0.42, height: carHeight * 1.7)
-                            .rotationEffect(.degrees(18))
-                            .offset(x: -carWidth * 0.85 + phase * carWidth * 1.7)
-                            .blendMode(.screen)
-                            .mask(Image(uiImage: img).resizable().aspectRatio(contentMode: .fit)
-                                    .frame(width: carWidth, height: carHeight))
-                    }
-            }
-        } else {
-            base
-        }
+        // 五段光影：车保持原图白色光泽，不压黑、不扫光，整页背景按电量五段变色
+        base
     }
 }
 
@@ -1986,26 +1967,26 @@ struct ChargeDotMatrix: View {
             Canvas { gc, size in
                 let t = ctx.date.timeIntervalSinceReferenceDate
                 let breathe = 0.97 + 0.03 * sin(t * 2 * .pi / 6.5)
-                let rows = 18
+                let rows = 14
                 for r in 0..<rows {
                     let v = Double(r) / Double(rows - 1)       // 0远→1近
                     let y = size.height * (0.03 + 0.94 * pow(v, 1.7))
-                    let half = size.width * 0.5 * (0.52 + 0.48 * v)
-                    let cols = 15 + Int(23 * v)
-                    let dot = 1.0 + 1.7 * v
+                    let half = size.width * 0.5 * (0.46 + 0.54 * v)
+                    let cols = 13 + Int(21 * v)
+                    let dot = 0.8 + 1.3 * v
                     for c in 0...cols {
                         let u = Double(c) / Double(cols) * 2 - 1
                         let x = size.width / 2 + u * half
                         let dist = sqrt(u * u * 0.8 + pow(v - 0.42, 2) * 2.2)
                         if dist > 1.12 { continue }
                         let edge = pow(max(0, 1 - dist / 1.12), 0.9)
-                        let alpha = 0.55 * edge * breathe
+                        let alpha = 0.42 * edge * breathe
                         if alpha < 0.01 { continue }
                         // 软点：大而淡的晕+小芯，融进辉光不像珠子排队
                         let halo = dot * 2.6
                         gc.fill(Path(ellipseIn: CGRect(x: x - halo / 2, y: y - halo / 2,
                                                        width: halo, height: halo)),
-                                with: .color(accent.opacity(alpha * 0.35)))
+                                with: .color(accent.opacity(alpha * 0.28)))
                         gc.fill(Path(ellipseIn: CGRect(x: x - dot / 2, y: y - dot / 2,
                                                        width: dot, height: dot)),
                                 with: .color(accent.opacity(alpha)))
@@ -2029,19 +2010,40 @@ enum ChargeStage {
         default:    return 4
         }
     }
-    static func accent(soc: Double?, scheme: ColorScheme) -> Color {
-        // 深色用光幕亮色，浅色压深一档，同一色相；
-        // 返回静态 Color，跨段时才能被 animation 平滑插值过渡
-        let pair: ((Double, Double, Double), (Double, Double, Double))
-        switch index(soc: soc) {
-        case 0:  pair = ((0.85, 0.22, 0.12), (1.00, 0.45, 0.25))  // 余烬红
-        case 1:  pair = ((0.90, 0.45, 0.05), (1.00, 0.65, 0.30))  // 晨曦橙
-        case 2:  pair = ((0.05, 0.45, 0.90), (0.35, 0.75, 1.00))  // 深海蓝
-        case 3:  pair = ((0.50, 0.30, 0.90), (0.75, 0.55, 1.00))  // 星云紫
-        default: pair = ((0.10, 0.65, 0.40), (0.30, 1.00, 0.70))  // 极光绿
+    /// 五段色（浅色压深保对比 / 深色光幕亮色，同一色相）
+    private static func pair(_ i: Int) -> ((Double, Double, Double), (Double, Double, Double)) {
+        switch i {
+        case 0:  return ((0.85, 0.22, 0.12), (1.00, 0.45, 0.25))  // 余烬红
+        case 1:  return ((0.90, 0.45, 0.05), (1.00, 0.65, 0.30))  // 晨曦橙
+        case 2:  return ((0.05, 0.45, 0.90), (0.35, 0.75, 1.00))  // 深海蓝
+        case 3:  return ((0.50, 0.30, 0.90), (0.75, 0.55, 1.00))  // 星云紫
+        default: return ((0.10, 0.65, 0.40), (0.30, 1.00, 0.70))  // 极光绿
         }
-        let c = scheme == .dark ? pair.1 : pair.0
+    }
+    static func accent(soc: Double?, scheme: ColorScheme) -> Color {
+        // 返回静态 Color，跨段时才能被 animation 平滑插值过渡
+        let p = pair(index(soc: soc))
+        let c = scheme == .dark ? p.1 : p.0
         return Color(red: c.0, green: c.1, blue: c.2)
+    }
+    /// 点阵专用：颜色随电量连续过渡，段界（20/40/60/80）前后各 4% 内
+    /// 两段色 smoothstep 混合。演示电量爬升跨段时点阵与整页背景同色，
+    /// 不会出现蓝点阵配橙色整页的打架（背景是 1.4 秒动画、点阵原是硬切）。
+    static func accentSmooth(soc: Double?, scheme: ColorScheme) -> Color {
+        let v = soc ?? 100
+        func rgb(_ i: Int) -> (Double, Double, Double) {
+            let p = pair(i); return scheme == .dark ? p.1 : p.0
+        }
+        for (bound, lo, hi) in [(20.0, 0, 1), (40.0, 1, 2), (60.0, 2, 3), (80.0, 3, 4)]
+        where v > bound - 4 && v < bound + 4 {
+            let u = (v - (bound - 4)) / 8
+            let t = u * u * (3 - 2 * u)
+            let a = rgb(lo), b = rgb(hi)
+            return Color(red: a.0 + (b.0 - a.0) * t,
+                         green: a.1 + (b.1 - a.1) * t,
+                         blue: a.2 + (b.2 - a.2) * t)
+        }
+        return accent(soc: soc, scheme: scheme)
     }
 }
 
@@ -2811,6 +2813,8 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.1.26", "2026-12-19",
+         "问题：「剪影扫光」理解错了——要的是最开始那种按电量整页变色的五段光影，不是车压黑扫光；点阵车图抠坏了边、车底还留着阴影，演示跨电量段时点阵颜色和整页不同色。\n改法：「剪影扫光」换成「五段光影」，车恢复原侧面插枪图白色光泽+车底倒影，整页背景按电量五段变色；点阵车图重新抠图并把车底阴影整片去掉，点阵收窄只铺车模正下方、点更小更软。\n原理：点阵颜色改随电量连续平滑过渡，跨段时与整页背景同色不打架；演示10%→100%保留。"),
         ("v1.1.25", "2026-12-19",
          "问题：点阵款右侧还是侧面车图、车底阴影和点阵打架；整页扫光把车压黑没光泽。\n改法：点阵款换左前45°插枪+充电桩新图，抠透明并去掉车底阴影，点阵在车正下方替代阴影；剪影扫光回最开始那种——原侧面插枪图压暗成剪影、轮廓光扫过车身，背景恢复五段光影。\n原理：两款特效各用一张图、互不干扰；颜色仍跟电量五段，演示10%→100%保留。"),
         ("v1.1.24", "2026-12-19",
