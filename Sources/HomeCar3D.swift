@@ -173,6 +173,16 @@ final class HomeCar3DCoordinator: NSObject {
             carRoot.addChildNode(SCNNode(geometry: geo))
             // 真内饰透玻璃，不叠座舱暗芯
         }
+        if !isT5 {
+            // S5 主体已拆出可动部件（3D 页动画用），主页静态补齐整车
+            for part in CarModelData.s5PartSpecs() {
+                if let geo = CarModelData.makeGeometry(spec: part.spec) {
+                    geo.materials = CarModelData.materials(
+                        body: CarModelData.bodyMaterial())
+                    carRoot.addChildNode(SCNNode(geometry: geo))
+                }
+            }
+        }
         // 四轮轮心按模型低点簇量取：S5 ±1.47（轴距2.94），T5 前1.43/后-1.50
         let frontX: Float = isT5 ? 1.43 : 1.47
         let rearX: Float = isT5 ? -1.50 : -1.47

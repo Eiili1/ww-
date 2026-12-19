@@ -458,6 +458,11 @@ struct Car3DPage: View {
     @State private var graffitiNote = ""
     @State private var clearToken = 0
     @State private var showBgPicker = false
+    // 部件动画（S5）：圆形图标按钮贴部件投影位置，点按镜头推近+部件转动
+    @State private var partActionKind = ""
+    @State private var partActionToken = 0
+    @State private var hotspots: [(id: String, point: CGPoint, visible: Bool)] = []
+    @State private var partNote = ""
 
     enum ConfirmKind: Identifiable {
         case lockToggle, window(Bool), trunk
@@ -530,6 +535,18 @@ struct Car3DPage: View {
                          photoSkinScale: photoSkinScale,
                          photoSkinVersion: photoSkinVersion,
                          saveToken: saveToken,
+                         partActionKind: partActionKind,
+                         partActionToken: partActionToken,
+                         onHotspots: { spots in
+                             // 投影位置变化超过 1pt 才更新，避免每帧刷 SwiftUI
+                             let changed = spots.count != hotspots.count
+                                 || zip(spots, hotspots).contains {
+                                     $0.id != $1.id || $0.visible != $1.visible
+                                         || abs($0.point.x - $1.point.x) > 1
+                                         || abs($0.point.y - $1.point.y) > 1
+                                 }
+                             if changed { hotspots = spots }
+                         },
                          onPartTap: { handlePartTap($0, at: $1) },
                          onWindowSwipe: { open, pt in
                              confirmPoint = pt; confirm = .window(open)
@@ -557,6 +574,45 @@ struct Car3DPage: View {
             .padding(.top, 8)
             .padding(.bottom, 12)
             .frame(width: geo.size.width, height: geo.size.height)
+            // 部件圆形图标按钮：贴部件投影位置跟随旋转（S5 专有，
+            // T5 源模型无部件分区不显示、不冒充）
+            if mode != .draw {
+                ForEach(hotspots.filter(\.visible), id: \.id) { spot in
+                    Button { tapHotspot(spot.id, at: spot.point) } label: {
+                        Group {
+                            if spot.id == "trunk" {
+                                TrunkIcon(open: false, color: .white)
+                                    .frame(width: 22, height: 22)
+                            } else {
+                                Image(systemName: hotspotIcon(spot.id))
+                            }
+                        }
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundColor(.white)
+                            .frame(width: 40, height: 40)
+                            .background(Color.black.opacity(0.45),
+                                        in: Circle())
+                            .overlay(Circle().stroke(
+                                Color.white.opacity(0.35), lineWidth: 1))
+                    }
+                    .position(spot.point)
+                    .accessibilityLabel(hotspotLabel(spot.id))
+                }
+            }
+            if !partNote.isEmpty {
+                VStack {
+                    Spacer()
+                    Text(partNote)
+                        .font(.caption.weight(.medium))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 12).padding(.vertical, 7)
+                        .background(Color.black.opacity(0.5),
+                                    in: Capsule())
+                        .padding(.bottom, 190)
+                }
+                .frame(width: geo.size.width, height: geo.size.height)
+                .allowsHitTesting(false)
+            }
             // 悬浮控件（液态玻璃材质）跟随 3D 背景明暗，只覆写这一棵
             // 子树的 colorScheme。不能用 preferredColorScheme：它改的是
             // 整个窗口的明暗，进出转场时主页还露着，会被一起染成深色、
@@ -1122,12 +1178,74 @@ struct Car3DPage: View {
         switch kind {
         case .lockToggle:
             let target = state.lockStateStale ? true : !(car?.locked ?? true)
-            Task { await state.operate(.lock(target)) }
+            Task {
+                let ok = await state.operate(.lock(target))
+                if ok {
+                    // 指令成功后车门开合动画示意（明示示意，非车门真开）
+                    partActionKind = "lockDemo"; partActionToken += 1
+                    showPartNote("车门动画为示意，锁车状态以状态显示为准")
+                }
+            }
         case .window(let open):
             Task { await state.operate(.window(open: open)) }
         case .trunk:
-            Task { await state.operate(.trunk(open: true)) }
+            Task {
+                let ok = await state.operate(.trunk(open: true))
+                if ok {
+                    // 后备箱指令成功才掀开动画，失败不演
+                    partActionKind = "trunkOpen"; partActionToken += 1
+                }
+            }
         case nil: break
+        }
+    }
+
+    private func showPartNote(_ text: String) {
+        partNote = text
+        Task {
+            try? await Task.sleep(nanoseconds: 3_200_000_000)
+            await MainActor.run { if partNote == text { partNote = "" } }
+        }
+    }
+
+    private func hotspotIcon(_ id: String) -> String {
+        switch id {
+        case "door": return (car?.locked ?? true) ? "lock.fill" : "lock.open.fill"
+        case "cap": return "bolt.fill"
+        case "trunk": return "car.side.rear.open"
+        case "spoiler": return "wind"
+        default: return "circle"
+        }
+    }
+
+    private func hotspotLabel(_ id: String) -> String {
+        switch id {
+        case "door": return "车门锁解锁"
+        case "cap": return "充电口盖演示"
+        case "trunk": return "开后备箱"
+        case "spoiler": return "尾翼升起演示"
+        default: return id
+        }
+    }
+
+    /// 圆形图标按钮：镜头推近部件+部件动画；车门/后备箱仍走原控车
+    /// 确认弹窗（动画在指令成功后），充电盖/尾翼无远程指令只演示并标注。
+    private func tapHotspot(_ id: String, at point: CGPoint) {
+        confirmPoint = point
+        switch id {
+        case "door":
+            partActionKind = "focusDoor"; partActionToken += 1
+            confirm = .lockToggle
+        case "trunk":
+            partActionKind = "focusTrunk"; partActionToken += 1
+            confirm = .trunk
+        case "cap":
+            partActionKind = "capDemo"; partActionToken += 1
+            showPartNote("充电口盖动画演示（无远程开盖指令）")
+        case "spoiler":
+            partActionKind = "spoilerDemo"; partActionToken += 1
+            showPartNote("尾翼动画演示（无远程尾翼指令）")
+        default: break
         }
     }
 
@@ -1189,6 +1307,9 @@ struct CarSceneView: UIViewRepresentable {
     var photoSkinScale: Double = 1.0
     var photoSkinVersion: Int = 0
     var saveToken: Int = 0
+    var partActionKind: String = ""
+    var partActionToken: Int = 0
+    var onHotspots: ([(id: String, point: CGPoint, visible: Bool)]) -> Void = { _ in }
     var onPartTap: (String, CGPoint) -> Void
     var onWindowSwipe: (Bool, CGPoint) -> Void
     var onGraffitiSaved: () -> Void
@@ -1343,6 +1464,15 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     private var appliedLightEnv: Int?
     private var mirrorL: SCNNode?
     private var mirrorR: SCNNode?
+    // S5 可动部件节点（四门/充电盖/后备箱组/尾翼），铰链 pivot 原地转动
+    private var partNodes: [String: SCNNode] = [:]
+    private var partOpen: [String: Bool] = [:]
+    private static var cachedPartGeometry: [String: SCNGeometry] = [:]
+    private var lastPartToken = 0
+    private var camTarget = SCNVector3(0, 0.48, 0)
+    private var camAnim: (from: (Float, Float, Float, SCNVector3),
+                          to: (Float, Float, Float, SCNVector3),
+                          start: CFTimeInterval)?
     private var chargeLight: SCNNode?
     private var graffitiNode = SCNNode()
     private var floorMaterial = SCNMaterial()
@@ -1478,6 +1608,9 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         velYaw = 0; velPitch = 0
         yaw = Self.homeYaw; pitch = Self.homePitch
         distance = Self.homeDistance
+        camTarget = SCNVector3(0, 0.48, 0)
+        camAnim = nil
+        closeAllParts(animated: false)
         drawing = false
         lastDrawPoint = nil
         props = nil
@@ -1585,6 +1718,144 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             }
         }
         lastSaveToken = p.saveToken
+        if !first && p.partActionToken != lastPartToken {
+            performPartAction(p.partActionKind)
+        }
+        lastPartToken = p.partActionToken
+        publishHotspots()
+    }
+
+    // MARK: 部件动画（S5 四门/充电盖/后备箱/尾翼真几何铰链转动）
+
+    /// 铰链（整车坐标，按部件包围盒前缘/上缘量取）：
+    /// 前门 x=0.95、后门 x=-0.18（前缘竖轴），充电盖 x=-1.49，
+    /// 后备箱 x=-1.90,y=1.18（上缘横轴），尾翼 x=-2.05,y=1.02。
+    private static let partHinges: [String: SCNVector3] = [
+        "doorFL": SCNVector3(0.95, 0.8, -0.90),
+        "doorFR": SCNVector3(0.95, 0.8, 0.90),
+        "doorRL": SCNVector3(-0.18, 0.8, -0.90),
+        "doorRR": SCNVector3(-0.18, 0.8, 0.90),
+        "cap": SCNVector3(-1.49, 0.94, -0.91),
+        "trunk": SCNVector3(-1.90, 1.18, 0),
+        "spoiler": SCNVector3(-2.05, 1.02, 0),
+    ]
+
+    private func closeAllParts(animated: Bool) {
+        for (id, node) in partNodes {
+            node.removeAllActions()
+            if animated {
+                node.runAction(.group([
+                    .rotateTo(x: 0, y: 0, z: 0, duration: 0.7),
+                    .move(to: Self.partHinges[id] ?? node.position,
+                          duration: 0.7),
+                ]))
+            } else {
+                node.eulerAngles = SCNVector3Zero
+                if let hinge = Self.partHinges[id] { node.position = hinge }
+            }
+            partOpen[id] = false
+        }
+    }
+
+    private func togglePart(_ id: String, open: Bool? = nil) {
+        guard let node = partNodes[id] else { return }
+        let target = open ?? !(partOpen[id] ?? false)
+        partOpen[id] = target
+        node.removeAllActions()
+        let dur: TimeInterval = 0.9
+        func rot(_ x: CGFloat, _ y: CGFloat, _ z: CGFloat) -> SCNAction {
+            let a = SCNAction.rotateTo(x: target ? x : 0,
+                                       y: target ? y : 0,
+                                       z: target ? z : 0, duration: dur)
+            a.timingMode = .easeInEaseOut
+            return a
+        }
+        switch id {
+        case "doorFL", "doorRL": node.runAction(rot(0, -0.85, 0))
+        case "doorFR", "doorRR": node.runAction(rot(0, 0.85, 0))
+        case "cap": node.runAction(rot(0, -1.15, 0))
+        case "trunk": node.runAction(rot(0, 0, -0.62))
+        case "spoiler":
+            // 尾翼升起：上抬 0.13 + 后倾，演示动画（无远程指令）
+            let hinge = Self.partHinges[id]!
+            let move = SCNAction.move(
+                to: SCNVector3(hinge.x, hinge.y + (target ? 0.13 : 0),
+                               hinge.z), duration: dur)
+            move.timingMode = .easeInEaseOut
+            node.runAction(.group([move, rot(0, 0, -0.16)]))
+        default: break
+        }
+    }
+
+    /// 镜头平滑推近部件：yaw/pitch/distance/注视点四元组缓动插值
+    private func focusCamera(yaw ty: Float, pitch tp: Float,
+                             distance td: Float, target tt: SCNVector3) {
+        // yaw 走最短弧，避免绕远路转一圈
+        var dy = ty - yaw
+        while dy > .pi { dy -= 2 * .pi }
+        while dy < -.pi { dy += 2 * .pi }
+        camAnim = (from: (yaw, pitch, distance, camTarget),
+                   to: (yaw + dy, tp, td, tt),
+                   start: CACurrentMediaTime())
+        startInertia()
+    }
+
+    private func performPartAction(_ kind: String) {
+        guard !Prefs.isT5 else { return } // T5 无部件分区，不演
+        switch kind {
+        case "focusDoor":
+            focusCamera(yaw: 2.55, pitch: 0.30, distance: 6.4,
+                        target: SCNVector3(0.30, 0.75, -0.55))
+        case "lockDemo":
+            // 锁/解锁成功后左前门开合示意（界面已明示非车门真开）
+            focusCamera(yaw: 2.55, pitch: 0.30, distance: 6.4,
+                        target: SCNVector3(0.30, 0.75, -0.55))
+            togglePart("doorFL", open: true)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.15) {
+                [weak self] in self?.togglePart("doorFL", open: false)
+            }
+        case "capDemo":
+            focusCamera(yaw: 2.80, pitch: 0.28, distance: 5.4,
+                        target: SCNVector3(-1.55, 0.92, -0.85))
+            togglePart("cap")
+        case "focusTrunk":
+            focusCamera(yaw: -1.25, pitch: 0.34, distance: 6.6,
+                        target: SCNVector3(-1.95, 0.90, 0))
+        case "trunkOpen":
+            focusCamera(yaw: -1.25, pitch: 0.34, distance: 6.6,
+                        target: SCNVector3(-1.95, 0.90, 0))
+            togglePart("trunk", open: true)
+        case "spoilerDemo":
+            focusCamera(yaw: -1.25, pitch: 0.34, distance: 6.6,
+                        target: SCNVector3(-1.95, 0.90, 0))
+            togglePart("spoiler")
+        default: break
+        }
+    }
+
+    /// 部件锚点投影到屏幕，圆形图标按钮贴部件跟随旋转；
+    /// 背向相机的一侧隐藏（左门/充电盖看左侧，尾部看车尾）。
+    private func publishHotspots() {
+        guard let v = view, let p = props else { return }
+        if Prefs.isT5 || p.mode == .draw {
+            p.onHotspots([])
+            return
+        }
+        let anchors: [(String, SCNVector3, Bool)] = [
+            ("door", SCNVector3(0.10, 0.88, -1.04), cos(yaw) < -0.15),
+            ("cap", SCNVector3(-1.60, 0.98, -1.02), cos(yaw) < -0.15),
+            ("trunk", SCNVector3(-2.48, 0.92, 0.45), sin(yaw) < -0.15),
+            ("spoiler", SCNVector3(-2.32, 1.28, -0.45), sin(yaw) < -0.15),
+        ]
+        let spots = anchors.map { id, pos, facing in
+            let proj = v.projectPoint(pos)
+            let pt = CGPoint(x: CGFloat(proj.x), y: CGFloat(proj.y))
+            let inBounds = pt.x > 24 && pt.x < v.bounds.width - 24
+                && pt.y > 70 && pt.y < v.bounds.height - 210
+            return (id: id, point: pt,
+                    visible: facing && inBounds && proj.z < 1)
+        }
+        p.onHotspots(spots)
     }
 
     /// 灯光环境：只调四盏灯强度/色温与环境反射倍率，
@@ -1635,6 +1906,9 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
                 vertexColored: true)
         }
         recolor(bodyNode, base: Self.cachedGeometry[Prefs.isT5])
+        for (id, node) in partNodes {
+            recolor(node, base: Self.cachedPartGeometry[id])
+        }
         if let mirrors = Self.cachedMirrors {
             recolor(mirrorL, base: mirrors.left)
             recolor(mirrorR, base: mirrors.right)
@@ -1752,7 +2026,10 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         let size = CGSize(width: 1320, height: 700)
         // 暂存并切到主页角度
         let savedYaw = yaw, savedPitch = pitch, savedDistance = distance
+        let savedTarget = camTarget
+        closeAllParts(animated: false)
         yaw = Self.homeYaw; pitch = 0.22; distance = 8.8
+        camTarget = SCNVector3(0, 0.48, 0)
         updateCamera()
         let groundNodes = scene.rootNode.childNodes.filter { $0.name == "ground" }
         groundNodes.forEach { $0.isHidden = true }
@@ -1764,6 +2041,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             groundNodes.forEach { $0.isHidden = false }
             chargeLight?.isHidden = chargeWasHidden
             yaw = savedYaw; pitch = savedPitch; distance = savedDistance
+            camTarget = savedTarget
             updateCamera()
         }
         let renderer = SCNRenderer(device: nil, options: nil)
@@ -2247,6 +2525,7 @@ floorMaterial.diffuse.contents = UIColor.black.withAlphaComponent(0.55)
         builtIsT5 = isT5
         modelNode.childNodes.forEach { $0.removeFromParentNode() }
         mirrorL = nil; mirrorR = nil; chargeLight = nil; bodyNode = nil
+        partNodes = [:]; partOpen = [:]
         bodyMaterial = CarModelData.bodyMaterial() // PBR清漆展厅漆面
         caliperMaterial = SCNMaterial()
         caliperMaterial.lightingModel = .physicallyBased
@@ -2303,6 +2582,36 @@ floorMaterial.diffuse.contents = UIColor.black.withAlphaComponent(0.55)
                 mirrorR = mirrorNode(mirrors.right, pivot: specs.rightPivot)
                 modelNode.addChildNode(mirrorL!)
                 modelNode.addChildNode(mirrorR!)
+            }
+        }
+
+        if !isT5 {
+            // S5 可动部件：四门/充电盖/后备箱/尾翼独立节点，
+            // pivot 设铰链、position 同设铰链（同后视镜口径防偏移）。
+            // 尾翼挂在后备箱组下：后备箱掀开时尾翼跟随，自身还能升起。
+            for part in CarModelData.s5PartSpecs() {
+                if Self.cachedPartGeometry[part.id] == nil {
+                    Self.cachedPartGeometry[part.id] =
+                        CarModelData.makeGeometry(spec: part.spec)
+                }
+                guard let geo = Self.cachedPartGeometry[part.id],
+                      let hinge = Self.partHinges[part.id] else { continue }
+                geo.materials = CarModelData.materials(
+                    body: bodyMaterial, caliper: caliperMaterial,
+                    vertexColored: true)
+                let node = SCNNode(geometry: geo)
+                node.name = "body"
+                node.castsShadow = true
+                node.position = hinge
+                node.pivot = SCNMatrix4MakeTranslation(
+                    hinge.x, hinge.y, hinge.z)
+                partNodes[part.id] = node
+                partOpen[part.id] = false
+                if part.id == "spoiler", let trunk = partNodes["trunk"] {
+                    trunk.addChildNode(node)
+                } else {
+                    modelNode.addChildNode(node)
+                }
             }
         }
 
@@ -2500,12 +2809,13 @@ floorMaterial.diffuse.contents = UIColor.black.withAlphaComponent(0.55)
     // MARK: 相机轨道（上下左右跟随 + 惯性）
 
     private func updateCamera() {
-        let target = SCNVector3(0, 0.48, 0)
+        let target = camTarget
         let cx = target.x + distance * cos(pitch) * sin(yaw)
         let cy = target.y + distance * sin(pitch)
         let cz = target.z + distance * cos(pitch) * cos(yaw)
         cameraNode.position = SCNVector3(cx, cy, cz)
         cameraNode.look(at: target, up: SCNVector3(0, 1, 0), localFront: SCNVector3(0, 0, -1))
+        publishHotspots()
     }
 
     @objc private func handlePan(_ g: UIPanGestureRecognizer) {
@@ -2513,6 +2823,7 @@ floorMaterial.diffuse.contents = UIColor.black.withAlphaComponent(0.55)
         let loc = g.location(in: v)
         switch g.state {
         case .began:
+            camAnim = nil
             stopInertia()
             lastPanPoint = loc
             panStartPoint = loc
@@ -2565,9 +2876,12 @@ floorMaterial.diffuse.contents = UIColor.black.withAlphaComponent(0.55)
 
     @objc private func handleDoubleTap() {
         stopInertia()
+        camAnim = nil
         yaw = Self.homeYaw
         pitch = Self.homePitch
         distance = Self.homeDistance
+        camTarget = SCNVector3(0, 0.48, 0)
+        closeAllParts(animated: true)
         updateCamera()
     }
 
@@ -2598,6 +2912,20 @@ floorMaterial.diffuse.contents = UIColor.black.withAlphaComponent(0.55)
         displayLink = nil
     }
     @objc private func inertiaStep() {
+        if let anim = camAnim {
+            let t = min(1, (CACurrentMediaTime() - anim.start) / 0.9)
+            let e = Float(t * t * (3 - 2 * t)) // smoothstep 缓入缓出
+            yaw = anim.from.0 + (anim.to.0 - anim.from.0) * e
+            pitch = anim.from.1 + (anim.to.1 - anim.from.1) * e
+            distance = anim.from.2 + (anim.to.2 - anim.from.2) * e
+            camTarget = SCNVector3(
+                anim.from.3.x + (anim.to.3.x - anim.from.3.x) * e,
+                anim.from.3.y + (anim.to.3.y - anim.from.3.y) * e,
+                anim.from.3.z + (anim.to.3.z - anim.from.3.z) * e)
+            updateCamera()
+            if t >= 1 { camAnim = nil; stopInertia() }
+            return
+        }
         velYaw *= 0.94
         velPitch *= 0.94
         if abs(velYaw) < 0.0004 && abs(velPitch) < 0.0004 {

@@ -24,7 +24,8 @@ enum CarModelData {
                         parts: CarModelT5Data.parts + CarModelT5Data2.parts
                             + CarModelT5Data3.parts)
         }
-        return Spec(vertexCount: 137282, faceCount: 186570,
+        // 主体（不含可动部件与后视镜，部件见 s5PartSpecs，合计面数同原整车）
+        return Spec(vertexCount: 97435, faceCount: 142112,
                     lo: [-2.41, 0, -0.96254], span: [4.82, 1.50386, 1.92713],
                     parts: CarModelS5Data.parts + CarModelS5Data2.parts)
     }
@@ -45,6 +46,41 @@ enum CarModelData {
         return (left, right,
                 SCNVector3(0.64, 1.06, -0.86),
                 SCNVector3(0.64, 1.06, 0.86))
+    }
+
+    /// S5 可动部件独立几何（整车坐标）：四门/充电口盖/后备箱/尾翼。
+    /// 源模型命名节点分区拆出；T5 单 mesh 无分区，返回空不冒充。
+    static func s5PartSpecs() -> [(id: String, spec: Spec)] {
+        [
+            ("doorFL", Spec(vertexCount: 5997, faceCount: 7095,
+                            lo: [-0.23247, 0.25083, -0.95501],
+                            span: [1.18646, 1.16196, 0.30213],
+                            parts: CarModelS5PartsData.doorFLParts)),
+            ("doorFR", Spec(vertexCount: 5996, faceCount: 7137,
+                            lo: [-0.23247, 0.25083, 0.6554],
+                            span: [1.18646, 1.16086, 0.30166],
+                            parts: CarModelS5PartsData.doorFRParts)),
+            ("doorRL", Spec(vertexCount: 5498, faceCount: 6208,
+                            lo: [-1.26709, 0.27286, -0.96066],
+                            span: [1.08994, 1.14139, 0.31295],
+                            parts: CarModelS5PartsData.doorRLParts)),
+            ("doorRR", Spec(vertexCount: 5485, faceCount: 6161,
+                            lo: [-1.26709, 0.27286, 0.65023],
+                            span: [1.09112, 1.14066, 0.31248],
+                            parts: CarModelS5PartsData.doorRRParts)),
+            ("cap", Spec(vertexCount: 335, faceCount: 386,
+                         lo: [-1.71084, 0.8711, -0.94607],
+                         span: [0.22246, 0.14249, 0.0673],
+                         parts: CarModelS5PartsData.capParts)),
+            ("trunk", Spec(vertexCount: 9525, faceCount: 10097,
+                           lo: [-2.40647, 0.56996, -0.59735],
+                           span: [0.52967, 0.62982, 1.19487],
+                           parts: CarModelS5PartsData.trunkParts)),
+            ("spoiler", Spec(vertexCount: 7020, faceCount: 7374,
+                             lo: [-2.41, 0.97393, -0.60206],
+                             span: [0.36253, 0.16893, 1.20616],
+                             parts: CarModelS5PartsData.spoilerParts)),
+        ]
     }
 
     /// 元素顺序：灯罩(11)/玻璃(1)放最后，保证半透明混合盖在内饰与灯组之上
