@@ -89,11 +89,10 @@ let carPaints: [CarPaint] = [
              roughness: 0.20, metalness: 0.55, clearCoatRoughness: 0.03, envScale: 1.1),
     CarPaint(id: 2, name: "曜石黑", ui: UIColor(red: 0.043, green: 0.047, blue: 0.055, alpha: 1),
              roughness: 0.22, metalness: 0.35, clearCoatRoughness: 0.03, envScale: 0.45),
-    // 陶瓷珍珠白/幻视白参数回滚 v1.1.35（v1.1.36 压曝光实机发青白斑驳，Yard 要求恢复）
-    CarPaint(id: 1, name: "陶瓷珍珠白", ui: UIColor(red: 0.949, green: 0.949, blue: 0.961, alpha: 1),
+    CarPaint(id: 1, name: "陶瓷珍珠白", ui: UIColor(red: 0.95, green: 0.95, blue: 0.96, alpha: 1),
              roughness: 0.28, metalness: 0.0, clearCoatRoughness: 0.05, envScale: 1.0),
     CarPaint(id: 0, name: "钛空灰", ui: UIColor(red: 0.60, green: 0.65, blue: 0.68, alpha: 1),
-             roughness: 0.32, metalness: 0.55, clearCoatRoughness: 0.03, envScale: 0.9),
+             roughness: 0.32, metalness: 0.55, clearCoatRoughness: 0.06, envScale: 0.9),
     CarPaint(id: 8, name: "赛道烈焰红", ui: UIColor(red: 0.72, green: 0.06, blue: 0.05, alpha: 1),
              roughness: 0.24, metalness: 0.30, clearCoatRoughness: 0.03, envScale: 1.0),
     CarPaint(id: 9, name: "深海电光蓝", ui: UIColor(red: 0.05, green: 0.22, blue: 0.62, alpha: 1),
@@ -102,7 +101,7 @@ let carPaints: [CarPaint] = [
              roughness: 0.22, metalness: 0.70, clearCoatRoughness: 0.03, envScale: 1.1),
     CarPaint(id: 3, name: "星云粉", ui: UIColor(red: 0.83, green: 0.72, blue: 0.68, alpha: 1),
              roughness: 0.30, metalness: 0.25, clearCoatRoughness: 0.04, envScale: 0.9),
-    CarPaint(id: 4, name: "幻视白", ui: UIColor(red: 0.910, green: 0.929, blue: 0.949, alpha: 1),
+    CarPaint(id: 4, name: "幻视白", ui: UIColor(red: 0.91, green: 0.93, blue: 0.95, alpha: 1),
              roughness: 0.24, metalness: 0.15, clearCoatRoughness: 0.03, envScale: 1.05),
 ]
 
@@ -1252,9 +1251,7 @@ struct Car3DPage: View {
     private func hotspotIcon(_ id: String) -> String {
         switch id {
         case "door": return (car?.locked ?? true) ? "lock.fill" : "lock.open.fill"
-        case "cap": return "bolt.fill"
         case "trunk": return "car.side.rear.open"
-        case "spoiler": return "wind"
         case "window": return "rectangle.portrait.split.2x1"
         default: return "circle"
         }
@@ -1263,16 +1260,14 @@ struct Car3DPage: View {
     private func hotspotLabel(_ id: String) -> String {
         switch id {
         case "door": return "车门锁解锁"
-        case "cap": return "充电口盖演示"
         case "trunk": return "开后备箱"
-        case "spoiler": return "尾翼升起演示"
         case "window": return "车窗升降"
         default: return id
         }
     }
 
-    /// 圆形图标按钮：镜头推近部件+部件动画；车门/后备箱仍走原控车
-    /// 确认弹窗（动画在指令成功后），充电盖/尾翼无远程指令只演示并标注。
+    /// 圆形图标按钮：镜头推近部件+部件动画；车门/车窗/后备箱
+    /// 仍走原控车确认弹窗，动画只在指令成功后演。
     private func tapHotspot(_ id: String, at point: CGPoint) {
         confirmPoint = point
         switch id {
@@ -1282,12 +1277,6 @@ struct Car3DPage: View {
         case "trunk":
             partActionKind = "focusTrunk"; partActionToken += 1
             confirm = .trunk
-        case "cap":
-            partActionKind = "capDemo"; partActionToken += 1
-            showPartNote("充电口盖动画演示（无远程开盖指令）")
-        case "spoiler":
-            partActionKind = "spoilerDemo"; partActionToken += 1
-            showPartNote("尾翼动画演示（无远程尾翼指令）")
         case "window":
             partActionKind = "focusWindow"; partActionToken += 1
             confirm = .window(!(car?.windowOpen ?? false))
@@ -1787,7 +1776,8 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         publishHotspots()
     }
 
-    // MARK: 部件动画（S5 四门/充电盖/后备箱/尾翼真几何铰链转动）
+    // MARK: 部件动画（S5 开关门/车窗升降/后备箱真几何铰链转动；
+    // 充电盖/尾翼只作静态几何补齐整车，不加图标不演动画）
 
     /// 铰链（整车坐标，按部件包围盒前缘/上缘量取）：
     /// 前门 x=0.95、后门 x=-0.18（前缘竖轴），充电盖 x=-1.49，
@@ -1898,10 +1888,6 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.15) {
                 [weak self] in self?.togglePart("doorFL", open: false)
             }
-        case "capDemo":
-            focusCamera(yaw: 2.80, pitch: 0.28, distance: 5.4,
-                        target: SCNVector3(-1.55, 0.92, -0.85))
-            togglePart("cap")
         case "focusTrunk":
             focusCamera(yaw: -1.25, pitch: 0.34, distance: 6.6,
                         target: SCNVector3(-1.95, 0.90, 0))
@@ -1924,10 +1910,6 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             focusCamera(yaw: 2.55, pitch: 0.26, distance: 6.2,
                         target: SCNVector3(-0.10, 0.95, -0.55))
             setWindows(drop: 0.18, animated: true)
-        case "spoilerDemo":
-            focusCamera(yaw: -1.25, pitch: 0.34, distance: 6.6,
-                        target: SCNVector3(-1.95, 0.90, 0))
-            togglePart("spoiler")
         default: break
         }
     }
@@ -1949,9 +1931,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         let anchors: [(String, SCNVector3, Bool)] = [
             ("door", SCNVector3(0.10, 0.88, -1.04), cos(yaw) < -0.15),
             ("window", SCNVector3(0.28, 1.24, -1.00), cos(yaw) < -0.15),
-            ("cap", SCNVector3(-1.60, 0.98, -1.02), cos(yaw) < -0.15),
             ("trunk", SCNVector3(-2.48, 0.92, 0.45), sin(yaw) < -0.15),
-            ("spoiler", SCNVector3(-2.32, 1.28, -0.45), sin(yaw) < -0.15),
         ]
         let spots = anchors.map { id, pos, facing in
             let proj = v.projectPoint(pos)
@@ -2395,8 +2375,8 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     private func buildGround() {
         let floor = SCNFloor()
         floor.reflectivity = 0.32 // 车子镜像倒影（环境高光带已移除，不再过曝）
-        floor.reflectionFalloffStart = 0.8
-        floor.reflectionFalloffEnd = 6.5
+        floor.reflectionFalloffStart = 1.2
+        floor.reflectionFalloffEnd = 4.5
         floorMaterial.lightingModel = .constant
 floorMaterial.diffuse.contents = UIColor.black.withAlphaComponent(0.55)
         floorMaterial.transparencyMode = .dualLayer
@@ -2423,7 +2403,7 @@ floorMaterial.diffuse.contents = UIColor.black.withAlphaComponent(0.55)
         // 停车位线（参考车机原厂场景）：两条纵线 + 车尾横线，贴地薄盒
         let lineMat = SCNMaterial()
         lineMat.lightingModel = .constant
-        lineMat.diffuse.contents = UIColor.white.withAlphaComponent(0.06)
+        lineMat.diffuse.contents = UIColor.white.withAlphaComponent(0.22)
         lineMat.isDoubleSided = true
         func parkingLine(_ w: CGFloat, _ l: CGFloat, _ pos: SCNVector3) {
             let g = SCNBox(width: w, height: 0.004, length: l,
