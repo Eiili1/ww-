@@ -43,8 +43,8 @@ let carPaints: [CarPaint] = [
              roughness: 0.20, metalness: 0.55, clearCoatRoughness: 0.03, envScale: 1.1),
     CarPaint(id: 2, name: "曜石黑", ui: UIColor(red: 0.043, green: 0.047, blue: 0.055, alpha: 1),
              roughness: 0.22, metalness: 0.35, clearCoatRoughness: 0.03, envScale: 0.45),
-    CarPaint(id: 1, name: "陶瓷珍珠白", ui: UIColor(red: 0.95, green: 0.95, blue: 0.96, alpha: 1),
-             roughness: 0.28, metalness: 0.0, clearCoatRoughness: 0.05, envScale: 1.0),
+    CarPaint(id: 1, name: "陶瓷珍珠白", ui: UIColor(red: 0.90, green: 0.91, blue: 0.92, alpha: 1),
+             roughness: 0.36, metalness: 0.0, clearCoatRoughness: 0.08, envScale: 0.52),
     CarPaint(id: 0, name: "钛空灰", ui: UIColor(red: 0.60, green: 0.65, blue: 0.68, alpha: 1),
              roughness: 0.32, metalness: 0.55, clearCoatRoughness: 0.06, envScale: 0.9),
     CarPaint(id: 8, name: "赛道烈焰红", ui: UIColor(red: 0.72, green: 0.06, blue: 0.05, alpha: 1),
@@ -55,8 +55,8 @@ let carPaints: [CarPaint] = [
              roughness: 0.22, metalness: 0.70, clearCoatRoughness: 0.03, envScale: 1.1),
     CarPaint(id: 3, name: "星云粉", ui: UIColor(red: 0.83, green: 0.72, blue: 0.68, alpha: 1),
              roughness: 0.30, metalness: 0.25, clearCoatRoughness: 0.04, envScale: 0.9),
-    CarPaint(id: 4, name: "幻视白", ui: UIColor(red: 0.91, green: 0.93, blue: 0.95, alpha: 1),
-             roughness: 0.24, metalness: 0.15, clearCoatRoughness: 0.03, envScale: 1.05),
+    CarPaint(id: 4, name: "幻视白", ui: UIColor(red: 0.86, green: 0.88, blue: 0.91, alpha: 1),
+             roughness: 0.32, metalness: 0.15, clearCoatRoughness: 0.06, envScale: 0.58),
 ]
 
 func carPaint(id: Int) -> CarPaint {
@@ -130,16 +130,19 @@ enum Car3DLightEnv: Int, CaseIterable, Identifiable {
 /// 3D 页背景档位（悬浮按钮循环切换，AppStorage 记住）
 /// 程序化渐变 + 光效绘制：极光带 / 星野 / 落日光晕
 enum Car3DBackground: Int, CaseIterable, Identifiable {
-    case sunset, mist, deepSpace, lightHall, aurora, deepBlueHall
+    // rawValue 不重排保旧存档：0落日 1雾面(旧,迁移浅灰) 2纯黑 3浅灰 4五段 5深蓝 6霓虹
+    case sunset, mist, deepSpace, lightHall, aurora, deepBlueHall, neonNight
+    static let pickerCases: [Car3DBackground] = [.deepBlueHall, .aurora, .sunset, .neonNight, .lightHall, .deepSpace]
     var id: Int { rawValue }
     var title: String {
         switch self {
-        case .sunset: return "晚霞场景"
+        case .sunset: return "落日海岸"
         case .mist: return "雾面场景"
-        case .deepSpace: return "纯黑展厅"
-        case .lightHall: return "浅色展厅"
+        case .deepSpace: return "纯黑影棚"
+        case .lightHall: return "极简浅灰"
         case .aurora: return "五段光影"
         case .deepBlueHall: return "深蓝展厅"
+        case .neonNight: return "霓虹夜"
         }
     }
     var icon: String {
@@ -150,9 +153,30 @@ enum Car3DBackground: Int, CaseIterable, Identifiable {
         case .lightHall: return "sun.max.fill"
         case .aurora: return "bolt.fill"
         case .deepBlueHall: return "building.columns.fill"
+        case .neonNight: return "moon.stars.fill"
         }
     }
-    func resolved(systemDark: Bool) -> Car3DBackground { self }
+    func resolved(systemDark: Bool) -> Car3DBackground {
+        self == .mist ? .lightHall : self // 旧雾面存档迁移极简浅灰
+    }
+    /// 地面倒影强度按背景：浅灰弱、展厅中、纯黑强
+    var floorReflectivity: CGFloat {
+        switch self {
+        case .lightHall, .mist: return 0.13
+        case .aurora: return 0.20
+        case .sunset: return 0.24
+        case .neonNight: return 0.28
+        case .deepBlueHall: return 0.34
+        case .deepSpace: return 0.42
+        }
+    }
+    var floorAlpha: CGFloat {
+        switch self {
+        case .lightHall, .mist: return 0.30
+        case .deepSpace: return 0.45
+        default: return 0.36
+        }
+    }
     /// 渐变三色 + 反射地面色 + 是否深色（环境反射强度用）
     func palette(systemDark: Bool, soc: Double? = nil)
         -> (top: UIColor, mid: UIColor, bot: UIColor, floor: UIColor, dark: Bool) {
@@ -161,9 +185,13 @@ enum Car3DBackground: Int, CaseIterable, Identifiable {
         }
         switch self {
         case .sunset:
-            // 紫粉晚霞: 天顶深紫 -> 霞光橙粉 -> 地面深梅, 地面与下部融合
-            return (c(0.16, 0.10, 0.30), c(0.78, 0.38, 0.36),
-                    c(0.20, 0.11, 0.18), c(0.20, 0.11, 0.18), true)
+            // 落日海岸: 深紫天顶 -> 暖橙地平 -> 深梅地面, 全程渐变无硬线
+            return (c(0.13, 0.09, 0.28), c(0.72, 0.34, 0.30),
+                    c(0.16, 0.09, 0.16), c(0.16, 0.09, 0.16), true)
+        case .neonNight:
+            // 霓虹夜: 深紫蓝底, 青/品红光带只作柔光点缀不喧宾
+            return (c(0.03, 0.02, 0.10), c(0.10, 0.06, 0.24),
+                    c(0.02, 0.01, 0.06), c(0.04, 0.03, 0.10), true)
         case .mist:
             // 蓝灰雾面: 冷灰渐变, 白车靠清漆反射勾边
             return (c(0.42, 0.50, 0.60), c(0.62, 0.68, 0.75),
@@ -172,8 +200,9 @@ enum Car3DBackground: Int, CaseIterable, Identifiable {
             return (c(0.02, 0.02, 0.02), c(0.07, 0.07, 0.07),
                     c(0.01, 0.01, 0.01), c(0.03, 0.03, 0.03), true)
         case .lightHall:
-            return (c(0.82, 0.87, 0.92), c(0.93, 0.95, 0.96),
-                    c(0.78, 0.81, 0.84), c(0.78, 0.81, 0.84), false)
+            // 极简浅灰影棚: 上浅下稍深的无缝灰, 白车靠阴影/倒影分层
+            return (c(0.88, 0.89, 0.90), c(0.80, 0.82, 0.84),
+                    c(0.68, 0.70, 0.73), c(0.68, 0.70, 0.73), false)
         case .deepBlueHall:
             // 深蓝展厅（自写重做工坊式效果，不复制其背景素材）：
             // 深蓝渐变天幕 + 地面深蓝反光，车漆靠轮廓光勾边
@@ -428,6 +457,7 @@ struct Car3DPage: View {
     @State private var sticker: String?
     @State private var graffitiNote = ""
     @State private var clearToken = 0
+    @State private var showBgPicker = false
 
     enum ConfirmKind: Identifiable {
         case lockToggle, window(Bool), trunk
@@ -462,6 +492,10 @@ struct Car3DPage: View {
     // 整页沉浸：车模全屏铺满（背景展台全屏），隐藏导航栏与底部标签栏，
     // 返回 / 模式 / 颜色 / 状态芯片全部液态玻璃悬浮在车模上。
     var body: some View {
+        // 根容器锁屏宽：ChargeBgLight 内部 560-620pt 固定宽光带会把
+        // ZStack 撑宽居中、两侧裁切（右上钮半截/页签左侧被裁根源），
+        // .frame(maxWidth:) 限不住固定宽内容，必须按屏宽定框+裁剪。
+        GeometryReader { geo in
         ZStack {
             // 五段光影：复用充电页整页光影（同配色/同漂移呼吸动画），
             // SceneKit 背景透明透出这一层，车模/倒影在上层
@@ -469,9 +503,13 @@ struct Car3DPage: View {
                 // 光影层光带是 560-620pt 固定宽：不限宽会把 ZStack
                 // 撑出屏幕，顶部按钮被推出屏外（v1.1.33 实机半截出屏）
                 ChargeBgLight(soc: car?.soc)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .frame(width: geo.size.width, height: geo.size.height)
                     .clipped()
-                    .ignoresSafeArea()
+            }
+            if background != .aurora {
+                backgroundLayer
+                    .frame(width: geo.size.width, height: geo.size.height)
+                    .clipped()
             }
             CarSceneView(paint: paint,
                          background: background,
@@ -503,24 +541,32 @@ struct Car3DPage: View {
                                  ? "已保存为我的车图，主页和小组件已换上"
                                  : "保存失败，再试一次"
                          })
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .ignoresSafeArea()
+                .frame(width: geo.size.width, height: geo.size.height)
+            if showBgPicker {
+                Color.black.opacity(0.001)
+                    .onTapGesture { showBgPicker = false }
+            }
             VStack(spacing: 10) {
                 topBar
+                if showBgPicker { bgPickerPanel }
                 Spacer().allowsHitTesting(false)
                 statusChips.allowsHitTesting(false)
                 bottomPanel
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(.horizontal, 16)
             .padding(.top, 8)
             .padding(.bottom, 12)
+            .frame(width: geo.size.width, height: geo.size.height)
             // 悬浮控件（液态玻璃材质）跟随 3D 背景明暗，只覆写这一棵
             // 子树的 colorScheme。不能用 preferredColorScheme：它改的是
             // 整个窗口的明暗，进出转场时主页还露着，会被一起染成深色、
             // 退出后短暂变深再恢复（实测）。
             .environment(\.colorScheme, bgDark ? .dark : .light)
         }
+        .frame(width: geo.size.width, height: geo.size.height)
+        .clipped()
+        }
+        .ignoresSafeArea()
         // 状态栏不再靠 preferredColorScheme 跟随背景（见上，会染主页）；
         // 整页沉浸直接隐藏，浅色系统+深色背景时也不会黑字压黑底。
         .statusBarHidden(true)
@@ -587,10 +633,9 @@ struct Car3DPage: View {
                     .liquidGlassCircle()
             }
             Spacer()
-            // 背景切换只留小图标，点按循环五档并记住
+            // 背景：点开向下展开选项列表点选，不再点一下轮换一个
             Button {
-                backgroundIndex = (backgroundIndex + 1)
-                    % Car3DBackground.allCases.count
+                withAnimation(.easeOut(duration: 0.18)) { showBgPicker.toggle() }
             } label: {
                 Image(systemName: background.icon)
                     .font(.system(size: 15, weight: .semibold))
@@ -657,19 +702,115 @@ struct Car3DPage: View {
     }
 
     private var customizeTabs: some View {
-        HStack(spacing: 8) {
+        // 四页签等宽一屏全显：每签占满一份宽，不靠内容宽+Spacer 挤裁
+        HStack(spacing: 6) {
             ForEach(Array(["车漆", "卡钳·轮毂", "灯光", "彩绘"].enumerated()),
                     id: \.offset) { i, title in
                 Button { customizeTab = i } label: {
                     Text(title).font(.caption.weight(.semibold))
+                        .lineLimit(1).minimumScaleFactor(0.8)
                         .foregroundColor(customizeTab == i ? .white : overlayInk)
-                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .frame(maxWidth: .infinity).padding(.vertical, 6)
                         .background(customizeTab == i
                                     ? Theme.mint : overlayInk.opacity(0.10),
                                     in: Capsule())
                 }
             }
+        }
+    }
+
+    /// 背景选项列表：缩略色块+名称+选中打勾，点选切换，点空白收起
+    private var bgPickerPanel: some View {
+        HStack {
             Spacer()
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 2) {
+                    ForEach(Car3DBackground.pickerCases) { bg in
+                        Button {
+                            backgroundIndex = bg.rawValue
+                            withAnimation(.easeOut(duration: 0.18)) {
+                                showBgPicker = false
+                            }
+                        } label: {
+                            HStack(spacing: 10) {
+                                RoundedRectangle(cornerRadius: 6)
+                                    .fill(LinearGradient(
+                                        colors: bgThumbColors(bg),
+                                        startPoint: .top, endPoint: .bottom))
+                                    .frame(width: 44, height: 28)
+                                    .overlay(RoundedRectangle(cornerRadius: 6)
+                                        .stroke(overlaySub.opacity(0.4), lineWidth: 0.5))
+                                Text(bg.title).font(.subheadline.weight(.medium))
+                                    .foregroundColor(overlayInk)
+                                Spacer()
+                                if background.resolved(systemDark: scheme == .dark) == bg {
+                                    Image(systemName: "checkmark")
+                                        .font(.footnote.weight(.bold))
+                                        .foregroundColor(Theme.mint)
+                                }
+                            }
+                            .padding(.horizontal, 10).padding(.vertical, 7)
+                            .contentShape(Rectangle())
+                        }
+                    }
+                }
+                .padding(6)
+            }
+            .frame(width: 208)
+            .frame(maxHeight: 320)
+            .liquidGlass(cornerRadius: 18)
+        }
+        .transition(.opacity.combined(with: .move(edge: .top)))
+    }
+
+    private func bgThumbColors(_ bg: Car3DBackground) -> [Color] {
+        let pal = bg.palette(systemDark: scheme == .dark, soc: car?.soc)
+        return [Color(uiColor: pal.top), Color(uiColor: pal.mid),
+                Color(uiColor: pal.bot)]
+    }
+
+    /// 非五段背景的 SwiftUI 渐变层：全渐变融合无硬线，
+    /// 柔光椭圆点缀（展厅光束/落日光晕/霓虹光带），场景背景透明透出
+    private var backgroundLayer: some View {
+        let pal = background.resolved(systemDark: scheme == .dark)
+            .palette(systemDark: scheme == .dark, soc: car?.soc)
+        return ZStack {
+            LinearGradient(colors: [Color(uiColor: pal.top),
+                                    Color(uiColor: pal.mid),
+                                    Color(uiColor: pal.bot)],
+                           startPoint: .top, endPoint: .bottom)
+            GeometryReader { g in
+                let w = g.size.width, h = g.size.height
+                switch background.resolved(systemDark: scheme == .dark) {
+                case .deepBlueHall:
+                    Ellipse().fill(Color(red: 0.45, green: 0.65, blue: 1.0)
+                        .opacity(0.20)).blur(radius: 40)
+                        .frame(width: w * 0.9, height: h * 0.16)
+                        .position(x: w * 0.30, y: h * 0.80)
+                    Ellipse().fill(Color(red: 0.55, green: 0.75, blue: 1.0)
+                        .opacity(0.14)).blur(radius: 46)
+                        .frame(width: w * 0.8, height: h * 0.14)
+                        .position(x: w * 0.76, y: h * 0.74)
+                case .sunset:
+                    Circle().fill(Color(red: 1.0, green: 0.62, blue: 0.32)
+                        .opacity(0.55)).blur(radius: 34)
+                        .frame(width: w * 0.55, height: w * 0.55)
+                        .position(x: w * 0.72, y: h * 0.58)
+                case .neonNight:
+                    Capsule().fill(Color(red: 0.20, green: 0.85, blue: 1.0)
+                        .opacity(0.35)).blur(radius: 18)
+                        .frame(width: w * 1.1, height: 10)
+                        .rotationEffect(.degrees(-14))
+                        .position(x: w * 0.5, y: h * 0.30)
+                    Capsule().fill(Color(red: 0.95, green: 0.30, blue: 0.80)
+                        .opacity(0.28)).blur(radius: 20)
+                        .frame(width: w * 1.1, height: 10)
+                        .rotationEffect(.degrees(-14))
+                        .position(x: w * 0.5, y: h * 0.72)
+                default:
+                    EmptyView()
+                }
+            }
         }
     }
 
@@ -1413,16 +1554,15 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             let env = gradientImage(palette, style: style, key: styleKey)
             // 五段光影背景由 SwiftUI 层 ChargeBgLight 动画绘制，
             // 场景背景透明透出；其余档位用渐变图作背景
-            scene.background.contents = style == .aurora ? nil : env
+            scene.background.contents = nil // 背景由 SwiftUI 渐变层绘制，无硬线
             scene.lightingEnvironment.contents = env
             envBaseIntensity = palette.dark ? 0.85 : 0.65
             scene.lightingEnvironment.intensity = envBaseIntensity
             * (p.skinIndex > 0 ? 0.9 : p.paint.envScale)
             // 地面颜色跟随背景档位，与渐变下部融合
-            floorMaterial.diffuse.contents = palette.floor.withAlphaComponent(0.55)
+            floorMaterial.diffuse.contents = palette.floor.withAlphaComponent(style.floorAlpha)
             // 深蓝展厅地面反光更强（工坊式镜面地面），其余档位常规
-            (floorNode?.geometry as? SCNFloor)?.reflectivity =
-                style == .deepBlueHall ? 0.48 : 0.32
+(floorNode?.geometry as? SCNFloor)?.reflectivity = style.floorReflectivity
         }
         // 锁车折叠后视镜 / 解锁展开
         let fold: Float = p.locked ? 0.55 : 0.0
@@ -1772,7 +1912,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
                 }
             }
             switch style {
-            case .deepSpace, .lightHall:
+            case .deepSpace, .lightHall, .neonNight:
                 break
             case .deepBlueHall:
                 // 地面光束：两道斜射柔光椭圆 + 地平线辉光带，
@@ -1868,8 +2008,8 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     private func buildGround() {
         let floor = SCNFloor()
         floor.reflectivity = 0.32 // 车子镜像倒影（环境高光带已移除，不再过曝）
-        floor.reflectionFalloffStart = 1.2
-        floor.reflectionFalloffEnd = 4.5
+        floor.reflectionFalloffStart = 0.8
+        floor.reflectionFalloffEnd = 6.5
         floorMaterial.lightingModel = .constant
 floorMaterial.diffuse.contents = UIColor.black.withAlphaComponent(0.55)
         floorMaterial.transparencyMode = .dualLayer
@@ -1896,7 +2036,7 @@ floorMaterial.diffuse.contents = UIColor.black.withAlphaComponent(0.55)
         // 停车位线（参考车机原厂场景）：两条纵线 + 车尾横线，贴地薄盒
         let lineMat = SCNMaterial()
         lineMat.lightingModel = .constant
-        lineMat.diffuse.contents = UIColor.white.withAlphaComponent(0.22)
+        lineMat.diffuse.contents = UIColor.white.withAlphaComponent(0.06)
         lineMat.isDoubleSided = true
         func parkingLine(_ w: CGFloat, _ l: CGFloat, _ pos: SCNVector3) {
             let g = SCNBox(width: w, height: 0.004, length: l,
