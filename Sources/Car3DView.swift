@@ -30,19 +30,22 @@ struct PartHotspotButton: View {
         Group {
             if spot.id == "trunk" {
                 TrunkIcon(open: false, color: .white)
-                    .frame(width: 22, height: 22)
+                    .frame(width: 15, height: 15)
             } else if spot.id == "window" {
                 WindowIcon(up: windowUp, color: .white)
-                    .frame(width: 22, height: 22)
+                    .frame(width: 15, height: 15)
             } else {
                 Image(systemName: iconName)
             }
         }
-        .font(.system(size: 15, weight: .semibold))
-        .foregroundColor(.white)
-        .frame(width: 40, height: 40)
-        .background(Color.black.opacity(0.45), in: Circle())
-        .overlay(Circle().stroke(Color.white.opacity(0.35), lineWidth: 1))
+        .font(.system(size: 11, weight: .semibold))
+        .foregroundColor(.white.opacity(0.92))
+        // 视觉直径 30pt 克制不挡车身，透明外框把热区撑到 44pt 好点
+        .frame(width: 30, height: 30)
+        .background(Color.black.opacity(0.32), in: Circle())
+        .overlay(Circle().stroke(Color.white.opacity(0.28), lineWidth: 0.8))
+        .frame(width: 44, height: 44)
+        .contentShape(Rectangle())
     }
 }
 
@@ -86,8 +89,9 @@ let carPaints: [CarPaint] = [
              roughness: 0.20, metalness: 0.55, clearCoatRoughness: 0.03, envScale: 1.1),
     CarPaint(id: 2, name: "曜石黑", ui: UIColor(red: 0.043, green: 0.047, blue: 0.055, alpha: 1),
              roughness: 0.22, metalness: 0.35, clearCoatRoughness: 0.03, envScale: 0.45),
-    CarPaint(id: 1, name: "陶瓷珍珠白", ui: UIColor(red: 0.90, green: 0.91, blue: 0.92, alpha: 1),
-             roughness: 0.36, metalness: 0.0, clearCoatRoughness: 0.08, envScale: 0.52),
+    // 陶瓷珍珠白/幻视白参数回滚 v1.1.35（v1.1.36 压曝光实机发青白斑驳，Yard 要求恢复）
+    CarPaint(id: 1, name: "陶瓷珍珠白", ui: UIColor(red: 0.949, green: 0.949, blue: 0.961, alpha: 1),
+             roughness: 0.28, metalness: 0.0, clearCoatRoughness: 0.08, envScale: 1.0),
     CarPaint(id: 0, name: "钛空灰", ui: UIColor(red: 0.60, green: 0.65, blue: 0.68, alpha: 1),
              roughness: 0.32, metalness: 0.55, clearCoatRoughness: 0.06, envScale: 0.9),
     CarPaint(id: 8, name: "赛道烈焰红", ui: UIColor(red: 0.72, green: 0.06, blue: 0.05, alpha: 1),
@@ -98,8 +102,8 @@ let carPaints: [CarPaint] = [
              roughness: 0.22, metalness: 0.70, clearCoatRoughness: 0.03, envScale: 1.1),
     CarPaint(id: 3, name: "星云粉", ui: UIColor(red: 0.83, green: 0.72, blue: 0.68, alpha: 1),
              roughness: 0.30, metalness: 0.25, clearCoatRoughness: 0.04, envScale: 0.9),
-    CarPaint(id: 4, name: "幻视白", ui: UIColor(red: 0.86, green: 0.88, blue: 0.91, alpha: 1),
-             roughness: 0.32, metalness: 0.15, clearCoatRoughness: 0.06, envScale: 0.58),
+    CarPaint(id: 4, name: "幻视白", ui: UIColor(red: 0.910, green: 0.929, blue: 0.949, alpha: 1),
+             roughness: 0.24, metalness: 0.15, clearCoatRoughness: 0.06, envScale: 1.05),
 ]
 
 func carPaint(id: Int) -> CarPaint {
@@ -558,7 +562,7 @@ struct Car3DPage: View {
             if background == .aurora {
                 // 光影层光带是 560-620pt 固定宽：不限宽会把 ZStack
                 // 撑出屏幕，顶部按钮被推出屏外（v1.1.33 实机半截出屏）
-                ChargeBgLight(soc: car?.soc)
+                ChargeBgLight(soc: car?.soc, animated: false)
                     .frame(width: geo.size.width, height: geo.size.height)
                     .clipped()
             }
@@ -593,8 +597,8 @@ struct Car3DPage: View {
                              let changed = spots.count != hotspots.count
                                  || zip(spots, hotspots).contains {
                                      $0.id != $1.id || $0.visible != $1.visible
-                                         || abs($0.point.x - $1.point.x) > 1
-                                         || abs($0.point.y - $1.point.y) > 1
+                                         || abs($0.point.x - $1.point.x) > 2
+                                         || abs($0.point.y - $1.point.y) > 2
                                  }
                              if changed { hotspots = spots }
                          },
@@ -623,7 +627,7 @@ struct Car3DPage: View {
             }
             .padding(.horizontal, 16)
             .padding(.top, 8)
-            .padding(.bottom, 12)
+            .padding(.bottom, 30)
             .frame(width: geo.size.width, height: geo.size.height)
             // 部件圆形图标按钮：贴部件投影位置跟随旋转（S5 专有，
             // T5 源模型无部件分区不显示、不冒充）
@@ -978,27 +982,31 @@ struct Car3DPage: View {
                 let w = g.size.width, h = g.size.height
                 switch background.resolved(systemDark: scheme == .dark) {
                 case .deepBlueHall:
-                    Ellipse().fill(Color(red: 0.45, green: 0.65, blue: 1.0)
-                        .opacity(0.20)).blur(radius: 40)
+                    // 径向渐变替代大半径模糊：观感同柔光，GPU 成本低得多
+                    Ellipse().fill(RadialGradient(
+                        colors: [Color(red: 0.45, green: 0.65, blue: 1.0).opacity(0.20), .clear],
+                        center: .center, startRadius: 0, endRadius: w * 0.45))
                         .frame(width: w * 0.9, height: h * 0.16)
                         .position(x: w * 0.30, y: h * 0.80)
-                    Ellipse().fill(Color(red: 0.55, green: 0.75, blue: 1.0)
-                        .opacity(0.14)).blur(radius: 46)
+                    Ellipse().fill(RadialGradient(
+                        colors: [Color(red: 0.55, green: 0.75, blue: 1.0).opacity(0.14), .clear],
+                        center: .center, startRadius: 0, endRadius: w * 0.40))
                         .frame(width: w * 0.8, height: h * 0.14)
                         .position(x: w * 0.76, y: h * 0.74)
                 case .sunset:
-                    Circle().fill(Color(red: 1.0, green: 0.62, blue: 0.32)
-                        .opacity(0.55)).blur(radius: 34)
+                    Circle().fill(RadialGradient(
+                        colors: [Color(red: 1.0, green: 0.62, blue: 0.32).opacity(0.55), .clear],
+                        center: .center, startRadius: 0, endRadius: w * 0.28))
                         .frame(width: w * 0.55, height: w * 0.55)
                         .position(x: w * 0.72, y: h * 0.58)
                 case .neonNight:
                     Capsule().fill(Color(red: 0.20, green: 0.85, blue: 1.0)
-                        .opacity(0.35)).blur(radius: 18)
+                        .opacity(0.35)).blur(radius: 8)
                         .frame(width: w * 1.1, height: 10)
                         .rotationEffect(.degrees(-14))
                         .position(x: w * 0.5, y: h * 0.30)
                     Capsule().fill(Color(red: 0.95, green: 0.30, blue: 0.80)
-                        .opacity(0.28)).blur(radius: 20)
+                        .opacity(0.28)).blur(radius: 8)
                         .frame(width: w * 1.1, height: 10)
                         .rotationEffect(.degrees(-14))
                         .position(x: w * 0.5, y: h * 0.72)
@@ -1586,7 +1594,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     // 初始相机：左前 45°、微俯，整车完整入画（竖屏横向视野窄，距离拉够）
     private static let homeYaw: Float = 0.80
     private static let homePitch: Float = 0.25
-    private static let homeDistance: Float = 10.3
+    private static let homeDistance: Float = 11.6
     private var yaw: Float = CarSceneCoordinator.homeYaw
     private var pitch: Float = CarSceneCoordinator.homePitch
     private var distance: Float = CarSceneCoordinator.homeDistance
@@ -1780,7 +1788,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         applyLightEnv(p.lightEnvIndex)
         // 环境反射按车漆倍率：星钻黑压低才黑得正，不被背景染成蓝灰
         scene.lightingEnvironment.intensity = envBaseIntensity
-            * (p.skinIndex > 0 ? 0.9 : p.paint.envScale)
+            * (p.skinIndex > 0 ? 0.6 : p.paint.envScale)
         // 背景档位没变不重生成/重设渐变图与地面色
         let style = p.background.resolved(systemDark: p.systemDark)
         // 五段光影随电量段换色：段变了才重设环境图/地面色
@@ -1797,9 +1805,18 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             scene.lightingEnvironment.contents = env
             envBaseIntensity = palette.dark ? 0.85 : 0.65
             scene.lightingEnvironment.intensity = envBaseIntensity
-            * (p.skinIndex > 0 ? 0.9 : p.paint.envScale)
+            * (p.skinIndex > 0 ? 0.6 : p.paint.envScale)
             // 地面颜色跟随背景档位，与渐变下部融合
-            floorMaterial.diffuse.contents = palette.floor.withAlphaComponent(style.floorAlpha)
+            // 地面色去饱和压向中性灰：带色地面会把倒影染成青紫怪色
+            // （五段光影地面深青+皮肤顶点色，倒影与车身对不上）
+            var fr: CGFloat = 0, fg: CGFloat = 0, fb: CGFloat = 0, fa: CGFloat = 0
+            palette.floor.getRed(&fr, green: &fg, blue: &fb, alpha: &fa)
+            let lum = (fr + fg + fb) / 3
+            floorMaterial.diffuse.contents = UIColor(
+                red: lum + (fr - lum) * 0.25,
+                green: lum + (fg - lum) * 0.25,
+                blue: lum + (fb - lum) * 0.25,
+                alpha: style.floorAlpha)
             // 深蓝展厅地面反光更强（工坊式镜面地面），其余档位常规
 (floorNode?.geometry as? SCNFloor)?.reflectivity = style.floorReflectivity
         }
@@ -1978,7 +1995,13 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
 
     /// 部件锚点投影到屏幕，圆形图标按钮贴部件跟随旋转；
     /// 背向相机的一侧隐藏（左门/充电盖看左侧，尾部看车尾）。
-    private func publishHotspots() {
+    private var lastHotspotPublish: CFTimeInterval = 0
+    private func publishHotspots(force: Bool = false) {
+        // 节流到约 20fps：每帧回调会触发整页 SwiftUI 重算（背景模糊+
+        // 玻璃面板），是旋转卡顿主因；按钮跟随 50ms 一跳肉眼无感
+        let now = CACurrentMediaTime()
+        if !force && now - lastHotspotPublish < 0.05 { return }
+        lastHotspotPublish = now
         guard let v = view, let p = props else { return }
         if Prefs.isT5 || p.mode == .draw {
             p.onHotspots([])
@@ -3101,6 +3124,7 @@ floorMaterial.diffuse.contents = UIColor.black.withAlphaComponent(0.55)
         velPitch *= 0.94
         if abs(velYaw) < 0.0004 && abs(velPitch) < 0.0004 {
             stopInertia()
+            publishHotspots(force: true)
             return
         }
         yaw += velYaw

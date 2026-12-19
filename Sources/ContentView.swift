@@ -403,16 +403,17 @@ struct MainTabView: View {
                 NavigationStack {
                     VehiclePage(confirm: $confirm, address: address, isActive: tab == 0)
                         .toolbar(.hidden, for: .navigationBar)
-                        .toolbar(.visible, for: .tabBar)
                 }
                 .tabItem { Label("车辆", systemImage: "car.fill") }.tag(0)
                 NavigationStack {
                     MorePage().toolbar(.hidden, for: .navigationBar)
-                        .toolbar(.visible, for: .tabBar)
                 }
                 .tabItem { Label("更多", systemImage: "ellipsis.circle.fill") }.tag(1)
             }
             .tint(Theme.mint)
+            // 3D 沉浸页藏底部页签栏：根页面此前写死 .visible 与 3D 页
+            // .hidden 冲突，实机页签栏仍显示并压住定制面板/保存按钮
+            .toolbar(state.immersive3D ? .hidden : .visible, for: .tabBar)
             // 顶部反馈悬浮不占布局, 显示/消失不挤压页面
             if !state.immersive3D
                 && (state.busy || !state.errorText.isEmpty || !state.statusText.isEmpty) {
@@ -2277,6 +2278,9 @@ struct ChargeBgLight: View {
     @Environment(\.colorScheme) private var scheme
     @State private var drift = false
     var soc: Double?
+    /// 3D 页传 false：光带静止不漂移。重复动画+大半径模糊每帧重绘
+    /// 与 SceneKit 抢 GPU，是 3D 页比旧版卡的主因之一；充电页照常动画
+    var animated: Bool = true
 
     /// 分段调色板：底色渐变 / 四层光带色 / 光幕细纹色 / 带倾角 / 漂移周期 / 点缀元素
     private struct Palette {
@@ -2400,9 +2404,13 @@ struct ChargeBgLight: View {
         // 跨电量段时整套颜色平滑过渡，不硬切
         .animation(.easeInOut(duration: 1.4), value: stage)
         .onAppear {
-            withAnimation(.easeInOut(duration: palette.duration)
-                            .repeatForever(autoreverses: true)) {
-                drift = true
+            if animated {
+                withAnimation(.easeInOut(duration: palette.duration)
+                                .repeatForever(autoreverses: true)) {
+                    drift = true
+                }
+            } else {
+                drift = true // 静止取漂移终点构图，不启动重复动画
             }
         }
     }
@@ -3039,6 +3047,8 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.1.42", "2026-12-20",
+         "问题：v1.1.41 实机白车发青白斑驳、3D 页比之前卡、底部定制面板被车辆/更多页签栏压住保存按钮看不全、车体过大出框、倒影颜色怪、部件圆形按钮太大挡车身。\n改法：陶瓷珍珠白/幻视白参数回滚 v1.1.35 原值，不再压曝光；3D 页真正隐藏底部页签栏，面板底部留足间距，保存按钮和提示文案完整可见；默认视角拉远，整车完整入框；部件按钮缩小到 30pt 半透明，点按热区保持 44pt。\n原理：卡顿主因是部件热点每帧回调触发整页界面重算，叠加五段光影背景重复漂移动画和大半径模糊与 3D 抢 GPU——热点回调节流到约 20 次/秒，3D 页光影背景改静止构图，深蓝展厅/落日柔光改径向渐变替代大模糊。倒影怪色是带色地面把反射染偏，地面色去饱和压向中性灰、皮肤时环境反射降低。白车观感与流畅度待实机确认。"),
         ("v1.1.41", "2026-12-20",
          "问题：v1.1.40 打包仍编译失败，报错仍在 3D 页 .environment(\\.colorScheme, overlayScheme) 一行。\n改法：查清真根源不是值类型推断，而是这行写在 ZStack 内部、跟在 if 条件块后面，修饰符挂到了条件内容上而不是整个 ZStack，修饰对象不是确定的 View；把 .environment 移到 ZStack 闭合括号外、挂在整个 ZStack 上，overlayScheme 显式类型保留。没改用 preferredColorScheme（会染整个窗口、转场时主页变深）。功能和界面无变化。\n原理：ViewBuilder 里 if 块后面的修饰符不属于外层容器；挂回 ZStack 后 .environment 的接收者是确定 View，键路径 \\.colorScheme 与 ColorScheme 值类型都明确。编译结果以 Codemagic 为准。"),
         ("v1.1.40", "2026-12-20",
