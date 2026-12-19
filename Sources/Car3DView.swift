@@ -626,7 +626,9 @@ struct Car3DPage: View {
                 bottomPanel
             }
             .padding(.horizontal, 16)
-            .padding(.top, 8)
+            // 整页忽略安全区，顶部留 40pt 让返回/背景/涂鸦钮落在
+            // 灵动岛下方（原 8pt 与灵动岛同排挤在一起）
+            .padding(.top, 40)
             .padding(.bottom, 30)
             .frame(width: geo.size.width, height: geo.size.height)
             // 部件圆形图标按钮：贴部件投影位置跟随旋转（S5 专有，
