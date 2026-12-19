@@ -2776,6 +2776,11 @@ struct MorePage: View {
                         menuRow(icon: "arrow.down.circle.fill", title: "检查更新",
                                 note: updater.checking ? "检查中…" : updater.currentVersionText)
                     }.disabled(updater.checking)
+                    menuDivider()
+                    MenuLink(icon: "list.bullet.clipboard.fill", title: "更新日志",
+                             note: updater.currentVersionText) {
+                        ChangelogPage()
+                    }
                 }.card()
                 Button(role: .destructive) { state.logout() } label: {
                     Text("退出登录").frame(maxWidth: .infinity).padding(.vertical, 14)
@@ -2798,6 +2803,64 @@ struct MorePage: View {
                 Task { await state.operate(.trunk(open: false)) }
             }
             Button("取消", role: .cancel) {}
+        }
+    }
+}
+
+// MARK: - 更新日志（跟随聊天进度写：问题/改法/原理，未实测的如实标注）
+
+struct ChangelogPage: View {
+    private let entries: [(String, String, String)] = [
+        ("v1.1.25", "2026-12-19",
+         "问题：点阵款右侧还是侧面车图、车底阴影和点阵打架；整页扫光把车压黑没光泽。\n改法：点阵款换左前45°插枪+充电桩新图，抠透明并去掉车底阴影，点阵在车正下方替代阴影；剪影扫光回最开始那种——原侧面插枪图压暗成剪影、轮廓光扫过车身，背景恢复五段光影。\n原理：两款特效各用一张图、互不干扰；颜色仍跟电量五段，演示10%→100%保留。"),
+        ("v1.1.24", "2026-12-19",
+         "问题：点阵变成45°舞台+大黑面板，浅色车块发黑不融合；扫光车纯黑没光泽。\n改法：点阵回原布局只铺车正下方，浅色背景改段色淡染融合，扫光车恢复白色光泽、光带压淡。"),
+        ("v1.1.23", "2026-12-19",
+         "B点阵45°舞台、C剪影整页扫光、充电演示电量10%→100%爬升看五段色（演示文案明示演示中，不冒充真充电）。"),
+        ("v1.1.22", "2026-12-19",
+         "问题：后台记录开着精确GPS常驻，不开车也耗电、蓝点常亮。\n改法：平时只开系统显著位置变化哨兵，车速>3km/h才开GPS记录，车速归零+锁车+手机静止30秒收段关GPS。\n原理：iOS后台不能常驻轮询车速，靠哨兵唤醒查车速；起步头一小段可能晚几十秒开记，是省电的取舍。"),
+        ("v1.1.21", "2026-12-19",
+         "S5/T5主页与小组件车图保留原图底部阴影不再发飘；胎压俯视图分车型（S5/T5各用各的）；B点阵改车底辉光池+密网格，B/C深浅模式分别优化。"),
+        ("v1.1.20", "2026-12-19",
+         "S5主页/小组件换左前45°新图，T5主页/小组件左前45°、充电页左侧带充电桩图，胎压深浅新俯视图；充电特效B点阵地面/C剪影扫光可切换，新增充电演示开关，车图与百分比平行。"),
+        ("v1.1.19", "2026-12-19",
+         "问题：分享给T5车友没有对应车型，AI生成的T5车图不对。\n改法：外观与关于可选择阿尔法S5/T5，T5换24款真车图，主页/充电页/小组件同步；3D看车做成可开关选项。"),
+        ("v1.1.18", "2026-12-19",
+         "新增车型选择（S5/T5同步车图与车型名）与3D看车开关（默认开，关掉隐藏入口并停预热）。"),
+        ("v1.1.17", "2026-12-19",
+         "问题：没开车也记录行程。\n改法：手机速度+云端车辆速度双条件确认才开段，停车锁车自动收段，等红灯不切段。"),
+        ("v1.1.16", "2026-12-19",
+         "问题：满电100的百分号被车图盖住。\n改法：电量≥99.5%时车图收窄让开百分号，两位数保持原尺寸。"),
+        ("v1.1.15", "2026-12-19",
+         "充电上限可设置：60%–100%步进5%，走真指令下发，回执确认才算成功、失败回滚。"),
+        ("v1.1.14", "2026-12-19",
+         "充电页下方数据卡与背景/功率图同色融合，跨电量段平滑过渡。"),
+        ("v1.1.13", "2026-12-19",
+         "充电功率图与背景动画同色融合（A方案），颜色随电量五段实时变化。"),
+        ("v1.1.12", "2026-12-19",
+         "充电页电池图标按真实电量填充并往返动画，「充电中」加呼吸绿点；未充电静止显示真实电量。"),
+        ("v1.1.11", "2026-12-19",
+         "主页顶部精简：自动刷新开关移入更多→设置，锁车/驻车状态并入实时刷新行。"),
+        ("v1.1.10", "2026-12-18",
+         "主页停留时每5秒静默自动刷新（带自动/手动开关，默认自动并记住选择），切页/后台即停。"),
+    ]
+    var body: some View {
+        DetailPage(title: "更新日志") {
+            ForEach(entries, id: \.0) { e in
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(e.0).font(.headline).foregroundColor(Theme.ink)
+                        Spacer()
+                        Text(e.1).font(.caption).foregroundColor(Theme.ink3)
+                    }
+                    Text(e.2).font(.subheadline).foregroundColor(Theme.ink2)
+                        .lineSpacing(3)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .card()
+            }
+            Text("更早版本记录见软件内更新弹窗与发布说明。")
+                .font(.footnote).foregroundColor(Theme.ink3)
         }
     }
 }
