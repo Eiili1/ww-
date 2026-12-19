@@ -6,6 +6,10 @@ import Foundation
 /// 走同一条 ArcApi.operate 真指令；未登录明确报错不假成功。
 enum ShortcutControl {
     static func run(_ control: ArcApi.Control) async throws -> String {
+        // 分享授权同查：未激活/过期/错车/被停用，快捷指令也控不了车
+        guard LicenseCore.isAuthorized else {
+            throw ApiError("还没激活：\(LicenseCore.unauthorizedMessage)")
+        }
         let vin = Prefs.vin
         guard !Keychain.get("mainToken").isEmpty, !vin.isEmpty else {
             throw ApiError("还没登录：先打开 W控车登录并刷新一次车况")

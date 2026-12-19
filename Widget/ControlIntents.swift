@@ -45,6 +45,11 @@ enum WidgetControl {
 
     static func run(_ control: ArcApi.Control) async throws {
         lightHaptic()
+        // 分享授权同查：未激活/过期/错车/被停用，小组件也控不了车
+        guard LicenseCore.isAuthorized else {
+            record("未激活：打开 W控车完成激活后再试", control: control, ok: false, prev: nil)
+            throw ApiError("还没激活：\(LicenseCore.unauthorizedMessage)")
+        }
         let vin = Prefs.vin
         guard !Keychain.get("mainToken").isEmpty, !vin.isEmpty else {
             record("未同步：打开 W控车登录并刷新车况后再试", control: control, ok: false, prev: nil)

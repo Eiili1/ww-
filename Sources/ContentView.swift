@@ -159,6 +159,7 @@ extension View {
 struct ContentView: View {
     @EnvironmentObject var state: AppState
     @StateObject private var updater = UpdateChecker()
+    @StateObject private var license = LicenseManager()
     @AppStorage("disclaimerAcceptedV1") private var disclaimerAccepted = false
     var body: some View {
         ZStack {
@@ -175,19 +176,36 @@ struct ContentView: View {
                     }.padding(.horizontal, 16).padding(.vertical, 12)
                 }
             case .ready:
-                MainTabView()
+                // 分享授权门禁：登录拿到 VIN 后，未激活/过期/错车/被停用
+                // 都进不了主界面（控车入口另在小组件/快捷指令同查）
+                if license.isAuthorized {
+                    MainTabView()
+                } else {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 14) {
+                            brandHeader
+                            ActivationView()
+                            Text("非官方应用，个人自用。控车状态可能延迟，请以车辆实际状态为准。")
+                                .font(.footnote).foregroundColor(Theme.ink3)
+                        }.padding(.horizontal, 16).padding(.vertical, 12)
+                    }
+                }
             }
         }
         .foregroundColor(Theme.ink)
         .environmentObject(updater)
+        .environmentObject(license)
         .sheet(isPresented: .constant(!disclaimerAccepted)) {
             DisclaimerPage(accepting: true) { disclaimerAccepted = true }
                 .interactiveDismissDisabled()
         }
         .task {
+            // 启动查停用名单（拉不到用缓存，不因断网锁人）
+            await license.checkDenylist()
             // 启动查云端更新（免责声明同意后才弹，避免与首启弹窗打架）
             if disclaimerAccepted { await updater.checkOnLaunch() }
         }
+        .onChange(of: state.phase) { _ in license.refresh() }
         .onChange(of: disclaimerAccepted) { accepted in
             if accepted { Task { await updater.checkOnLaunch() } }
         }
@@ -290,6 +308,59 @@ struct AuthView: View {
             field("授权验证码", text: $code, keyboard: .numberPad)
             Button("完成授权") { Task { await state.authLogin(code: code) } }
                 .buttonStyle(PrimaryButton()).disabled(state.busy || code.isEmpty)
+        }.card()
+    }
+}
+
+/// 分享授权激活页：登录后未激活/过期/错车/被停用时显示。
+/// 一人一车一码：朋友码绑这台车的 VIN，转发给别人车上用不了。
+struct ActivationView: View {
+    @EnvironmentObject var state: AppState
+    @EnvironmentObject var license: LicenseManager
+    @State private var code = ""
+    @State private var error = ""
+    @State private var copiedVin = false
+    private var vin: String { LicenseCore.normalizeVIN(Prefs.vin) }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("激活 W控车").font(.headline)
+            Text(license.failure.message)
+                .font(.subheadline).foregroundColor(Theme.ink2)
+                .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("这台车的 VIN（后 6 位 …\(String(vin.suffix(6)))）")
+                    .font(.subheadline).foregroundColor(Theme.ink2)
+                Text("把完整 VIN 发给作者，作者按这台车发码。激活码只对这台车有效，换车要重新发码。")
+                    .font(.footnote).foregroundColor(Theme.ink3)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button(copiedVin ? "已复制完整 VIN" : "复制完整 VIN") {
+                    UIPasteboard.general.string = vin
+                    copiedVin = true
+                }.font(.subheadline).foregroundColor(Theme.mint)
+            }
+            TextEditor(text: $code)
+                .font(.system(.footnote, design: .monospaced))
+                .frame(minHeight: 84)
+                .padding(8)
+                .background(Theme.tile).cornerRadius(12)
+                .overlay(RoundedRectangle(cornerRadius: 12)
+                    .stroke(Theme.stroke, lineWidth: 1))
+                .autocorrectionDisabled(true)
+                .textInputAutocapitalization(.never)
+            if code.isEmpty {
+                Text("把作者给你的整段激活码粘贴到上面（以 WC1. 开头）。")
+                    .font(.footnote).foregroundColor(Theme.ink3)
+            }
+            if !error.isEmpty {
+                Text(error).font(.subheadline).foregroundColor(Theme.socLow)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Button("激活") {
+                error = license.activate(code: code) ?? ""
+            }.buttonStyle(PrimaryButton())
+                .disabled(code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            Button("退出登录") { state.logout() }
+                .font(.subheadline).foregroundColor(Theme.ink3)
         }.card()
     }
 }
@@ -2851,6 +2922,8 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.1.30", "2026-12-19",
+         "问题：准备分享给车友试用，但裸 IPA 发出去就能被转发重签，谁都能用。\n改法：加分享授权——登录后要激活才能进主界面，一人一车一码，码绑这台车的 VIN 并带到期日；授权编号和到期日在「更多→外观与关于」常显，截图能溯源；小组件/快捷指令控车前同查，没激活控不了车。\n原理：激活码是作者私钥签名的，App 里只有公钥只能验真伪、造不出码，改编号/到期日签名就失效；被停用的编号联网拉名单拦截，断网用缓存不锁正常用户。如实说：防普通转发和随手改码，防不住高手改包删校验。"),
         ("v1.1.29", "2026-12-19",
          "问题：车型选 T5 时，充电页未充电状态显示的还是 S5 侧面图。\n改法：换 Yard 新给的 T5 侧面图，白底抠透明、车底地面影和原图倒影去掉，倒影仍由页面翻转渐隐接上；S5 未充电图不变。\n原理：未插枪状态按车型分开取图，T5 车身更高，按与插枪图相同的 76 高对齐胎底、车身宽度不变，切换车型/充电状态不跳大小。插枪/演示的带桩图、点阵45°图都不动。"),
         ("v1.1.28", "2026-12-19",
@@ -3101,6 +3174,10 @@ struct WidgetStatusPage: View {
 
 struct SettingsPage: View {
     @EnvironmentObject var state: AppState
+    @EnvironmentObject var license: LicenseManager
+    @State private var newCode = ""
+    @State private var codeError = ""
+    @State private var showReplaceCode = false
     @Environment(\.colorScheme) private var scheme
     @State private var plateText: String = Prefs.plate
     @State private var modelChoice: String = Prefs.isT5 ? "t5" : "s5"
@@ -3162,6 +3239,44 @@ struct SettingsPage: View {
                             if !focused { savePlate() }
                         }
                 }.padding(.vertical, 10)
+            }.card()
+            VStack(alignment: .leading, spacing: 8) {
+                Text("授权信息").font(.headline)
+                if let p = license.payload {
+                    // 编号常显作溯源水印：截图/转包能对到是哪一码
+                    Text("授权编号：\(p.id)")
+                        .font(.system(.subheadline, design: .monospaced))
+                        .foregroundColor(Theme.ink2)
+                    Text("到期：\(LicenseCore.dateText(p.expiryDate)) · \(p.isOwner ? "作者码" : "本车专用码")")
+                        .font(.subheadline).foregroundColor(Theme.ink2)
+                } else {
+                    Text(license.failure.message)
+                        .font(.subheadline).foregroundColor(Theme.socLow)
+                }
+                Button(showReplaceCode ? "收起" : "更换激活码（续期/换码）") {
+                    showReplaceCode.toggle()
+                }.font(.subheadline).foregroundColor(Theme.mint)
+                if showReplaceCode {
+                    TextEditor(text: $newCode)
+                        .font(.system(.footnote, design: .monospaced))
+                        .frame(minHeight: 72).padding(8)
+                        .background(Theme.tile).cornerRadius(12)
+                        .autocorrectionDisabled(true)
+                        .textInputAutocapitalization(.never)
+                    if !codeError.isEmpty {
+                        Text(codeError).font(.footnote)
+                            .foregroundColor(Theme.socLow)
+                    }
+                    Button("验证并更换") {
+                        if let e = license.activate(code: newCode) {
+                            codeError = e
+                        } else {
+                            codeError = ""; newCode = ""; showReplaceCode = false
+                        }
+                    }.buttonStyle(PrimaryButton())
+                        .disabled(newCode.trimmingCharacters(
+                            in: .whitespacesAndNewlines).isEmpty)
+                }
             }.card()
             VStack(alignment: .leading, spacing: 8) {
                 Text("关于 W控车").font(.headline)

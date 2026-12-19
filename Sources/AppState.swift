@@ -698,6 +698,11 @@ final class AppState: ObservableObject {
 
     @discardableResult
     func operate(_ control: ArcApi.Control) async -> Bool {
+        // 分享授权门禁（与主界面/小组件/快捷指令同查，防绕过界面直发指令）
+        guard LicenseCore.isAuthorized else {
+            errorText = "还没激活：\(LicenseCore.unauthorizedMessage)"
+            return false
+        }
         // 防抖：同一指令 700ms 内重复点只发一次；同一指令在途时再点直接忽略，
         // 避免连点把 SEQ 顶撞、或锁/解锁指令互相打架。不同指令可并行。
         let now = Date()
