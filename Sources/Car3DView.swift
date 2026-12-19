@@ -28,23 +28,109 @@ struct CarPaint: Identifiable {
 // 非官方色号：星钻黑实车深邃纯黑（采样受光面偏蓝灰是天空反射，底色取近黑中性），
 // 星云粉为浅暖粉陶（采样门板约 #C7BAB4 受光，底色略深），冰灰冷灰，
 // 幻视白微蓝紫珠光白，极狐白纯白。
+// v1.1.35 照智行车衣工坊功能结构扩充：工坊 9 色 + 原厂星云粉/幻视白共 11 色。
+// 对应色（钛空灰=冰灰、陶瓷珍珠白=极狐白、曜石黑=星钻黑）沿用已校准色值与
+// 材质参数不倒退，只换工坊叫法；特殊色色值按工坊截图色卡采样近似，
+// 质感靠金属度/粗糙度/环境反射倍率区分（SceneKit 无虹彩参数，
+// 幽灵幻紫用高金属+低粗糙+强环境反射近似变色龙感，不冒充真虹彩）。
+// id 0-4 为旧存选择不重排，新色 id 5 起，查找按 id 不按下标。
 let carPaints: [CarPaint] = [
-    CarPaint(id: 0, name: "冰灰", ui: UIColor(red: 0.60, green: 0.65, blue: 0.68, alpha: 1),
-             roughness: 0.32, metalness: 0.55, clearCoatRoughness: 0.06, envScale: 0.9),
-    CarPaint(id: 1, name: "极狐白", ui: UIColor(red: 0.95, green: 0.95, blue: 0.96, alpha: 1),
-             roughness: 0.28, metalness: 0.0, clearCoatRoughness: 0.05, envScale: 1.0),
-    CarPaint(id: 2, name: "星钻黑", ui: UIColor(red: 0.043, green: 0.047, blue: 0.055, alpha: 1),
+    CarPaint(id: 5, name: "液态液银", ui: UIColor(red: 0.72, green: 0.76, blue: 0.80, alpha: 1),
+             roughness: 0.16, metalness: 0.85, clearCoatRoughness: 0.02, envScale: 1.15),
+    CarPaint(id: 6, name: "幽灵幻紫", ui: UIColor(red: 0.30, green: 0.14, blue: 0.52, alpha: 1),
+             roughness: 0.18, metalness: 0.65, clearCoatRoughness: 0.02, envScale: 1.25),
+    CarPaint(id: 7, name: "冰川极光绿", ui: UIColor(red: 0.10, green: 0.55, blue: 0.48, alpha: 1),
+             roughness: 0.20, metalness: 0.55, clearCoatRoughness: 0.03, envScale: 1.1),
+    CarPaint(id: 2, name: "曜石黑", ui: UIColor(red: 0.043, green: 0.047, blue: 0.055, alpha: 1),
              roughness: 0.22, metalness: 0.35, clearCoatRoughness: 0.03, envScale: 0.45),
+    CarPaint(id: 1, name: "陶瓷珍珠白", ui: UIColor(red: 0.95, green: 0.95, blue: 0.96, alpha: 1),
+             roughness: 0.28, metalness: 0.0, clearCoatRoughness: 0.05, envScale: 1.0),
+    CarPaint(id: 0, name: "钛空灰", ui: UIColor(red: 0.60, green: 0.65, blue: 0.68, alpha: 1),
+             roughness: 0.32, metalness: 0.55, clearCoatRoughness: 0.06, envScale: 0.9),
+    CarPaint(id: 8, name: "赛道烈焰红", ui: UIColor(red: 0.72, green: 0.06, blue: 0.05, alpha: 1),
+             roughness: 0.24, metalness: 0.30, clearCoatRoughness: 0.03, envScale: 1.0),
+    CarPaint(id: 9, name: "深海电光蓝", ui: UIColor(red: 0.05, green: 0.22, blue: 0.62, alpha: 1),
+             roughness: 0.20, metalness: 0.50, clearCoatRoughness: 0.02, envScale: 1.1),
+    CarPaint(id: 10, name: "香槟玫瑰金", ui: UIColor(red: 0.78, green: 0.58, blue: 0.44, alpha: 1),
+             roughness: 0.22, metalness: 0.70, clearCoatRoughness: 0.03, envScale: 1.1),
     CarPaint(id: 3, name: "星云粉", ui: UIColor(red: 0.83, green: 0.72, blue: 0.68, alpha: 1),
              roughness: 0.30, metalness: 0.25, clearCoatRoughness: 0.04, envScale: 0.9),
     CarPaint(id: 4, name: "幻视白", ui: UIColor(red: 0.91, green: 0.93, blue: 0.95, alpha: 1),
              roughness: 0.24, metalness: 0.15, clearCoatRoughness: 0.03, envScale: 1.05),
 ]
 
+func carPaint(id: Int) -> CarPaint {
+    carPaints.first { $0.id == id } ?? carPaints[4] // 兜底陶瓷珍珠白
+}
+
+/// 卡钳颜色（材质 6 类独立分区，S5/T5 同类，换色只改该材质 diffuse）
+struct CarCaliper: Identifiable {
+    let id: Int
+    let name: String
+    let ui: UIColor
+    var color: Color { Color(uiColor: ui) }
+}
+
+let carCalipers: [CarCaliper] = [
+    CarCaliper(id: 0, name: "原厂绿", ui: UIColor(red: 0.30, green: 0.72, blue: 0.18, alpha: 1)),
+    CarCaliper(id: 1, name: "熔岩红", ui: UIColor(red: 0.85, green: 0.10, blue: 0.06, alpha: 1)),
+    CarCaliper(id: 2, name: "竞速黄", ui: UIColor(red: 0.98, green: 0.78, blue: 0.08, alpha: 1)),
+    CarCaliper(id: 3, name: "极光青", ui: UIColor(red: 0.10, green: 0.80, blue: 0.78, alpha: 1)),
+    CarCaliper(id: 4, name: "香槟金", ui: UIColor(red: 0.85, green: 0.66, blue: 0.30, alpha: 1)),
+    CarCaliper(id: 5, name: "霓虹粉", ui: UIColor(red: 0.98, green: 0.30, blue: 0.65, alpha: 1)),
+    CarCaliper(id: 6, name: "曜石黑", ui: UIColor(red: 0.05, green: 0.05, blue: 0.06, alpha: 1)),
+]
+
+/// 轮毂颜色。模型轮毂造型是固定几何、没有可换的轮毂款式分区，
+/// 只能换色不换造型（界面明示）。轮毂面在 3 类（明银）/4 类（枪灰）
+/// 里与镀铬件混着，靠顶点色只染轮区顶点，镀铬/车标不动。
+/// id 0 = 原厂双色（3/4 类原色），其余整轮一色、4 类压暗保留层次。
+struct CarWheelStyle: Identifiable {
+    let id: Int
+    let name: String
+    let rgb: (Float, Float, Float)? // nil = 原厂双色
+    var color: Color {
+        guard let rgb else {
+            return Color(red: 0.55, green: 0.58, blue: 0.62)
+        }
+        return Color(red: Double(rgb.0), green: Double(rgb.1),
+                     blue: Double(rgb.2))
+    }
+}
+
+let carWheelStyles: [CarWheelStyle] = [
+    CarWheelStyle(id: 0, name: "原厂双色", rgb: nil),
+    CarWheelStyle(id: 1, name: "精工亮银", rgb: (0.78, 0.82, 0.86)),
+    CarWheelStyle(id: 2, name: "枪灰锻造", rgb: (0.20, 0.22, 0.25)),
+    CarWheelStyle(id: 3, name: "黑武士", rgb: (0.04, 0.04, 0.045)),
+    CarWheelStyle(id: 4, name: "香槟古铜", rgb: (0.62, 0.45, 0.28)),
+]
+
+/// 灯光环境（与背景切换分开：背景管底色，灯光管打在车上的光）。
+/// 照工坊光影环境思路：摄影棚中性强光 / 日落暖光 / 霓虹夜冷光。
+enum Car3DLightEnv: Int, CaseIterable, Identifiable {
+    case studio, sunsetGlow, neonNight
+    var id: Int { rawValue }
+    var title: String {
+        switch self {
+        case .studio: return "摄影棚"
+        case .sunsetGlow: return "日落海岸"
+        case .neonNight: return "霓虹夜"
+        }
+    }
+    var icon: String {
+        switch self {
+        case .studio: return "lightbulb.max.fill"
+        case .sunsetGlow: return "sunset.fill"
+        case .neonNight: return "moon.stars.fill"
+        }
+    }
+}
+
 /// 3D 页背景档位（悬浮按钮循环切换，AppStorage 记住）
 /// 程序化渐变 + 光效绘制：极光带 / 星野 / 落日光晕
 enum Car3DBackground: Int, CaseIterable, Identifiable {
-    case sunset, mist, deepSpace, lightHall, aurora
+    case sunset, mist, deepSpace, lightHall, aurora, deepBlueHall
     var id: Int { rawValue }
     var title: String {
         switch self {
@@ -53,6 +139,7 @@ enum Car3DBackground: Int, CaseIterable, Identifiable {
         case .deepSpace: return "纯黑展厅"
         case .lightHall: return "浅色展厅"
         case .aurora: return "五段光影"
+        case .deepBlueHall: return "深蓝展厅"
         }
     }
     var icon: String {
@@ -62,6 +149,7 @@ enum Car3DBackground: Int, CaseIterable, Identifiable {
         case .deepSpace: return "sparkles"
         case .lightHall: return "sun.max.fill"
         case .aurora: return "bolt.fill"
+        case .deepBlueHall: return "building.columns.fill"
         }
     }
     func resolved(systemDark: Bool) -> Car3DBackground { self }
@@ -86,6 +174,11 @@ enum Car3DBackground: Int, CaseIterable, Identifiable {
         case .lightHall:
             return (c(0.82, 0.87, 0.92), c(0.93, 0.95, 0.96),
                     c(0.78, 0.81, 0.84), c(0.78, 0.81, 0.84), false)
+        case .deepBlueHall:
+            // 深蓝展厅（自写重做工坊式效果，不复制其背景素材）：
+            // 深蓝渐变天幕 + 地面深蓝反光，车漆靠轮廓光勾边
+            return (c(0.015, 0.05, 0.14), c(0.05, 0.14, 0.32),
+                    c(0.01, 0.03, 0.09), c(0.02, 0.06, 0.15), true)
         case .aurora:
             // 五段光影（与充电页 ChargeBgLight 同口径）：按当前电量段取色，
             // 深色深底+段色光幕、浅色段色淡染；地面色与光影下部融合，
@@ -315,6 +408,10 @@ struct Car3DPage: View {
     @AppStorage("car3d.paint.v3") private var paintIndex = 1
     @AppStorage("car3d.background.v5") private var backgroundIndex = Car3DBackground.aurora.rawValue
     @AppStorage("car3d.skin.v1") private var skinIndex = 0
+    @AppStorage("car3d.caliper.v1") private var caliperIndex = 0
+    @AppStorage("car3d.wheel.v1") private var wheelIndex = 0
+    @AppStorage("car3d.lightEnv.v1") private var lightEnvIndex = 0
+    @State private var customizeTab = 0 // 0车漆 1卡钳轮毂 2灯光 3彩绘
     @AppStorage("car3d.photoSkinScale.v1") private var photoSkinScale = 1.0
     @State private var photoSkinImage: UIImage?
     @State private var photoSkinVersion = 0
@@ -344,9 +441,7 @@ struct Car3DPage: View {
     }
 
     private var car: CarState? { state.car }
-    private var paint: CarPaint {
-        carPaints[min(max(paintIndex, 0), carPaints.count - 1)]
-    }
+    private var paint: CarPaint { carPaint(id: paintIndex) }
     private var background: Car3DBackground {
         Car3DBackground(rawValue: backgroundIndex) ?? .aurora
     }
@@ -391,6 +486,9 @@ struct Car3DPage: View {
                          soc: car?.soc,
                          clearToken: clearToken,
                          skinIndex: skinIndex,
+                         caliperIndex: caliperIndex,
+                         wheelIndex: wheelIndex,
+                         lightEnvIndex: lightEnvIndex,
                          photoSkinScale: photoSkinScale,
                          photoSkinVersion: photoSkinVersion,
                          saveToken: saveToken,
@@ -536,10 +634,18 @@ struct Car3DPage: View {
 
     private var bottomPanel: some View {
         VStack(alignment: .leading, spacing: 12) {
-            paintRow
             if mode == .draw {
                 brushControls
             } else {
+                customizeTabs
+                switch customizeTab {
+                case 1: caliperWheelControls
+                case 2: lightEnvControls
+                case 3:
+                    skinRow
+                    customImageControls
+                default: paintRow
+                }
                 Text("拖动旋转 · 点车门锁/解锁 · 点玻璃升降车窗 · 点车尾开后备箱")
                     .font(.caption2).foregroundColor(overlaySub)
                     .frame(maxWidth: .infinity, alignment: .center)
@@ -550,7 +656,104 @@ struct Car3DPage: View {
         .opacity(0.94)
     }
 
+    private var customizeTabs: some View {
+        HStack(spacing: 8) {
+            ForEach(Array(["车漆", "卡钳·轮毂", "灯光", "彩绘"].enumerated()),
+                    id: \.offset) { i, title in
+                Button { customizeTab = i } label: {
+                    Text(title).font(.caption.weight(.semibold))
+                        .foregroundColor(customizeTab == i ? .white : overlayInk)
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(customizeTab == i
+                                    ? Theme.mint : overlayInk.opacity(0.10),
+                                    in: Capsule())
+                }
+            }
+            Spacer()
+        }
+    }
+
+    private var caliperWheelControls: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("卡钳颜色").font(.caption).foregroundColor(overlaySub)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 14) {
+                    ForEach(carCalipers) { c in
+                        Button { caliperIndex = c.id } label: {
+                            VStack(spacing: 5) {
+                                Circle().fill(c.color)
+                                    .frame(width: 28, height: 28)
+                                    .overlay(Circle().stroke(
+                                        caliperIndex == c.id
+                                            ? Theme.mint
+                                            : overlaySub.opacity(0.55),
+                                        lineWidth: caliperIndex == c.id
+                                            ? 2.5 : 1))
+                                Text(c.name).font(.caption2)
+                                    .foregroundColor(caliperIndex == c.id
+                                                     ? overlayInk : overlaySub)
+                            }
+                        }
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+            Text("轮毂颜色").font(.caption).foregroundColor(overlaySub)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 14) {
+                    ForEach(carWheelStyles) { w in
+                        Button { wheelIndex = w.id } label: {
+                            VStack(spacing: 5) {
+                                Circle().fill(w.color)
+                                    .frame(width: 28, height: 28)
+                                    .overlay(Circle().stroke(
+                                        wheelIndex == w.id
+                                            ? Theme.mint
+                                            : overlaySub.opacity(0.55),
+                                        lineWidth: wheelIndex == w.id
+                                            ? 2.5 : 1))
+                                Text(w.name).font(.caption2)
+                                    .foregroundColor(wheelIndex == w.id
+                                                     ? overlayInk : overlaySub)
+                            }
+                        }
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+            Text("轮毂造型是模型固定款式，只能换颜色")
+                .font(.caption2).foregroundColor(overlaySub)
+        }
+    }
+
+    private var lightEnvControls: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("灯光环境（与右上角背景切换分开）")
+                .font(.caption).foregroundColor(overlaySub)
+            HStack(spacing: 10) {
+                ForEach(Car3DLightEnv.allCases) { env in
+                    Button { lightEnvIndex = env.id } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: env.icon)
+                                .font(.system(size: 13, weight: .semibold))
+                            Text(env.title)
+                                .font(.caption.weight(.semibold))
+                        }
+                        .foregroundColor(lightEnvIndex == env.id
+                                         ? .white : overlayInk)
+                        .padding(.horizontal, 12).padding(.vertical, 8)
+                        .background(lightEnvIndex == env.id
+                                    ? Theme.mint : overlayInk.opacity(0.10),
+                                    in: Capsule())
+                    }
+                }
+                Spacer()
+            }
+        }
+    }
+
     private var paintRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
         HStack(spacing: 16) {
             ForEach(carPaints) { p in
                 Button { paintIndex = p.id } label: {
@@ -566,12 +769,13 @@ struct Car3DPage: View {
                 }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .center)
+        .padding(.horizontal, 2).padding(.vertical, 2)
+        }
     }
 
     private var skinRow: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("皮肤").font(.caption).foregroundColor(overlaySub)
+            Text("彩绘（自有图案 + 相册选图）").font(.caption).foregroundColor(overlaySub)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 10) {
                     ForEach(carSkins) { skin in
@@ -838,6 +1042,9 @@ struct CarSceneView: UIViewRepresentable {
     var soc: Double? = nil
     var clearToken: Int
     var skinIndex: Int = 0
+    var caliperIndex: Int = 0
+    var wheelIndex: Int = 0
+    var lightEnvIndex: Int = 0
     var photoSkinScale: Double = 1.0
     var photoSkinVersion: Int = 0
     var saveToken: Int = 0
@@ -903,7 +1110,7 @@ enum CarSceneCache {
         guard cachedView == nil else { return }
         let defaults = UserDefaults.standard
         let paintIndex = defaults.object(forKey: "car3d.paint.v3") as? Int ?? 1
-        let paint = carPaints[min(max(paintIndex, 0), carPaints.count - 1)]
+        let paint = carPaint(id: paintIndex)
         let bgIndex = defaults.object(forKey: "car3d.background.v5") as? Int
             ?? Car3DBackground.aurora.rawValue
         let background = Car3DBackground(rawValue: bgIndex) ?? .aurora
@@ -918,7 +1125,11 @@ enum CarSceneCache {
             paint: paint, background: background, systemDark: systemDark,
             mode: .viewControl, brushIndex: 0, brushSize: 8, sticker: nil,
             locked: true, windowOpen: false, charging: false, clearToken: 0,
-            skinIndex: skinIndex, photoSkinScale: photoScale,
+            skinIndex: skinIndex,
+            caliperIndex: defaults.object(forKey: "car3d.caliper.v1") as? Int ?? 0,
+            wheelIndex: defaults.object(forKey: "car3d.wheel.v1") as? Int ?? 0,
+            lightEnvIndex: defaults.object(forKey: "car3d.lightEnv.v1") as? Int ?? 0,
+            photoSkinScale: photoScale,
             onPartTap: { _, _ in }, onWindowSwipe: { _, _ in },
             onGraffitiSaved: {}))
         // 预渲染一帧：prepare 预编译 shader/上传贴图，snapshot 走完整
@@ -982,6 +1193,13 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     private let cameraNode = SCNNode()
     private let carNode = SCNNode()
     private var bodyMaterial = SCNMaterial()
+    private var caliperMaterial = SCNMaterial()
+    private var ambientNode: SCNNode?
+    private var sunNode: SCNNode?
+    private var fillNode: SCNNode?
+    private var rimNode: SCNNode?
+    private var floorNode: SCNNode?
+    private var appliedLightEnv: Int?
     private var mirrorL: SCNNode?
     private var mirrorR: SCNNode?
     private var chargeLight: SCNNode?
@@ -1051,6 +1269,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         ambient.light = SCNLight()
         ambient.light?.type = .ambient
         ambient.light?.intensity = 430
+        ambientNode = ambient
         scene.rootNode.addChildNode(ambient)
 
         let sun = SCNNode()
@@ -1062,6 +1281,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         sun.light?.shadowSampleCount = 16
         sun.position = SCNVector3(5, 8, 4)
         sun.look(at: SCNVector3(0, 0, 0))
+        sunNode = sun
         scene.rootNode.addChildNode(sun)
 
         let fill = SCNNode()
@@ -1069,6 +1289,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         fill.light?.type = .omni
         fill.light?.intensity = 260
         fill.position = SCNVector3(-6, 3, -5)
+        fillNode = fill
         scene.rootNode.addChildNode(fill)
 
         // 轮廓光：勾黑顶/车尾边缘，深色背景下车身不糊成一团
@@ -1079,6 +1300,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         rim.light?.color = UIColor.white
         rim.position = SCNVector3(-7, 4, -6)
         rim.look(at: SCNVector3(0, 0.6, 0))
+        rimNode = rim
         scene.rootNode.addChildNode(rim)
 
         buildGround()
@@ -1160,13 +1382,22 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
                 bodyMaterial.clearCoatRoughness.contents = p.paint.clearCoatRoughness
             }
         }
-        // 皮肤切换：重算顶点色几何并换上（CPU 计算，无着色器）
+        // 卡钳换色：6 类独立材质，只改 diffuse，S5/T5 同效
+        let caliper = carCalipers[min(max(p.caliperIndex, 0),
+                                      carCalipers.count - 1)]
+        caliperMaterial.diffuse.contents = caliper.ui
+        caliperMaterial.roughness.contents = 0.30
+        caliperMaterial.metalness.contents = 0.2
+        // 皮肤/轮毂切换：重算顶点色几何并换上（CPU 计算，无着色器）
         let skinKey = "\(p.skinIndex)-\(p.photoSkinVersion)"
             + "-\(String(format: "%.3f", p.photoSkinScale))-\(Prefs.isT5)"
+            + "-w\(p.wheelIndex)"
         if appliedSkinKey != skinKey {
             appliedSkinKey = skinKey
-            applySkinGeometry(skin: p.skinIndex, scale: Float(p.photoSkinScale))
+            applySkinGeometry(skin: p.skinIndex, scale: Float(p.photoSkinScale),
+                              wheelIndex: p.wheelIndex)
         }
+        applyLightEnv(p.lightEnvIndex)
         // 环境反射按车漆倍率：星钻黑压低才黑得正，不被背景染成蓝灰
         scene.lightingEnvironment.intensity = envBaseIntensity
             * (p.skinIndex > 0 ? 0.9 : p.paint.envScale)
@@ -1189,6 +1420,9 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             * (p.skinIndex > 0 ? 0.9 : p.paint.envScale)
             // 地面颜色跟随背景档位，与渐变下部融合
             floorMaterial.diffuse.contents = palette.floor.withAlphaComponent(0.55)
+            // 深蓝展厅地面反光更强（工坊式镜面地面），其余档位常规
+            (floorNode?.geometry as? SCNFloor)?.reflectivity =
+                style == .deepBlueHall ? 0.48 : 0.32
         }
         // 锁车折叠后视镜 / 解锁展开
         let fold: Float = p.locked ? 0.55 : 0.0
@@ -1213,19 +1447,52 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         lastSaveToken = p.saveToken
     }
 
+    /// 灯光环境：只调四盏灯强度/色温与环境反射倍率，
+    /// 不动背景档位，两者可自由组合。摄影棚=原参数。
+    private func applyLightEnv(_ index: Int) {
+        guard appliedLightEnv != index else { return }
+        appliedLightEnv = index
+        let env = Car3DLightEnv(rawValue: index) ?? .studio
+        func set(_ node: SCNNode?, _ intensity: CGFloat, _ color: UIColor) {
+            node?.light?.intensity = intensity
+            node?.light?.color = color
+        }
+        switch env {
+        case .studio:
+            set(ambientNode, 430, .white)
+            set(sunNode, 940, .white)
+            set(fillNode, 260, .white)
+            set(rimNode, 520, .white)
+        case .sunsetGlow:
+            let warm = UIColor(red: 1.0, green: 0.72, blue: 0.45, alpha: 1)
+            set(ambientNode, 300, UIColor(red: 1.0, green: 0.85, blue: 0.70, alpha: 1))
+            set(sunNode, 1050, warm)
+            set(fillNode, 150, UIColor(red: 0.75, green: 0.65, blue: 0.90, alpha: 1))
+            set(rimNode, 650, UIColor(red: 1.0, green: 0.60, blue: 0.35, alpha: 1))
+        case .neonNight:
+            set(ambientNode, 220, UIColor(red: 0.55, green: 0.70, blue: 1.0, alpha: 1))
+            set(sunNode, 620, UIColor(red: 0.75, green: 0.85, blue: 1.0, alpha: 1))
+            set(fillNode, 420, UIColor(red: 0.95, green: 0.35, blue: 0.85, alpha: 1))
+            set(rimNode, 800, UIColor(red: 0.25, green: 0.90, blue: 1.0, alpha: 1))
+        }
+    }
+
     // MARK: 皮肤顶点色（CPU 计算，替代失败的 shaderModifiers）
 
     /// 按当前皮肤重算车身/后视镜几何的顶点色并换上。
     /// skin=0 顶点色全白（diffuse 车漆色直出）；1-6 预设图案；
     /// 7 相册图三平面采样。非车漆类顶点保持白色，不染玻璃/轮毂。
-    private func applySkinGeometry(skin: Int, scale: Float) {
+    private func applySkinGeometry(skin: Int, scale: Float, wheelIndex: Int) {
         let photo = skin == PhotoSkinStore.skinId
             ? PhotoSampler(image: PhotoSkinStore.load()) : nil
         func recolor(_ node: SCNNode?, base: SCNGeometry?) {
             guard let node, let base else { return }
             node.geometry = Self.coloredGeometry(base, skin: skin,
-                                                 scale: scale, photo: photo)
-            node.geometry?.materials = CarModelData.materials(body: bodyMaterial)
+                                                 scale: scale, photo: photo,
+                                                 wheelIndex: wheelIndex)
+            node.geometry?.materials = CarModelData.materials(
+                body: bodyMaterial, caliper: caliperMaterial,
+                vertexColored: true)
         }
         recolor(bodyNode, base: Self.cachedGeometry[Prefs.isT5])
         if let mirrors = Self.cachedMirrors {
@@ -1234,15 +1501,18 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         }
     }
 
-    /// 给基础几何加 .color source：车漆类（element 0）顶点按图案上色，
-    /// 其余白色。读不出位置/索引就原样返回基础几何（纯车漆，绝不品红）。
+    /// 给基础几何加 .color source：车漆类（class 0）顶点按皮肤图案上色
+    /// （skin=0 全白走车漆 diffuse）；3/4 类（明银/枪灰，含轮毂与镀铬）
+    /// 顶点色承载原色，轮区顶点按所选轮毂色覆盖，镀铬/车标不在轮区不动；
+    /// 其余类白色。3/4 类材质 diffuse 因此置白（vertexColored）。
+    /// 读不出位置/索引就原样返回基础几何（纯车漆，绝不品红）。
     private static func coloredGeometry(_ base: SCNGeometry, skin: Int,
                                         scale: Float,
-                                        photo: PhotoSampler?) -> SCNGeometry {
-        guard skin > 0,
-              let posSrc = base.sources(for: .vertex).first,
+                                        photo: PhotoSampler?,
+                                        wheelIndex: Int) -> SCNGeometry {
+        guard let posSrc = base.sources(for: .vertex).first,
               let nrmSrc = base.sources(for: .normal).first,
-              let firstElement = base.elements.first
+              base.elements.count == CarModelData.elementOrder.count
         else { return base }
         let count = posSrc.vectorCount
         func floats(_ src: SCNGeometrySource) -> [Float] {
@@ -1258,29 +1528,64 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         let pos = floats(posSrc)
         let nrm = floats(nrmSrc)
         guard pos.count >= count * 3, nrm.count >= count * 3 else { return base }
-        // 车漆类顶点集合（elementOrder 首个即 class 0）
-        var isBody = [Bool](repeating: false, count: count)
-        firstElement.data.withUnsafeBytes { buf in
-            guard let addr = buf.baseAddress else { return }
-            let idx = addr.assumingMemoryBound(to: UInt32.self)
-            let n = firstElement.data.count / 4
-            for i in 0..<n {
-                let v = Int(idx[i])
-                if v < count { isBody[v] = true }
+        // 每顶点材质类：共享顶点车漆类优先，其次 3/4 类
+        var vertexClass = [Int](repeating: -1, count: count)
+        for (ei, cls) in CarModelData.elementOrder.enumerated()
+        where cls != 0 {
+            base.elements[ei].data.withUnsafeBytes { buf in
+                guard let addr = buf.baseAddress else { return }
+                let idx = addr.assumingMemoryBound(to: UInt32.self)
+                for i in 0..<(base.elements[ei].data.count / 4) {
+                    let v = Int(idx[i])
+                    if v < count && vertexClass[v] < 0 { vertexClass[v] = cls }
+                }
             }
         }
+        if let ei = CarModelData.elementOrder.firstIndex(of: 0) {
+            base.elements[ei].data.withUnsafeBytes { buf in
+                guard let addr = buf.baseAddress else { return }
+                let idx = addr.assumingMemoryBound(to: UInt32.self)
+                for i in 0..<(base.elements[ei].data.count / 4) {
+                    let v = Int(idx[i])
+                    if v < count { vertexClass[v] = 0 }
+                }
+            }
+        }
+        let wheel = carWheelStyles[min(max(wheelIndex, 0),
+                                       carWheelStyles.count - 1)]
+        // 轮区：轮心 S5 ±1.47 / T5 前1.43后-1.50（主页小车模同口径量取）
+        let frontX: Float = Prefs.isT5 ? 1.43 : 1.47
+        let rearX: Float = Prefs.isT5 ? -1.50 : -1.47
+        func inWheel(_ x: Float, _ y: Float, _ z: Float) -> Bool {
+            y > 0.02 && y < 0.74 && abs(z) > 0.60
+                && (abs(x - frontX) < 0.42 || abs(x - rearX) < 0.42)
+        }
         var colors = [Float](repeating: 1, count: count * 3)
-        for i in 0..<count where isBody[i] {
+        for i in 0..<count {
             let x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2]
-            let c: (Float, Float, Float)
-            if skin == PhotoSkinStore.skinId, let photo {
-                c = photo.sample(x: x, y: y, z: z,
-                                 nx: nrm[i * 3], ny: nrm[i * 3 + 1],
-                                 nz: nrm[i * 3 + 2], scale: scale)
-            } else if skin == PhotoSkinStore.skinId {
-                c = (1, 1, 1) // 图丢了退白，不贴不存在的图
-            } else {
-                c = CarSkinPaint.color(skin: skin, x: x, y: y, z: z)
+            var c: (Float, Float, Float) = (1, 1, 1)
+            switch vertexClass[i] {
+            case 0 where skin > 0:
+                if skin == PhotoSkinStore.skinId, let photo {
+                    c = photo.sample(x: x, y: y, z: z,
+                                     nx: nrm[i * 3], ny: nrm[i * 3 + 1],
+                                     nz: nrm[i * 3 + 2], scale: scale)
+                } else if skin == PhotoSkinStore.skinId {
+                    c = (1, 1, 1) // 图丢了退白，不贴不存在的图
+                } else {
+                    c = CarSkinPaint.color(skin: skin, x: x, y: y, z: z)
+                }
+            case 3, 4:
+                // 原色：3 明银 / 4 枪灰（与旧材质 diffuse 同值）
+                c = vertexClass[i] == 3 ? (0.78, 0.82, 0.86)
+                                        : (0.16, 0.18, 0.21)
+                if let rgb = wheel.rgb, inWheel(x, y, z) {
+                    // 4 类压暗一档保留轮毂层次
+                    let k: Float = vertexClass[i] == 3 ? 1 : 0.55
+                    c = (rgb.0 * k, rgb.1 * k, rgb.2 * k)
+                }
+            default:
+                break
             }
             colors[i * 3] = min(max(c.0, 0), 1)
             colors[i * 3 + 1] = min(max(c.1, 0), 1)
@@ -1469,6 +1774,23 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             switch style {
             case .deepSpace, .lightHall:
                 break
+            case .deepBlueHall:
+                // 地面光束：两道斜射柔光椭圆 + 地平线辉光带，
+                // 程序化绘制；地面 SCNFloor 反射出车身倒影
+                for (cx, cy, w, h, a) in [(0.22, 0.86, 0.62, 0.13, 0.34),
+                                          (0.78, 0.80, 0.50, 0.10, 0.26),
+                                          (0.50, 0.94, 0.90, 0.12, 0.20)] {
+                    g.setFillColor(UIColor(red: 0.55, green: 0.75, blue: 1.0,
+                                           alpha: a).cgColor)
+                    g.fillEllipse(in: CGRect(
+                        x: size.width * (cx - w / 2),
+                        y: size.height * (cy - h / 2),
+                        width: size.width * w, height: size.height * h))
+                }
+                g.setFillColor(UIColor(red: 0.35, green: 0.60, blue: 1.0,
+                                       alpha: 0.30).cgColor)
+                g.fill(CGRect(x: 0, y: size.height * 0.66,
+                              width: size.width, height: 2))
             case .aurora:
                 // 环境反射用段色柔光带（背景本体是 SwiftUI 动画层，
                 // 这张图只作车漆反射/环境光，色相与光影一致）
@@ -1557,6 +1879,7 @@ floorMaterial.diffuse.contents = UIColor.black.withAlphaComponent(0.55)
         let node = SCNNode(geometry: floor)
         node.position.y = 0
         node.name = "ground"
+        floorNode = node
         scene.rootNode.addChildNode(node)
         // 假阴影：柔边椭圆贴地（替代实时自阴影，避免整车压黑）
         let shadowMat = SCNMaterial()
@@ -1785,6 +2108,9 @@ floorMaterial.diffuse.contents = UIColor.black.withAlphaComponent(0.55)
         modelNode.childNodes.forEach { $0.removeFromParentNode() }
         mirrorL = nil; mirrorR = nil; chargeLight = nil; bodyNode = nil
         bodyMaterial = CarModelData.bodyMaterial() // PBR清漆展厅漆面
+        caliperMaterial = SCNMaterial()
+        caliperMaterial.lightingModel = .physicallyBased
+        caliperMaterial.diffuse.contents = carCalipers[0].ui
         // 不挂 shaderModifiers：v1.1.33 着色器实机绑定失败整车品红；
         // 皮肤走 CPU 顶点色（applySkinGeometry），原车漆走 diffuse
         appliedPaintKey = nil // 新材质实例，强制 apply 重设车漆
@@ -1793,7 +2119,9 @@ floorMaterial.diffuse.contents = UIColor.black.withAlphaComponent(0.55)
             Self.cachedGeometry[isT5] = CarModelData.makeGeometry(isT5: isT5)
         }
         if let geo = Self.cachedGeometry[isT5] {
-            geo.materials = CarModelData.materials(body: bodyMaterial)
+            geo.materials = CarModelData.materials(
+                body: bodyMaterial, caliper: caliperMaterial,
+                vertexColored: true)
             let node = SCNNode(geometry: geo)
             node.name = "body"
             node.castsShadow = true
@@ -1820,7 +2148,9 @@ floorMaterial.diffuse.contents = UIColor.black.withAlphaComponent(0.55)
             if let mirrors = Self.cachedMirrors {
                 let specs = CarModelData.mirrorSpecs()
                 func mirrorNode(_ geo: SCNGeometry, pivot: SCNVector3) -> SCNNode {
-                    geo.materials = CarModelData.materials(body: bodyMaterial)
+                    geo.materials = CarModelData.materials(
+                        body: bodyMaterial, caliper: caliperMaterial,
+                        vertexColored: true)
                     let node = SCNNode(geometry: geo)
                     node.name = "body"
                     // 几何是整车坐标：position 必须同设到镜根，

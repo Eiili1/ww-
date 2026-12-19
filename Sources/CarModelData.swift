@@ -98,17 +98,26 @@ enum CarModelData {
     /// 15 类材质，顺序与 elementOrder 对应；body 为可换色的车漆材质实例。
     /// 两车型共用一套：S5 原红卡钳与 T5 绿卡钳同归 6 类统一绿色；
     /// T5 原灯组无自发光，5/10 类自发光即修复；T5 玻璃靠 1 类半透明修复。
-    static func materials(body: SCNMaterial) -> [SCNMaterial] {
+    /// caliper 为可换色卡钳材质实例（6 类）；vertexColored 时 3/4 类
+    /// diffuse 置白、原色与轮毂色由顶点色承载（3D 页），主页小车模
+    /// 无顶点色走默认原色。
+    static func materials(body: SCNMaterial,
+                          caliper: SCNMaterial? = nil,
+                          vertexColored: Bool = false) -> [SCNMaterial] {
         let byClass: [Int: SCNMaterial] = [
             0: body,
             1: glassMaterial(),
             2: pbr(0.035, 0.037, 0.042, rough: 0.62),          // 黑饰件/轮胎/底盘/灯座
-            3: pbr(0.78, 0.82, 0.86, rough: 0.18, metal: 0.9), // 镀铬/明银轮毂/车标
-            4: pbr(0.16, 0.18, 0.21, rough: 0.30, metal: 0.75), // 枪灰/深色轮毂
+            3: vertexColored
+                ? pbr(1, 1, 1, rough: 0.18, metal: 0.9)
+                : pbr(0.78, 0.82, 0.86, rough: 0.18, metal: 0.9), // 镀铬/明银轮毂/车标
+            4: vertexColored
+                ? pbr(1, 1, 1, rough: 0.30, metal: 0.75)
+                : pbr(0.16, 0.18, 0.21, rough: 0.30, metal: 0.75), // 枪灰/深色轮毂
             5: pbr(0.55, 0.03, 0.03, rough: 0.20, metal: 0.1,
                    emission: UIColor(red: 0.90, green: 0.05, blue: 0.04, alpha: 1),
                    emissionIntensity: 1.9), // 尾灯红光导自发光
-            6: pbr(0.30, 0.72, 0.18, rough: 0.30, metal: 0.2), // 绿卡钳（S5/T5 统一）
+            6: caliper ?? pbr(0.30, 0.72, 0.18, rough: 0.30, metal: 0.2), // 卡钳（可换色，默认原厂绿）
             7: pbr(0.42, 0.41, 0.39, rough: 0.60),             // 内饰座椅
             8: pbr(0.14, 0.14, 0.15, rough: 0.65),             // 内饰深色
             9: pbr(0.62, 0.66, 0.70, rough: 0.30, metal: 0.7), // 内饰金属
