@@ -116,8 +116,8 @@ struct TripHistoryPage: View {
     private var trips: [TripRecord] {
         _ = recorder.livePointCount   // 记录中点数变化时刷新列表
         let gps = GPSTripStore.records()
-        // 未收段的 GPS 行程也先显示：停车静止满 5 分钟才落库，
-        // 不显示的话刚停车打开只看到估算的直线，像没在记
+        // 已确认开段、未收段的 GPS 行程也先显示；待车辆速度
+        // 确认的移动不显示，免得没开车也冒充「记录中」
         let live = recorder.liveRecord()
         let gpsAll = (live.map { [$0] } ?? []) + gps
         // 日历要能翻到旧日子，估算行程多取一些（快照上限内）
@@ -140,10 +140,10 @@ struct TripHistoryPage: View {
             if recorder.recording {
                 return "记录中 · 已记 \(recorder.livePointCount) 个轨迹点"
                     + " · " + String(format: "%.1f km", recorder.liveKm)
-                    + "，停车静止 5 分钟自动收段"
+                    + "，停车锁车后自动收段"
             }
             if recorder.livePointCount >= 2 {
-                return "检测到移动，正在确认行程…"
+                return "检测到手机移动，正在用车辆速度确认是不是开自家车…"
             }
             return "已开启，开车时自动记录"
         case .authorizedWhenInUse:
@@ -173,7 +173,7 @@ struct TripHistoryPage: View {
                             .foregroundColor(Theme.ink2)
                     }
                 }
-                Text("开启后，手机在车上开车时会在后台记录 GPS 轨迹，生成真实行程路线。定位只用于行程记录，轨迹只存手机本地、不上传；速度超过 10km/h 才开始记，步行不会记。后台定位会多耗一点电，记录时状态栏有蓝色提示，可随时在这里关闭。不开启则只有靠打开 App 刷新推算的估算行程，轨迹点稀疏。")
+                Text("开启后，手机在车上开车时会在后台记录 GPS 轨迹，生成真实行程路线。定位只用于行程记录，轨迹只存手机本地、不上传；手机速度超过 10km/h 且车辆速度确认自家车在动才开始记，步行、坐别人的车不会记；停车锁车后自动收段。后台定位会多耗一点电，记录时状态栏有蓝色提示，可随时在这里关闭。不开启则只有靠打开 App 刷新推算的估算行程，轨迹点稀疏。")
                     .font(.footnote).foregroundColor(Theme.ink3)
                 if recorder.enabled,
                    recorder.authStatus == .denied
@@ -448,7 +448,7 @@ struct TripRoutePage: View {
                             .font(.caption).foregroundColor(Theme.ink2)
                         Text(trip.gps
                              ? (trip.live
-                                ? "后台 GPS 正在记录的真实轨迹，只存手机本地；停车静止 5 分钟自动收段，也可在行程页手动结束保存。"
+                                ? "后台 GPS 正在记录的真实轨迹，只存手机本地；停车锁车后自动收段，也可在行程页手动结束保存。"
                                 : "后台 GPS 记录的真实轨迹，只存手机本地。")
                              : "轨迹点在 App 刷新时记录，连线为点间直线；没打开 App 的时段点稀疏，路线可能抄近道，不代表真实行驶道路。开启后台记录后可记真实轨迹。")
                             .font(.footnote).foregroundColor(Theme.ink3)

@@ -634,6 +634,10 @@ final class AppState: ObservableObject {
                 }
             }
             car = state
+            // 车速喂给行程记录做开/收段确认：只看手机 GPS 会把
+            // 坐别人的车、停车未满 5 分钟都误判成还在记录
+            TripRecorder.shared.noteVehicleSpeed(
+                state.speedKmh, locked: state.locked)
             // 后备箱云端无字段：以共享快照为准（小组件/快捷指令
             // 开的后备箱，软件里要跟上；以前 trunkOpen 只在启动时
             // 读一次快照，之后永不刷新，与小组件不一致）。

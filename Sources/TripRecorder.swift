@@ -4,8 +4,10 @@ import Combine
 import UIKit
 
 /// 后台定位行程记录：官方云端不下发行程轨迹，真路线只能像车友
-/// 安卓版那样靠手机 GPS 自采集。手机在车上时，后台按速度阈值
-/// 自动开/收段，轨迹点只存手机本地、不上传任何服务器。
+/// 安卓版那样靠手机 GPS 自采集。开段双条件：手机 GPS 动起来，
+/// 还要云端车辆速度（vehSpd）确认自家车也在动——只看手机速度
+/// 的话，人带着手机坐别人的车/停车后没满 5 分钟都会显得在记。
+/// 轨迹点只存手机本地、不上传任何服务器。
 /// 权限用途必须在授权前说清（行程页有说明卡 + 开启时弹窗，
 /// Info.plist 权限文案同口径）：只用于生成行程路线地图，
 /// 可随时在行程页关闭。后台定位会耗电，记录时状态栏有蓝色提示。
@@ -59,20 +61,32 @@ final class TripRecorder: NSObject, ObservableObject,
     @Published private(set) var liveKm = 0.0
     @Published private(set) var enabled =
         UserDefaults.standard.bool(forKey: "tripGPSEnabled")
+    /// 最近一次云端车辆速度（km/h），行程页状态行可对照
+    @Published private(set) var vehicleSpeedKmh: Double?
 
     private let manager = CLLocationManager()
     private var askedAlways = false
 
     // 切段状态（持久化，App 被系统杀掉后能续上/收尾）
-    private var pending: [GPSPoint] = []     // 速度起来、未满 30 秒
+    private var pending: [GPSPoint] = []     // 手机动了、等车辆速度确认
     private var current: [GPSPoint] = []     // 正在记录的行程
     private var lastMoving: Date?
     private var lastFix: GPSPoint?
+    // 车辆速度确认状态：云端 vehSpd 是不是自家车在动的真值
+    private var vehicleConfirmed = false     // 本段见过车辆速度 >3
+    private var lastVehicleSpeedAt: Date?    // 最近一次拿到车速的时刻
+    private var lastVehicleMovingAt: Date?   // 最近一次车速 >3 的时刻
+    private var vehicleZeroSince: Date?      // 车速连续 ≤1 的起点
+    private var suppressUntil: Date?         // 车速为 0 被否后暂不开段
+    private var lastSpeedCheckAt: Date?      // 后台查车速节流
+    private var checkingVehicleSpeed = false
 
     private static let stateKey = "tripGPSStateV1"
     private struct State: Codable {
         var pending: [GPSPoint]; var current: [GPSPoint]
         var lastMoving: Date?; var lastFix: GPSPoint?
+        var vehicleConfirmed: Bool?
+        var lastVehicleMovingAt: Date?
     }
 
     override init() {
@@ -107,12 +121,15 @@ final class TripRecorder: NSObject, ObservableObject,
             saveState()
         }
         if enabled { startUpdates() }
+        if recording || !pending.isEmpty { checkVehicleSpeed() }
     }
 
     /// 手动结束并保存当前行程（行程页按钮），不用等静止满 5 分钟
     func finishNow() {
         if !recording, pending.count >= 2 {
+            // 用户手动结束保存 = 本人确认这段是开车，绕过车速确认
             current = pending; pending = []; recording = true
+            vehicleConfirmed = true
             lastMoving = current.last?.t
         }
         finishCurrent()
@@ -123,7 +140,10 @@ final class TripRecorder: NSObject, ObservableObject,
     /// 手机定位在中国区返回 GCJ-02，存的也是 GCJ-02，路线页
     /// 对 GPS 行程不再做 WGS-84 转换（车端坐标才需要转）。
     func liveRecord() -> TripRecord? {
-        let pts = recording ? current : pending
+        // 只显示已确认开段的行程：pending 只是手机在动、车辆速度
+        // 还没确认，列表里冒充「GPS记录中」正是 Yard 截图的问题
+        guard recording else { return nil }
+        let pts = current
         guard pts.count >= 2, let first = pts.first,
               let last = pts.last else { return nil }
         let km = Self.distanceKm(pts)
@@ -154,6 +174,144 @@ final class TripRecorder: NSObject, ObservableObject,
         let pts = recording ? current : pending
         livePointCount = pts.count
         liveKm = pts.count >= 2 ? Self.distanceKm(pts) : 0
+    }
+
+    // MARK: 车辆速度确认（vehSpd）
+    // 手机 GPS 速度只能证明手机在动，证明不了自家车在动。开段前
+    // 必须见过云端车速 >3km/h；停车后车速归零就提前收段，不再
+    // 干等手机静止满 5 分钟。云端完全查不到（没网/token 过期）
+    // 时保留兜底开段，不让真行程整段丢掉。
+
+    /// AppState 每次刷新车况、或后台自查拿到车速时调用
+    func noteVehicleSpeed(_ speed: Double?, locked: Bool? = nil,
+                          at: Date = Date()) {
+        guard enabled, let speed else { return }
+        vehicleSpeedKmh = speed
+        lastVehicleSpeedAt = at
+        if speed > 3 {
+            lastVehicleMovingAt = at
+            vehicleZeroSince = nil
+            suppressUntil = nil
+            if recording {
+                vehicleConfirmed = true
+            } else if pending.count >= 2,
+                      let last = pending.last,
+                      at.timeIntervalSince(last.t) <= 180 {
+                promotePending(at: at)   // 双条件齐了，正式开段
+            }
+        } else if speed <= 1 {
+            if vehicleZeroSince == nil { vehicleZeroSince = at }
+            let zeroFor = at.timeIntervalSince(vehicleZeroSince ?? at)
+            if recording {
+                let phoneStillFor = lastMoving
+                    .map { at.timeIntervalSince($0) } ?? 999
+                if (locked == true && phoneStillFor >= 30
+                        && zeroFor >= 10)
+                    || (phoneStillFor >= 180 && zeroFor >= 60) {
+                    // 停车锁车（或手机静止满 3 分钟）+ 车速归零：
+                    // 提前收段，不用等静止满 5 分钟还显示「记录中」。
+                    // 只凭车速归零不能收——等红灯也会归零。
+                    finishCurrent()
+                } else if phoneStillFor < 30, zeroFor >= 120 {
+                    // 手机还在高速移动、自家车速却持续为 0：
+                    // 人已不在自家车上（换乘/坐别人的车）。
+                    if vehicleConfirmed {
+                        trimAndFinish()  // 保留自家车那段，截掉尾巴
+                    } else {
+                        discardCurrent() // 从未确认过，整段作废
+                    }
+                    suppressUntil = at.addingTimeInterval(180)
+                }
+            } else if let first = pending.first,
+                      at.timeIntervalSince(first.t) >= 150,
+                      zeroFor >= 90 {
+                // 手机动了两分半、自家车速一直为 0：不是开自家车，
+                // 待确认轨迹作废，3 分钟内不再重复开段确认
+                pending = []
+                suppressUntil = at.addingTimeInterval(180)
+                publishLive()
+            }
+        } else {
+            vehicleZeroSince = nil       // 1~3km/h 挪车，不算停稳
+        }
+        saveState()
+    }
+
+    private func promotePending(at: Date) {
+        guard !pending.isEmpty else { return }
+        current = pending; pending = []
+        recording = true
+        vehicleConfirmed = true
+        lastMoving = current.last?.t ?? at
+        publishLive()
+        saveState()
+    }
+
+    /// 截掉换乘后多记的尾巴：只留车速归零后 1 分钟内的点
+    private func trimAndFinish() {
+        if let zero = vehicleZeroSince {
+            let cut = zero.addingTimeInterval(60)
+            let kept = current.filter { $0.t <= cut }
+            if kept.count >= 2 { current = kept }
+        }
+        finishCurrent()
+    }
+
+    private func discardCurrent() {
+        current = []; recording = false
+        vehicleConfirmed = false; lastMoving = nil
+        publishLive()
+        saveState()
+    }
+
+    /// 后台自查车速：手机动起来（pending/recording）时每约 45 秒
+    /// 查一次云端车况，只取 vehSpd。App 在前台时 AppState 的
+    /// 5 秒刷新也会喂 noteVehicleSpeed，两条路共用同一判断。
+    private func checkVehicleSpeed() {
+        guard enabled, !checkingVehicleSpeed else { return }
+        if let last = lastSpeedCheckAt,
+           Date().timeIntervalSince(last) < 45 { return }
+        let vin = Prefs.vin
+        guard !vin.isEmpty, !Keychain.get("tspToken").isEmpty else {
+            lastSpeedCheckAt = Date()    // 没登录不刷接口，走兜底
+            return
+        }
+        checkingVehicleSpeed = true
+        lastSpeedCheckAt = Date()
+        Task { [weak self] in
+            var speed: Double?
+            var locked: Bool?
+            if var r = try? await ArcApi.carState(
+                vin: vin, token: Keychain.get("tspToken")) {
+                if !r.ok {
+                    // 与 AppState 同口径：先续期再重试一次
+                    let rt = Keychain.get("refreshToken")
+                    if !rt.isEmpty,
+                       let rr = try? await ArcApi.refreshTsp(
+                           vin: vin, refreshToken: rt), rr.ok {
+                        let tsp = anyText(deepFind(
+                            rr.json, keys: ["tspToken", "token",
+                                            "accessToken"]))
+                        if !tsp.isEmpty {
+                            Keychain.set(tsp, for: "tspToken")
+                        }
+                        if let r2 = try? await ArcApi.carState(
+                            vin: vin, token: Keychain.get("tspToken")) {
+                            r = r2
+                        }
+                    }
+                }
+                if r.ok {
+                    let st = CarState.parse(r.json)
+                    speed = st.speedKmh; locked = st.locked
+                }
+            }
+            await MainActor.run {
+                guard let self else { return }
+                self.checkingVehicleSpeed = false
+                self.noteVehicleSpeed(speed, locked: locked)
+            }
+        }
     }
 
     /// 用户在行程页确认说明后调用：先要「使用期间」，拿到后再
@@ -218,8 +376,10 @@ final class TripRecorder: NSObject, ObservableObject,
         }
     }
 
-    // MARK: 切段（同车友安卓版口径）
-    // 速度 >10km/h 持续 30 秒开段；<5km/h 满 5 分钟收段；
+    // MARK: 切段（手机 GPS + 车辆速度双条件）
+    // 手机速度 >10km/h 进待确认，云端车速 >3km/h 才正式开段；
+    // 云端查不到时手机持续移动满 3 分钟兜底开段（防漏记）；
+    // 停车车速归零提前收段，手机静止满 5 分钟兜底收段；
     // 间隔 >10 分钟断段；精度 >50m 的点丢弃；不足 0.3km 的段丢弃。
     private func feed(_ loc: CLLocation) {
         guard loc.horizontalAccuracy >= 0,
@@ -253,25 +413,48 @@ final class TripRecorder: NSObject, ObservableObject,
         if recording {
             if speed >= 5 { lastMoving = pt.t }
             appendPoint(pt, to: &current)
+            checkVehicleSpeed()          // 节流约 45 秒查一次车速
             if let lm = lastMoving,
                pt.t.timeIntervalSince(lm) >= 300 {
-                finishCurrent()          // 静止满 5 分钟收段
+                finishCurrent()          // 静止满 5 分钟兜底收段
             }
         } else if speed > 10 {
+            // 车速刚被否（自家车没动）：抑制期内不开新段，
+            // 但继续查车速，真开自家车时 noteVehicleSpeed 解抑制
+            if let until = suppressUntil, pt.t < until {
+                checkVehicleSpeed()
+                publishLive(); saveState()
+                return
+            }
             // 起步后长时间没再动过：旧的确认中轨迹作废重来
             if let last = pending.last,
                pt.t.timeIntervalSince(last.t) > 180 {
                 pending = []
             }
             appendPoint(pt, to: &pending)
-            // 速度 >10 持续 30 秒开段；市区堵车速度起不来时，
-            // 累计走满 250 米也开段，不丢开头一段
-            if let first = pending.first,
-               pt.t.timeIntervalSince(first.t) >= 30
-                || Self.distanceKm(pending) >= 0.25 {
-                current = pending; pending = []
-                recording = true
-                lastMoving = pt.t
+            checkVehicleSpeed()
+            if let first = pending.first {
+                let age = pt.t.timeIntervalSince(first.t)
+                let vehicleMovingFresh = lastVehicleMovingAt
+                    .map { pt.t.timeIntervalSince($0) <= 90 } ?? false
+                let cloudBlind = lastVehicleSpeedAt
+                    .map { pt.t.timeIntervalSince($0) > 300 } ?? true
+                if vehicleMovingFresh,
+                   age >= 20 || Self.distanceKm(pending) >= 0.15 {
+                    // 双条件齐：手机在动 + 自家车速 >3，正式开段，
+                    // 待确认期间的点全保留，不丢开头一段
+                    promotePending(at: pt.t)
+                } else if cloudBlind, age >= 180,
+                          Self.distanceKm(pending) >= 0.8 {
+                    // 云端 5 分钟没给过车速（没网/token 过期）：
+                    // 兜底开段防漏记，之后车速回来再校正真伪
+                    current = pending; pending = []
+                    recording = true
+                    vehicleConfirmed = false
+                    lastMoving = pt.t
+                } else if age > 360 {
+                    pending = []         // 确认太久没结果，作废重来
+                }
             }
         } else if speed < 5 {
             // 起步确认中途等个红灯不该清掉，3 分钟没动静才清
@@ -298,6 +481,7 @@ final class TripRecorder: NSObject, ObservableObject,
     private func finishCurrent() {
         defer {
             current = []; recording = false; lastMoving = nil
+            vehicleConfirmed = false
             publishLive()
         }
         guard current.count >= 2,
@@ -318,7 +502,9 @@ final class TripRecorder: NSObject, ObservableObject,
     // MARK: 状态持久化
     private func saveState() {
         let s = State(pending: pending, current: current,
-                      lastMoving: lastMoving, lastFix: lastFix)
+                      lastMoving: lastMoving, lastFix: lastFix,
+                      vehicleConfirmed: vehicleConfirmed,
+                      lastVehicleMovingAt: lastVehicleMovingAt)
         if let d = try? JSONEncoder().encode(s) {
             UserDefaults.standard.set(d, forKey: Self.stateKey)
         }
@@ -330,6 +516,8 @@ final class TripRecorder: NSObject, ObservableObject,
         else { return }
         pending = s.pending; current = s.current
         lastMoving = s.lastMoving; lastFix = s.lastFix
+        vehicleConfirmed = s.vehicleConfirmed ?? false
+        lastVehicleMovingAt = s.lastVehicleMovingAt
         recording = !current.isEmpty
         publishLive()
         // 上次记录已是 10 分钟前：该收尾的收尾，不挂着假行程
