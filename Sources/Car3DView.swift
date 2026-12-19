@@ -1,5 +1,6 @@
 import SwiftUI
 import SceneKit
+import WidgetKit
 
 // MARK: - 真 3D 看车（智行工坊 S5/T5 真模 CarModelData，按车型切换，S5 长 4820）
 // 手指上下左右拖动跟随旋转（带惯性），双指缩放；
@@ -138,6 +139,143 @@ let brushColors: [BrushColor] = [
 
 let stickerOptions = ["★", "♥", "W", "✦"]
 
+// MARK: - 预设皮肤（原创程序化图案）
+// 内嵌几何只有顶点+法线、没有 UV（离线转换时未保留），UV 贴图用不了；
+// 改用着色器按车身坐标（米，车头 +X、车底 y=0）程序化生成图案，
+// 图案长在车身上、旋转不游走，效果与贴皮肤一致。id 0 = 原车漆。
+struct CarSkin: Identifiable {
+    let id: Int
+    let name: String
+    let preview: [Color] // 选择器小预览渐变（近似）
+}
+
+let carSkins: [CarSkin] = [
+    CarSkin(id: 0, name: "原车漆",
+            preview: [Color(white: 0.95), Color(white: 0.75)]),
+    CarSkin(id: 1, name: "幻彩渐变",
+            preview: [.blue, .purple, .pink]),
+    CarSkin(id: 2, name: "赛道条纹",
+            preview: [.white, Color(red: 0.1, green: 0.75, blue: 0.55), .black]),
+    CarSkin(id: 3, name: "丛林迷彩",
+            preview: [Color(red: 0.25, green: 0.35, blue: 0.18),
+                      Color(red: 0.45, green: 0.42, blue: 0.28), .black]),
+    CarSkin(id: 4, name: "星空",
+            preview: [Color(red: 0.03, green: 0.05, blue: 0.16), .purple]),
+    CarSkin(id: 5, name: "火焰",
+            preview: [.black, .red, .orange, .yellow]),
+    CarSkin(id: 6, name: "极光波纹",
+            preview: [Color(red: 0.02, green: 0.25, blue: 0.30),
+                      Color(red: 0.15, green: 0.95, blue: 0.65), .purple]),
+]
+
+/// 车漆材质着色器：把车身坐标传到片元，按 skinId 生成图案色。
+/// skinId=0 时不改 diffuse，走原车漆乘色。
+enum CarSkinShader {
+    static let geometry = """
+    #pragma declarations
+    varying vec3 vCarPos;
+    #pragma body
+    vCarPos = _geometry.position.xyz;
+    """
+
+    static let surface = """
+    #pragma declarations
+    varying vec3 vCarPos;
+    float wHash(vec3 p) {
+        return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453);
+    }
+    float wNoise(vec3 p) {
+        vec3 i = floor(p);
+        vec3 f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(
+            mix(mix(wHash(i), wHash(i + vec3(1, 0, 0)), f.x),
+                mix(wHash(i + vec3(0, 1, 0)), wHash(i + vec3(1, 1, 0)), f.x), f.y),
+            mix(mix(wHash(i + vec3(0, 0, 1)), wHash(i + vec3(1, 0, 1)), f.x),
+                mix(wHash(i + vec3(0, 1, 1)), wHash(i + vec3(1, 1, 1)), f.x), f.y),
+            f.z);
+    }
+    float wFbm(vec3 p) {
+        float v = 0.0;
+        float a = 0.55;
+        for (int i = 0; i < 4; i++) {
+            v += a * wNoise(p);
+            p *= 2.13;
+            a *= 0.5;
+        }
+        return v;
+    }
+    vec3 wSkinColor(vec3 p, float skin) {
+        if (skin < 1.5) {
+            // 幻彩渐变：车头蓝 -> 中段紫 -> 车尾粉，带细珠光噪点
+            float t = clamp((p.x + 2.41) / 4.82, 0.0, 1.0);
+            vec3 c = mix(vec3(0.10, 0.35, 0.95), vec3(0.55, 0.20, 0.90),
+                         smoothstep(0.0, 0.55, t));
+            c = mix(c, vec3(0.98, 0.35, 0.65), smoothstep(0.55, 1.0, t));
+            c += (wNoise(p * 90.0) - 0.5) * 0.10;
+            return c;
+        } else if (skin < 2.5) {
+            // 赛道条纹：珍珠白底，车顶中线双条纹贯穿机盖/车顶/尾门，
+            // 侧裙一条薄荷腰线
+            vec3 c = vec3(0.93, 0.94, 0.95);
+            float az = abs(p.z);
+            if (p.y > 0.72 && az < 0.34) {
+                c = vec3(0.05, 0.08, 0.10);
+                if (az > 0.10 && az < 0.26) c = vec3(0.08, 0.72, 0.52);
+            }
+            if (p.y > 0.30 && p.y < 0.42 && az > 0.80) {
+                c = vec3(0.08, 0.72, 0.52);
+            }
+            return c;
+        } else if (skin < 3.5) {
+            // 丛林迷彩：三层噪点阈值切色块
+            float n = wFbm(p * 2.6);
+            float m = wFbm(p * 5.2 + 7.3);
+            vec3 c = vec3(0.32, 0.38, 0.22);
+            if (n > 0.52) c = vec3(0.16, 0.24, 0.13);
+            if (n > 0.66) c = vec3(0.45, 0.40, 0.27);
+            if (m > 0.68) c = vec3(0.07, 0.09, 0.06);
+            return c;
+        } else if (skin < 4.5) {
+            // 星空：深蓝底 + 紫蓝星云 + 细密星点
+            float neb = wFbm(p * 1.8 + 3.1);
+            vec3 c = mix(vec3(0.015, 0.03, 0.10), vec3(0.16, 0.08, 0.38),
+                         smoothstep(0.35, 0.85, neb));
+            c = mix(c, vec3(0.05, 0.25, 0.45),
+                    smoothstep(0.55, 0.95, wFbm(p * 2.6 + 11.0)) * 0.7);
+            vec3 cell = floor(p * 46.0);
+            float star = step(0.985, wHash(cell));
+            c += star * vec3(0.9, 0.95, 1.0);
+            return c;
+        } else if (skin < 5.5) {
+            // 火焰：黑底，火舌从车头下方向车尾上方舔
+            float flow = wFbm(vec3(p.x * 1.6 - p.y * 2.2, p.y * 3.4, p.z * 2.0));
+            float flame = clamp(1.15 - p.y * 1.25 + (flow - 0.5) * 1.1
+                                - max(p.x - 0.6, 0.0) * 0.22, 0.0, 1.0);
+            vec3 c = vec3(0.03, 0.03, 0.04);
+            c = mix(c, vec3(0.75, 0.08, 0.02), smoothstep(0.25, 0.55, flame));
+            c = mix(c, vec3(0.98, 0.45, 0.05), smoothstep(0.55, 0.78, flame));
+            c = mix(c, vec3(1.0, 0.85, 0.30), smoothstep(0.78, 0.97, flame));
+            return c;
+        }
+        // 极光波纹：深青底，绿紫光带沿车身起伏
+        float wave = sin(p.x * 2.4 + wFbm(p * 1.5) * 6.0 + p.y * 2.0);
+        vec3 c = vec3(0.02, 0.10, 0.16);
+        c = mix(c, vec3(0.10, 0.85, 0.55),
+                smoothstep(0.15, 0.95, wave) * 0.85);
+        c = mix(c, vec3(0.45, 0.25, 0.85),
+                smoothstep(0.55, 1.0, -wave) * 0.55);
+        return c;
+    }
+    #pragma arguments
+    float skinId;
+    #pragma body
+    if (skinId > 0.5) {
+        _surface.diffuse.rgb = wSkinColor(vCarPos, skinId);
+    }
+    """
+}
+
 // 涂鸦 3D 笔触点（车身表面坐标，持久化）
 struct GraffitiPoint3D: Codable {
     var x: Double; var y: Double; var z: Double
@@ -153,7 +291,11 @@ struct Car3DPage: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage("car3d.paint.v3") private var paintIndex = 1
     @AppStorage("car3d.background.v5") private var backgroundIndex = Car3DBackground.aurora.rawValue
+    @AppStorage("car3d.skin.v1") private var skinIndex = 0
     @State private var mode: Car3DMode = .viewControl
+    @State private var saveToken = 0
+    @State private var customNote = ""
+    @State private var customExists = false
     @State private var confirm: ConfirmKind?
     @State private var confirmPoint: CGPoint = .zero // 点击部位屏幕坐标，弹窗锚点
     @State private var brushIndex = 0
@@ -215,15 +357,22 @@ struct Car3DPage: View {
                          charging: car?.charging ?? false,
                          soc: car?.soc,
                          clearToken: clearToken,
+                         skinIndex: skinIndex,
+                         saveToken: saveToken,
                          onPartTap: { handlePartTap($0, at: $1) },
                          onWindowSwipe: { open, pt in
                              confirmPoint = pt; confirm = .window(open)
                          },
-                         onGraffitiSaved: { graffitiNote = "涂鸦已保存" })
+                         onGraffitiSaved: { graffitiNote = "涂鸦已保存" },
+                         onCustomImageSaved: { ok in
+                             customExists = CustomCarImage.exists(isT5: Prefs.isT5)
+                             customNote = ok
+                                 ? "已保存为我的车图，主页和小组件已换上"
+                                 : "保存失败，再试一次"
+                         })
                 .ignoresSafeArea()
             VStack(spacing: 10) {
                 topBar
-                modeBar
                 Spacer().allowsHitTesting(false)
                 statusChips.allowsHitTesting(false)
                 bottomPanel
@@ -243,7 +392,10 @@ struct Car3DPage: View {
         .toolbar(.hidden, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
         .navigationBarBackButtonHidden(true)
-        .onAppear { state.immersive3D = true }
+        .onAppear {
+            state.immersive3D = true
+            customExists = CustomCarImage.exists(isT5: Prefs.isT5)
+        }
         .onDisappear { state.immersive3D = false }
         // 确认弹窗跟随点击部位：隐形锚点放在点击处上方 18pt，
         // popover 在锚点上方弹出、箭头朝下指点击处且不压部位
@@ -287,28 +439,27 @@ struct Car3DPage: View {
                     .liquidGlassCircle()
             }
             .accessibilityLabel("背景 · \(background.title)")
-        }
-        .opacity(0.92)
-    }
-
-    private var modeBar: some View {
-        // 三个按钮各自独立玻璃，不用 GlassEffectContainer（会融合成一坨）
-            HStack(spacing: 8) {
-                ForEach(Car3DMode.allCases) { m in
-                    Button { mode = m } label: {
-                        Text(m.title)
-                            .font(.footnote.weight(mode == m ? .semibold : .regular))
-                            .foregroundColor(mode == m ? .white : overlayInk)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 7)
-                            .liquidGlass(cornerRadius: 16,
-                                         tint: mode == m ? Theme.mint : nil,
-                                         interactive: true)
-                    }
+            // 涂鸦入口：右侧小按钮（画笔+涂鸦），点进涂鸦状态；
+            // 进 3D 页默认看车+控车合并，不再有顶部页签排
+            Button {
+                mode = mode == .draw ? .viewControl : .draw
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: mode == .draw
+                          ? "checkmark" : "paintbrush.pointed.fill")
+                        .font(.system(size: 13, weight: .semibold))
+                    Text(mode == .draw ? "完成" : "涂鸦")
+                        .font(.footnote.weight(.semibold))
                 }
+                .foregroundColor(mode == .draw ? .white : overlayInk)
+                .padding(.horizontal, 12)
+                .frame(height: 38)
+                .liquidGlass(cornerRadius: 19,
+                             tint: mode == .draw ? Theme.mint : nil,
+                             interactive: true)
             }
-            .frame(maxWidth: 320)
-        .frame(maxWidth: .infinity, alignment: .center)
+            .accessibilityLabel(mode == .draw ? "完成涂鸦" : "涂鸦")
+        }
         .opacity(0.92)
     }
 
@@ -356,8 +507,76 @@ struct Car3DPage: View {
         .frame(maxWidth: .infinity, alignment: .center)
     }
 
+    private var skinRow: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("皮肤").font(.caption).foregroundColor(overlaySub)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    ForEach(carSkins) { skin in
+                        Button { skinIndex = skin.id } label: {
+                            VStack(spacing: 4) {
+                                RoundedRectangle(cornerRadius: 10)
+                                    .fill(LinearGradient(
+                                        colors: skin.preview,
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing))
+                                    .frame(width: 52, height: 34)
+                                    .overlay(RoundedRectangle(cornerRadius: 10)
+                                        .stroke(skinIndex == skin.id
+                                                ? Theme.mint
+                                                : overlaySub.opacity(0.45),
+                                                lineWidth: skinIndex == skin.id
+                                                    ? 2.5 : 1))
+                                Text(skin.name).font(.caption2)
+                                    .foregroundColor(skinIndex == skin.id
+                                                     ? overlayInk : overlaySub)
+                            }
+                        }
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+        }
+    }
+
+    private var customImageControls: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                Button {
+                    customNote = "正在生成车图…"
+                    saveToken += 1
+                } label: {
+                    Label("保存为我的车图", systemImage: "photo.badge.checkmark")
+                        .font(.caption.weight(.semibold))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 12).padding(.vertical, 8)
+                        .background(Theme.mint, in: Capsule())
+                }
+                if customExists {
+                    Button {
+                        CustomCarImage.delete(isT5: Prefs.isT5)
+                        customExists = false
+                        customNote = "已恢复默认车图"
+                        WidgetCenter.shared.reloadTimelines(ofKind: "WCarWidget")
+                    } label: {
+                        Text("恢复默认车图").font(.caption)
+                            .foregroundColor(overlayInk)
+                            .padding(.horizontal, 12).padding(.vertical, 8)
+                            .background(overlayInk.opacity(0.10), in: Capsule())
+                    }
+                }
+                Spacer()
+            }
+            if !customNote.isEmpty {
+                Text(customNote).font(.caption2).foregroundColor(overlaySub)
+            }
+        }
+    }
+
     private var brushControls: some View {
         VStack(alignment: .leading, spacing: 10) {
+            skinRow
+            customImageControls
             HStack(spacing: 12) {
                 ForEach(Array(brushColors.enumerated()), id: \.offset) { i, c in
                     Button { brushIndex = i } label: {
@@ -504,9 +723,12 @@ struct CarSceneView: UIViewRepresentable {
     var charging: Bool
     var soc: Double? = nil
     var clearToken: Int
+    var skinIndex: Int = 0
+    var saveToken: Int = 0
     var onPartTap: (String, CGPoint) -> Void
     var onWindowSwipe: (Bool, CGPoint) -> Void
     var onGraffitiSaved: () -> Void
+    var onCustomImageSaved: (Bool) -> Void = { _ in }
 
     func makeCoordinator() -> CarSceneCoordinator {
         // 复用缓存的 coordinator/scene：主页空闲时已预热建好，
@@ -573,10 +795,12 @@ enum CarSceneCache {
         let cached = obtain()
         cached.view.frame = UIScreen.main.bounds
         cached.coordinator.attach(view: cached.view, clearToken: 0)
+        let skinIndex = defaults.object(forKey: "car3d.skin.v1") as? Int ?? 0
         cached.coordinator.apply(CarSceneView(
             paint: paint, background: background, systemDark: systemDark,
             mode: .viewControl, brushIndex: 0, brushSize: 8, sticker: nil,
             locked: true, windowOpen: false, charging: false, clearToken: 0,
+            skinIndex: skinIndex,
             onPartTap: { _, _ in }, onWindowSwipe: { _, _ in },
             onGraffitiSaved: {}))
         // 预渲染一帧：prepare 预编译 shader/上传贴图，snapshot 走完整
@@ -619,6 +843,8 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
 
     private var props: CarSceneView?
     private var lastClearToken = 0
+    private var lastSaveToken = 0
+    private var appliedSkinIndex: Int?
     /// 已应用的背景档位/车漆：apply 每次 SwiftUI 更新都会被调用，
     /// 背景/车漆没变就不能重生成渐变图、重设场景背景（以前每帧都生成
     /// 2 张 512x256 渐变图，是进页卡顿的一部分）
@@ -751,15 +977,28 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         // 车漆没变不重设材质（apply 每次 SwiftUI 更新都会进来）
         var r: CGFloat = 1, g: CGFloat = 1, b: CGFloat = 1, a: CGFloat = 1
         p.paint.ui.getRed(&r, green: &g, blue: &b, alpha: &a)
-        let paintKey = "\(p.paint.id)"
+        let paintKey = "\(p.paint.id)-\(p.skinIndex)"
         if appliedPaintKey != paintKey {
             appliedPaintKey = paintKey
             bodyMaterial.multiply.contents = UIColor(
                 red: min(r / 0.94, 1), green: min(g / 0.94, 1),
                 blue: min(b / 0.94, 1), alpha: 1)
-            bodyMaterial.roughness.contents = p.paint.roughness
-            bodyMaterial.metalness.contents = p.paint.metalness
-            bodyMaterial.clearCoatRoughness.contents = p.paint.clearCoatRoughness
+            // 皮肤图案自带颜色：材质参数统一成清漆膜面质感；
+            // 原车漆走每色独立参数（星钻黑压反射等）
+            if p.skinIndex > 0 {
+                bodyMaterial.roughness.contents = 0.30
+                bodyMaterial.metalness.contents = 0.10
+                bodyMaterial.clearCoatRoughness.contents = 0.04
+            } else {
+                bodyMaterial.roughness.contents = p.paint.roughness
+                bodyMaterial.metalness.contents = p.paint.metalness
+                bodyMaterial.clearCoatRoughness.contents = p.paint.clearCoatRoughness
+            }
+        }
+        if appliedSkinIndex != p.skinIndex {
+            appliedSkinIndex = p.skinIndex
+            bodyMaterial.setValue(NSNumber(value: Float(p.skinIndex)),
+                                  forKey: "skinId")
         }
         // 环境反射按车漆倍率：星钻黑压低才黑得正，不被背景染成蓝灰
         scene.lightingEnvironment.intensity = envBaseIntensity * p.paint.envScale
@@ -795,6 +1034,140 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             saveGraffiti()
         }
         lastClearToken = p.clearToken
+        if !first && p.saveToken != lastSaveToken {
+            let callback = p.onCustomImageSaved
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { callback(false); return }
+                callback(self.saveCustomCarImage())
+            }
+        }
+        lastSaveToken = p.saveToken
+    }
+
+    // MARK: 保存为我的车图（离屏渲染 + 透明抠图 + 自动裁剪）
+
+    /// 按主页车图角度（左前 45°微俯）离屏渲染当前车模（皮肤+涂鸦+车漆），
+    /// 黑白双背景差分抠出透明底，自动裁到车身范围存 App Group，
+    /// 主页/小组件优先显示。渲染期间隐藏地面/停车线/充电灯，
+    /// 保留车底柔影；完事恢复场景与相机，用户当前视角不受影响。
+    private func saveCustomCarImage() -> Bool {
+        let isT5 = Prefs.isT5
+        let size = CGSize(width: 1320, height: 700)
+        // 暂存并切到主页角度
+        let savedYaw = yaw, savedPitch = pitch, savedDistance = distance
+        yaw = Self.homeYaw; pitch = 0.22; distance = 8.8
+        updateCamera()
+        let groundNodes = scene.rootNode.childNodes.filter { $0.name == "ground" }
+        groundNodes.forEach { $0.isHidden = true }
+        let chargeWasHidden = chargeLight?.isHidden ?? true
+        chargeLight?.isHidden = true
+        let savedBackground = scene.background.contents
+        defer {
+            scene.background.contents = savedBackground
+            groundNodes.forEach { $0.isHidden = false }
+            chargeLight?.isHidden = chargeWasHidden
+            yaw = savedYaw; pitch = savedPitch; distance = savedDistance
+            updateCamera()
+        }
+        let renderer = SCNRenderer(device: nil, options: nil)
+        renderer.scene = scene
+        renderer.pointOfView = cameraNode
+        func render(on bg: UIColor) -> UIImage? {
+            scene.background.contents = bg
+            return renderer.snapshot(atTime: 0, with: size,
+                                     antialiasingMode: .multisampling4X)
+        }
+        guard let onBlack = render(on: .black),
+              let onWhite = render(on: .white),
+              let cut = Self.alphaCutout(black: onBlack, white: onWhite),
+              let trimmed = Self.trimTransparent(cut)
+        else { return false }
+        let ok = CustomCarImage.save(trimmed, isT5: isT5)
+        WidgetCenter.shared.reloadTimelines(ofKind: "WCarWidget")
+        return ok || CustomCarImage.exists(isT5: isT5)
+    }
+
+    /// 差分抠图：同一画面黑/白底各渲一遍，
+    /// alpha = 1 - (白底图 - 黑底图)，前景色 = 黑底图 / alpha。
+    /// 不依赖渲染器是否输出透明通道，边缘半透明像素也准。
+    private static func alphaCutout(black: UIImage, white: UIImage) -> UIImage? {
+        guard let bImg = black.cgImage, let wImg = white.cgImage,
+              bImg.width == wImg.width, bImg.height == wImg.height
+        else { return nil }
+        let w = bImg.width, h = bImg.height
+        func pixels(_ img: CGImage) -> [UInt8]? {
+            var buf = [UInt8](repeating: 0, count: w * h * 4)
+            guard let ctx = CGContext(
+                data: &buf, width: w, height: h, bitsPerComponent: 8,
+                bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            else { return nil }
+            // Quartz 坐标翻转：不翻读出的像素行序是倒的，成图会上下颠倒
+            ctx.translateBy(x: 0, y: CGFloat(h))
+            ctx.scaleBy(x: 1, y: -1)
+            ctx.draw(img, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return buf
+        }
+        guard let bp = pixels(bImg), let wp = pixels(wImg) else { return nil }
+        var out = [UInt8](repeating: 0, count: w * h * 4)
+        for i in stride(from: 0, to: w * h * 4, by: 4) {
+            // 三通道差取最大估 alpha（彩色边缘不漏）
+            let d = max(Int(wp[i]) - Int(bp[i]),
+                        Int(wp[i + 1]) - Int(bp[i + 1]),
+                        Int(wp[i + 2]) - Int(bp[i + 2]))
+            let a = max(0, min(255, 255 - d))
+            out[i + 3] = UInt8(a)
+            if a > 0 {
+                // 输出预乘格式，与 CGContext premultipliedLast 一致：
+                // 黑底图本身就是前景*alpha，直接用
+                out[i] = bp[i]; out[i + 1] = bp[i + 1]; out[i + 2] = bp[i + 2]
+            }
+        }
+        guard let ctx = CGContext(
+            data: &out, width: w, height: h, bitsPerComponent: 8,
+            bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let cg = ctx.makeImage()
+        else { return nil }
+        return UIImage(cgImage: cg)
+    }
+
+    /// 自动裁剪到不透明像素范围（留 2% 边距），长边压到 990px 优化体积
+    private static func trimTransparent(_ image: UIImage) -> UIImage? {
+        guard let cg = image.cgImage else { return nil }
+        let w = cg.width, h = cg.height
+        var buf = [UInt8](repeating: 0, count: w * h * 4)
+        guard let ctx = CGContext(
+            data: &buf, width: w, height: h, bitsPerComponent: 8,
+            bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return nil }
+        ctx.translateBy(x: 0, y: CGFloat(h))
+        ctx.scaleBy(x: 1, y: -1)
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        var minX = w, minY = h, maxX = -1, maxY = -1
+        for y in 0..<h {
+            for x in 0..<w where buf[(y * w + x) * 4 + 3] > 8 {
+                if x < minX { minX = x }
+                if x > maxX { maxX = x }
+                if y < minY { minY = y }
+                if y > maxY { maxY = y }
+            }
+        }
+        guard maxX >= minX, maxY >= minY else { return nil }
+        let padX = Int(Double(maxX - minX) * 0.02) + 4
+        let padY = Int(Double(maxY - minY) * 0.02) + 4
+        let rect = CGRect(x: max(0, minX - padX), y: max(0, minY - padY),
+                          width: min(w, maxX + padX + 1) - max(0, minX - padX),
+                          height: min(h, maxY + padY + 1) - max(0, minY - padY))
+        guard let cropped = cg.cropping(to: rect) else { return nil }
+        let scale = min(1.0, 990.0 / Double(cropped.width))
+        if scale >= 1 { return UIImage(cgImage: cropped) }
+        let newSize = CGSize(width: Double(cropped.width) * scale,
+                             height: Double(cropped.height) * scale)
+        return UIGraphicsImageRenderer(size: newSize).image { _ in
+            UIImage(cgImage: cropped).draw(in: CGRect(origin: .zero, size: newSize))
+        }
     }
 
     private func gradientImage(
@@ -940,7 +1313,7 @@ floorMaterial.diffuse.contents = UIColor.black
         let disc = SCNCylinder(radius: 1.0, height: 0.005)
         disc.materials = [shadowMat]
         let shadow = SCNNode(geometry: disc)
-        shadow.name = "ground"
+        shadow.name = "carShadow" // 保存车图时保留柔影，地面/停车线才隐藏
         shadow.position = SCNVector3(0, 0.006, 0)
         shadow.scale = SCNVector3(2.55, 1, 1.12)
         scene.rootNode.addChildNode(shadow)
@@ -1159,7 +1532,15 @@ floorMaterial.diffuse.contents = UIColor.black
         modelNode.childNodes.forEach { $0.removeFromParentNode() }
         mirrorL = nil; mirrorR = nil; chargeLight = nil
         bodyMaterial = CarModelData.bodyMaterial() // PBR清漆展厅漆面
+        // 皮肤着色器挂车漆材质（后视镜共用同一材质实例，皮肤一起上）
+        bodyMaterial.shaderModifiers = [
+            .geometry: CarSkinShader.geometry,
+            .surface: CarSkinShader.surface,
+        ]
+        bodyMaterial.setValue(NSNumber(value: Float(props?.skinIndex ?? 0)),
+                              forKey: "skinId")
         appliedPaintKey = nil // 新材质实例，强制 apply 重设车漆乘色
+        appliedSkinIndex = props?.skinIndex
         if Self.cachedGeometry[isT5] == nil {
             Self.cachedGeometry[isT5] = CarModelData.makeGeometry(isT5: isT5)
         }

@@ -354,8 +354,10 @@ struct WCarWidgetView: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 0)
-            if let img = Prefs.isT5 ? CarT5Image.front45
-                : (darkBg ? CarFront45Image.front45Dark : CarFront45Image.front45) {
+            // 用户自制车图（3D 页皮肤/涂鸦保存，App Group）按车型优先
+            if let img = CustomCarImage.load(isT5: Prefs.isT5)
+                ?? (Prefs.isT5 ? CarT5Image.front45
+                    : (darkBg ? CarFront45Image.front45Dark : CarFront45Image.front45)) {
                 Image(uiImage: img)
                     .resizable()
                     .scaledToFit()

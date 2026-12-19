@@ -73,6 +73,7 @@ targets:
       - path: Shared/Snapshot.swift
       - path: Shared/CarFront45Image.swift
       - path: Shared/CarT5Image.swift
+      - path: Shared/CustomCarImage.swift
       - path: Shared/TrunkIcon.swift
       - path: Sources/Api.swift
       - path: Sources/Config.swift
