@@ -1454,28 +1454,11 @@ struct ChargePage: View {
             }.padding(.horizontal, 16).padding(.vertical, 12)
         }
         .background {
-            // B 点阵：深色蓝灰石板底（贴视频），浅色纯白+舞台内深色面板；
-            // C 剪影：去掉原五段背景光影动画，中性底+整页扫光（见 overlay）；
-            // 未开特效纯色。演示时颜色跟演示电量走。
-            if fxOn && fxStyle == "silhouette" && scheme == .light {
-                // 浅色融合：白底向当前电量段色淡染，扫光与背景同色不发白发脏
-                LinearGradient(colors: [Theme.bg,
-                                        ChargeStage.accent(soc: displaySoc, scheme: scheme).opacity(0.10),
-                                        Theme.bg],
-                               startPoint: .top, endPoint: .bottom).ignoresSafeArea()
-            } else if fxOn && fxStyle == "silhouette" {
-                Theme.bg.ignoresSafeArea()
-            } else if fxOn {
+            // B/C 都用原五段背景光影动画（C 回最开始的剪影扫光，不再整页扫光）
+            if fxOn {
                 ChargeBgLight(soc: displaySoc).ignoresSafeArea()
             } else {
                 Theme.bg.ignoresSafeArea()
-            }
-        }
-        .overlay {
-            // C 整页扫光：同一道斜光带扫过整页（背景/数字/车身/卡片同步），
-            // 颜色跟电量五段，演示时跟演示电量红→绿过渡
-            if fxOn && fxStyle == "silhouette" {
-                ChargePageSweep(soc: displaySoc).ignoresSafeArea()
             }
         }
         .refreshable { await state.refresh() }
@@ -1629,7 +1612,7 @@ struct ChargeContentView: View {
             Text("充电特效").font(.subheadline).foregroundColor(Theme.ink3)
             Picker("充电特效", selection: $fxStyle) {
                 Text("点阵地面").tag("dots")
-                Text("整页扫光").tag("silhouette")
+                Text("剪影扫光").tag("silhouette")
             }
             .pickerStyle(.segmented).frame(width: 168)
             .onChange(of: fxStyle) { v in Prefs.chargeFxStyle = v }
@@ -1910,14 +1893,18 @@ struct ChargeCarAnim: View {
     var fxOn: Bool = false       // 真充电或演示
     var fxStyle: String = "dots" // dots=B点阵地面 / silhouette=C剪影扫光
     var demo: Bool = false
+    private var isDots: Bool { fxOn && fxStyle == "dots" && !Prefs.isT5 }
     private var img: UIImage? {
-        Prefs.isT5 ? CarT5Image.side
-            : ((plugged || charging || demo) ? (CarChargeImage.plugged ?? CarImages.side) : CarImages.side)
+        if Prefs.isT5 { return CarT5Image.side }
+        // 点阵款用 Yard 新图（左前45°插枪+充电桩，车底阴影已去掉、点阵替代）；
+        // 剪影扫光/未开特效用原来那张侧面插枪图
+        if isDots { return CarChargeImage.dots45 ?? CarChargeImage.plugged ?? CarImages.side }
+        return (plugged || charging || demo) ? (CarChargeImage.plugged ?? CarImages.side) : CarImages.side
     }
     /// 100% 三位数+百分号比两位数宽，车图收窄到 170 让开百分号；
     /// 两位数时保持 204 原尺寸。跨到满电时平滑收窄，不硬跳。
     private var carWidth: CGFloat { soc >= 99.5 ? 170 : 204 }
-    private var carHeight: CGFloat { carWidth * 70 / 204 }
+    private var carHeight: CGFloat { isDots ? carWidth * 283 / 660 : carWidth * 70 / 204 }
     private var accent: Color { ChargeStage.accent(soc: soc, scheme: scheme) }
     var body: some View {
         Group {
@@ -1935,7 +1922,7 @@ struct ChargeCarAnim: View {
                         carLayer(img)
                         // 倒影：垂直翻转+渐隐+轻微模糊（点阵款下倒影压淡，不和点阵打架；
                         // T5 侧面图自带地面阴影，不再叠倒影免得影子翻上去）
-                        if !Prefs.isT5 {
+                        if !Prefs.isT5 && !isDots {
                         Image(uiImage: img).resizable().aspectRatio(contentMode: .fit)
                             .frame(width: carWidth, height: carHeight)
                             .scaleEffect(x: 1, y: -1)
@@ -1957,18 +1944,32 @@ struct ChargeCarAnim: View {
         let base = Image(uiImage: img).resizable().aspectRatio(contentMode: .fit)
             .frame(width: carWidth, height: carHeight)
             // T5 侧面图保留原图地面阴影，整图不渐隐；S5 带影图底部渐隐融进倒影
-            .mask(Prefs.isT5
+            .mask((Prefs.isT5 || isDots)
                   ? LinearGradient(colors: [.black, .black],
                                    startPoint: .top, endPoint: .bottom)
                   : LinearGradient(colors: [.black, .black, .clear],
                                    startPoint: .top, endPoint: .bottom))
         if fxOn && fxStyle == "silhouette" {
-            // C 扫光：车保持原图白色光泽不压黑，只加同段色柔光晕，整页扫光同步扫过
+            // C 回最开始那种：原车图压暗成剪影+同段色光晕，一道轮廓光周期扫过车身
             TimelineView(.animation(minimumInterval: 1.0 / 30)) { ctx in
                 let t = ctx.date.timeIntervalSinceReferenceDate
+                let phase = t.truncatingRemainder(dividingBy: 4.5) / 4.5
                 let breathe = 0.5 + 0.5 * sin(t * 2 * .pi / 6.5)
-                base.shadow(color: accent.opacity((scheme == .dark ? 0.30 : 0.18) + 0.08 * breathe),
-                            radius: scheme == .dark ? 14 : 9)
+                base
+                    .colorMultiply(Color(red: 0.16, green: 0.17, blue: 0.19))
+                    .shadow(color: accent.opacity((scheme == .dark ? 0.45 : 0.30) + 0.10 * breathe),
+                            radius: scheme == .dark ? 16 : 11)
+                    .overlay {
+                        LinearGradient(colors: [.clear, accent.opacity(0.85),
+                                                Color.white.opacity(0.55), accent.opacity(0.85), .clear],
+                                       startPoint: .leading, endPoint: .trailing)
+                            .frame(width: carWidth * 0.42, height: carHeight * 1.7)
+                            .rotationEffect(.degrees(18))
+                            .offset(x: -carWidth * 0.85 + phase * carWidth * 1.7)
+                            .blendMode(.screen)
+                            .mask(Image(uiImage: img).resizable().aspectRatio(contentMode: .fit)
+                                    .frame(width: carWidth, height: carHeight))
+                    }
             }
         } else {
             base
@@ -2012,38 +2013,6 @@ struct ChargeDotMatrix: View {
                 }
             }
         }
-    }
-}
-
-/// C 整页扫光：一道斜向光带同一相位扫过整个充电页，
-/// 背景/数字/车身/控件/功率图/数据卡同步被扫到；4.5秒一周期，
-/// 起止都在页面外循环无跳变；颜色跟电量五段（演示跟演示电量）。
-struct ChargePageSweep: View {
-    @Environment(\.colorScheme) private var scheme
-    var soc: Double
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30)) { ctx in
-            GeometryReader { geo in
-                let t = ctx.date.timeIntervalSinceReferenceDate
-                let phase = t.truncatingRemainder(dividingBy: 4.5) / 4.5
-                let accent = ChargeStage.accent(soc: soc, scheme: scheme)
-                let w = geo.size.width, h = geo.size.height
-                LinearGradient(
-                    colors: [.clear,
-                             accent.opacity(scheme == .dark ? 0.05 : 0.04),
-                             accent.opacity(scheme == .dark ? 0.16 : 0.09),
-                             Color.white.opacity(scheme == .dark ? 0.07 : 0.03),
-                             accent.opacity(scheme == .dark ? 0.16 : 0.09),
-                             accent.opacity(scheme == .dark ? 0.05 : 0.04),
-                             .clear],
-                    startPoint: .leading, endPoint: .trailing)
-                    .frame(width: w * 0.55, height: h * 1.6)
-                    .rotationEffect(.degrees(16))
-                    .position(x: -w * 0.45 + phase * w * 1.9, y: h / 2)
-                    .blendMode(scheme == .dark ? .screen : .normal)
-            }
-        }
-        .allowsHitTesting(false)
     }
 }
 
