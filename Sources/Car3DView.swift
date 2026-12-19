@@ -428,7 +428,6 @@ struct Car3DPage: View {
     @State private var sticker: String?
     @State private var graffitiNote = ""
     @State private var clearToken = 0
-    @State private var showBackgroundMenu = false
 
     enum ConfirmKind: Identifiable {
         case lockToggle, window(Bool), trunk
@@ -463,10 +462,6 @@ struct Car3DPage: View {
     // 整页沉浸：车模全屏铺满（背景展台全屏），隐藏导航栏与底部标签栏，
     // 返回 / 模式 / 颜色 / 状态芯片全部液态玻璃悬浮在车模上。
     var body: some View {
-        // 不用根 GeometryReader 定框：它按安全区给尺寸，场景层被
-        // 压进安全区内，上下黑边不铺满、宽高比错乱车模横向撕裂
-        // （v1.1.45 实机）。场景恢复 35 版全屏 ignoresSafeArea，
-        // 光带/控件各自裁剪不限场景。
         ZStack {
             // 五段光影：复用充电页整页光影（同配色/同漂移呼吸动画），
             // SceneKit 背景透明透出这一层，车模/倒影在上层
@@ -516,37 +511,15 @@ struct Car3DPage: View {
                 statusChips.allowsHitTesting(false)
                 bottomPanel
             }
-            // padding 在 frame 内：frame 后再 padding 会把控件层撑得
-            // 比屏幕大一圈，ZStack 跟着超尺寸居中，场景层 frame 被
-            // 拉成非屏宽高比，车模横向拉伸撕裂（v1.1.45/46 实机）
-            .padding(.horizontal, 16)
-            // 顶部排下移到灵动岛下方留间距，不与灵动岛同排
-            .padding(.top, 40)
-            .padding(.bottom, 16)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 12)
             // 悬浮控件（液态玻璃材质）跟随 3D 背景明暗，只覆写这一棵
             // 子树的 colorScheme。不能用 preferredColorScheme：它改的是
             // 整个窗口的明暗，进出转场时主页还露着，会被一起染成深色、
             // 退出后短暂变深再恢复（实测）。
             .environment(\.colorScheme, bgDark ? .dark : .light)
-            if showBackgroundMenu {
-                // 点空白关闭（菜单打开时盖住场景，点任意空白收起）
-                Color.clear
-                    .contentShape(Rectangle())
-                    .onTapGesture { showBackgroundMenu = false }
-                VStack {
-                    HStack {
-                        Spacer()
-                        backgroundMenu
-                    }
-                    Spacer()
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 86)
-                .frame(maxWidth: .infinity, maxHeight: .infinity,
-                       alignment: .top)
-                .environment(\.colorScheme, bgDark ? .dark : .light)
-            }
         }
         // 状态栏不再靠 preferredColorScheme 跟随背景（见上，会染主页）；
         // 整页沉浸直接隐藏，浅色系统+深色背景时也不会黑字压黑底。
@@ -614,22 +587,16 @@ struct Car3DPage: View {
                     .liquidGlassCircle()
             }
             Spacer()
-            // 背景选择：点按钮往下出选项列表滑动选，不再点一下切一个
+            // 背景切换只留小图标，点按循环五档并记住
             Button {
-                showBackgroundMenu.toggle()
+                backgroundIndex = (backgroundIndex + 1)
+                    % Car3DBackground.allCases.count
             } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: background.icon)
-                        .font(.system(size: 13, weight: .semibold))
-                    Text("背景").font(.footnote.weight(.semibold))
-                    Image(systemName: showBackgroundMenu
-                          ? "chevron.up" : "chevron.down")
-                        .font(.system(size: 10, weight: .semibold))
-                }
-                .foregroundColor(overlayInk)
-                .padding(.horizontal, 12)
-                .frame(height: 38)
-                .liquidGlass(cornerRadius: 19, interactive: true)
+                Image(systemName: background.icon)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(overlayInk)
+                    .frame(width: 38, height: 38)
+                    .liquidGlassCircle()
             }
             .accessibilityLabel("背景 · \(background.title)")
             // 涂鸦入口：右侧小按钮（画笔+涂鸦），点进涂鸦状态；
@@ -696,59 +663,13 @@ struct Car3DPage: View {
                 Button { customizeTab = i } label: {
                     Text(title).font(.caption.weight(.semibold))
                         .foregroundColor(customizeTab == i ? .white : overlayInk)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
+                        .padding(.horizontal, 12).padding(.vertical, 6)
                         .background(customizeTab == i
                                     ? Theme.mint : overlayInk.opacity(0.10),
                                     in: Capsule())
                 }
             }
-        }
-    }
-
-    // 背景下拉选项：独立浮层固定高度，缩略色块+名称+选中打勾，
-    // 可滑动点选，选中收起并记住（AppStorage 同原切换）
-    private var backgroundMenu: some View {
-        ScrollView(.vertical, showsIndicators: false) {
-            VStack(spacing: 2) {
-                ForEach(Car3DBackground.allCases) { bg in
-                    backgroundRow(bg)
-                }
-            }
-            .padding(6)
-        }
-        .frame(width: 216, height: 264)
-        .liquidGlass(cornerRadius: 18)
-    }
-
-    private func backgroundRow(_ bg: Car3DBackground) -> some View {
-        let selected: Bool = bg.rawValue == backgroundIndex
-        let pal = bg.palette(systemDark: scheme == .dark)
-        return Button {
-            backgroundIndex = bg.rawValue
-            showBackgroundMenu = false
-        } label: {
-            HStack(spacing: 10) {
-                RoundedRectangle(cornerRadius: 7)
-                    .fill(LinearGradient(
-                        colors: [Color(pal.top), Color(pal.mid), Color(pal.bot)],
-                        startPoint: .top, endPoint: .bottom))
-                    .frame(width: 40, height: 28)
-                    .overlay(RoundedRectangle(cornerRadius: 7)
-                        .stroke(overlaySub.opacity(0.4), lineWidth: 0.5))
-                Text(bg.title).font(.subheadline.weight(.semibold))
-                    .foregroundColor(overlayInk)
-                Spacer()
-                if selected {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundColor(Theme.mint)
-                }
-            }
-            .padding(.horizontal, 10).padding(.vertical, 8)
-            .background(selected ? overlayInk.opacity(0.12) : Color.clear,
-                        in: RoundedRectangle(cornerRadius: 12))
-            .contentShape(Rectangle())
+            Spacer()
         }
     }
 
