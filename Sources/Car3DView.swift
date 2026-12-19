@@ -379,7 +379,7 @@ struct Car3DPage: View {
 
     private var confirmTitle: String {
         switch confirm {
-        case .lockToggle: return (car?.locked ?? true) ? "确认解锁车辆？" : "确认锁车？"
+        case .lockToggle: return state.lockStateStale ? "锁车状态可能不是最新的，确认锁定车辆？" : ((car?.locked ?? true) ? "确认解锁车辆？" : "确认锁车？")
         case .window(let open): return open ? "确认打开车窗？" : "确认关闭车窗？"
         case .trunk: return "确认操作后备箱？请确认车后无障碍物"
         case nil: return ""
@@ -387,7 +387,7 @@ struct Car3DPage: View {
     }
     private var confirmActionTitle: String {
         switch confirm {
-        case .lockToggle: return (car?.locked ?? true) ? "解锁" : "锁车"
+        case .lockToggle: return state.lockStateStale ? "锁定" : ((car?.locked ?? true) ? "解锁" : "锁车")
         case .window(let open): return open ? "开窗" : "关窗"
         case .trunk: return "开后备箱"
         case nil: return "确定"
@@ -398,7 +398,7 @@ struct Car3DPage: View {
         confirm = nil
         switch kind {
         case .lockToggle:
-            let target = !(car?.locked ?? true)
+            let target = state.lockStateStale ? true : !(car?.locked ?? true)
             Task { await state.operate(.lock(target)) }
         case .window(let open):
             Task { await state.operate(.window(open: open)) }

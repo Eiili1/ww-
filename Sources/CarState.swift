@@ -37,6 +37,9 @@ struct CarState: Codable {
     var latitude: Double?
     var longitude: Double?
     var updatedText: String?
+    /// 车辆数据上报时间（statusDataSendTime 解析）；nil=服务端没给/解析不出，
+    /// 锁状态按「不确定」处理，不拿抓取时间冒充车辆上报时间。
+    var reportedAt: Date?
     var rawStatus: String = ""
 
     static func parse(_ json: [String: Any]?) -> CarState {
@@ -164,7 +167,10 @@ struct CarState: Codable {
         if s.latitude == 0 && s.longitude == 0 { s.latitude = nil; s.longitude = nil }
 
         let t = str(["statusDataSendTime", "updateTime", "reportTime"])
-        if !t.isEmpty { s.updatedText = t }
+        if !t.isEmpty {
+            s.updatedText = t
+            s.reportedAt = parseReportTime(t)
+        }
 
         // 舒适状态真值：具名字段（顶层或嵌套对象里都找，键名归一化比对）。
         // 北汽 status 树主要是 S 码，座椅/方向盘 S 码语义未公开核实，不猜；
@@ -235,5 +241,26 @@ struct CarState: Codable {
                 .joined(separator: " ")
         }
         return s
+    }
+
+    /// 解析车辆上报时间：兼容 "yyyy-MM-dd HH:mm:ss"、斜杠/ISO8601、
+    /// 纯数字 epoch 秒/毫秒。解析不出返回 nil（上层按状态不确定处理）。
+    static func parseReportTime(_ text: String) -> Date? {
+        let t = text.trimmingCharacters(in: .whitespaces)
+        if let n = Double(t), n > 0 {
+            // 毫秒 epoch 约 1.7e12，秒 epoch 约 1.7e9
+            return Date(timeIntervalSince1970: n > 1e11 ? n / 1000 : n)
+        }
+        let fmts = ["yyyy-MM-dd HH:mm:ss", "yyyy/MM/dd HH:mm:ss",
+                    "yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd HH:mm"]
+        for f in fmts {
+            let df = DateFormatter()
+            df.locale = Locale(identifier: "en_US_POSIX")
+            df.timeZone = TimeZone(identifier: "Asia/Shanghai")
+            df.dateFormat = f
+            if let d = df.date(from: t) { return d }
+        }
+        let iso = ISO8601DateFormatter()
+        return iso.date(from: t)
     }
 }

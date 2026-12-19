@@ -675,6 +675,7 @@ struct VehiclePage: View {
     @Namespace private var car3DZoom   // 主页车图 → 全屏3D车模 zoom 转场
     // 主页双风格：0=现行大数字，1=旧版卡片（Yard 2026-12-18 要求加回）
     @AppStorage("homeStyle") private var homeStyle = 0
+    @State private var lockChoice = false  // 锁状态过期时明确选锁/解锁
     var body: some View {
         Group {
             if homeStyle == 1 {
@@ -700,6 +701,29 @@ struct VehiclePage: View {
             } else {
                 stopLiveRefresh()
             }
+        }
+        .confirmationDialog("锁车状态可能不是最新的",
+                            isPresented: $lockChoice,
+                            titleVisibility: .visible) {
+            Button("锁定车辆") {
+                Task { await state.operate(.lock(true)) }
+            }
+            Button("解锁车辆", role: .destructive) {
+                Task { await state.operate(.lock(false),
+                                           explicitUnlock: true) }
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("车辆数据\(state.vehicleReportedText.map { "更新于 \($0)，" } ?? "")手动开门/锁车后云端可能还没上报。点锁定只会锁车，不会误解锁；要解锁请明确选解锁。")
+        }
+    }
+    /// 锁钮点按：状态新鲜才按显示取反确认；过期/不确定不取反，
+    /// 弹明确选择（默认动作锁定），防想锁车却发成解锁。
+    private func tapLock(_ car: CarState) {
+        if state.lockStateStale {
+            lockChoice = true
+        } else {
+            confirm = .lock(!(car.locked ?? false))
         }
     }
 
@@ -728,14 +752,17 @@ struct VehiclePage: View {
     /// 经典风格已有锁车/驻车标签，传 showStatus=false 不重复。
     private func liveRefreshLine(showStatus: Bool = true) -> some View {
         HStack(spacing: 5) {
-            Circle().fill(!state.acLiveError.isEmpty ? Color.orange
+            Circle().fill(!state.acLiveError.isEmpty || state.lockStateStale
+                          ? Color.orange
                           : (autoRefresh
                              ? Color(red: 0.16, green: 0.78, blue: 0.45)
                              : Theme.ink3))
                 .frame(width: 6, height: 6)
             Text(!state.acLiveError.isEmpty ? state.acLiveError
-                 : (autoRefresh ? "实时刷新中\(liveUpdatedText)"
-                                : "手动刷新\(liveUpdatedText)"))
+                 : (state.lockStateStale
+                    ? "车辆数据\(state.vehicleReportedText.map { "更新于 \($0)" } ?? "时间未知") · 状态可能不是最新"
+                    : (autoRefresh ? "实时刷新中\(liveUpdatedText)"
+                                   : "手动刷新\(liveUpdatedText)")))
                 .font(.caption2).foregroundColor(Theme.ink3)
                 .lineLimit(1).minimumScaleFactor(0.85)
                 .layoutPriority(1)
@@ -894,7 +921,7 @@ struct VehiclePage: View {
                     HStack(spacing: 8) {
                         classicChip(icon: car.locked == true
                                         ? "lock.fill" : "lock.open.fill",
-                                    text: car.locked == true ? "已锁车" : "未锁车")
+                                    text: (car.locked == true ? "已锁车" : "未锁车") + (state.lockStateStale ? "·待确认" : ""))
                         classicChip(icon: "parkingsign",
                                     text: (car.speedKmh ?? 0) > 0
                                         ? "行驶中 \(intText(car.speedKmh)) km/h"
@@ -951,11 +978,12 @@ struct VehiclePage: View {
     private func classicControls(_ car: CarState) -> some View {
         classicCard {
             HStack(spacing: 12) {
-                classicBtn(title: car.locked == true ? "已锁" : "未锁",
+                classicBtn(title: state.lockStateStale ? "锁车"
+                               : (car.locked == true ? "已锁" : "未锁"),
                            icon: car.locked == true
                                ? "lock.fill" : "lock.open.fill",
-                           on: car.locked == true) {
-                    confirm = .lock(!(car.locked ?? false))
+                           on: car.locked == true && !state.lockStateStale) {
+                    tapLock(car)
                 }
                 classicBtn(title: "空调", icon: "fan.fill",
                            on: car.acOn == true) {
@@ -1125,7 +1153,9 @@ struct VehiclePage: View {
     /// 实时刷新行右侧状态：锁车/驻车（原标题下单独一行已并入）
     private func headerStatus(_ car: CarState) -> String {
         // 更新时间由下方「实时刷新中」行显示（带秒），这里不重复
-        let parts = [car.locked == true ? "已锁车" : "未锁车",
+        let lockText = (car.locked == true ? "已锁车" : "未锁车")
+            + (state.lockStateStale ? "（待确认）" : "")
+        let parts = [lockText,
                      (car.speedKmh ?? 0) > 0
                         ? "行驶中 \(intText(car.speedKmh)) km/h" : "已驻车"]
         return parts.joined(separator: " · ")
@@ -1198,10 +1228,12 @@ struct VehiclePage: View {
     private func controlRow(_ car: CarState) -> some View {
         GlassGroup {
         HStack(spacing: 0) {
-            roundBtn(title: "车锁", sub: car.locked == true ? "已锁" : "未锁",
+            roundBtn(title: "车锁",
+                     sub: state.lockStateStale ? "待确认"
+                         : (car.locked == true ? "已锁" : "未锁"),
                      icon: car.locked == true ? "lock.fill" : "lock.open.fill",
-                     on: car.locked == true) {
-                confirm = .lock(!(car.locked ?? false))
+                     on: car.locked == true && !state.lockStateStale) {
+                tapLock(car)
             }
             roundBtn(title: "空调", sub: car.acOn == true ? "开启" : "关闭",
                      icon: "fan.fill", on: car.acOn == true) {
@@ -2922,6 +2954,8 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.1.31", "2026-12-19",
+         "问题：停车下车后车实际没锁，软件还显示已锁车，刷新也不变；这时点锁钮会按显示取反发成解锁，要再点一次才锁上。\n改法：车辆数据超过3分钟没上报就标「状态可能不是最新/待确认」，锁钮点下去不再取反，而是明确选锁定或解锁；小组件状态过期时点锁钮只发锁车。锁车回执成功后多回读几次确认，上报没追上如实提示待更新。\n原理：云端车况是车辆上报的缓存，手动开门后没上报新状态时刷新拿到的还是旧值；以前软件不看上报时间、还按旧状态取反。现在用车辆上报时间判断新旧，不确定时只做无害的锁车，解锁必须明确选择。"),
         ("v1.1.30", "2026-12-19",
          "问题：准备分享给车友试用，但裸 IPA 发出去就能被转发重签，谁都能用。\n改法：加分享授权——登录后要激活才能进主界面，一人一车一码，码绑这台车的 VIN 并带到期日；授权编号和到期日在「更多→外观与关于」常显，截图能溯源；小组件/快捷指令控车前同查，没激活控不了车。\n原理：激活码是作者私钥签名的，App 里只有公钥只能验真伪、造不出码，改编号/到期日签名就失效；被停用的编号联网拉名单拦截，断网用缓存不锁正常用户。如实说：防普通转发和随手改码，防不住高手改包删校验。"),
         ("v1.1.29", "2026-12-19",

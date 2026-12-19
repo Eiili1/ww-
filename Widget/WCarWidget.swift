@@ -387,9 +387,9 @@ struct WCarWidgetView: View {
         else if let v = snap.speedKmh, v > 1 {
             s = "行驶中 \(Int(v.rounded())) km/h"
         } else { s = "已驻车" }
-        s += snap.locked == true ? " · 已锁车" : " · 未锁车"
+        s += (snap.locked == true ? " · 已锁车" : " · 未锁车") + (snap.lockStateStale ? "（待确认）" : "")
         if snap.acOn == true { s += " · 空调开" }
-        if let t = snap.updatedAt {
+        if let t = snap.vehicleReportedAt ?? snap.updatedAt {
             let f = DateFormatter()
             f.dateFormat = "HH:mm"
             s += " · 更新于 \(f.string(from: t))"
@@ -472,7 +472,7 @@ struct WCarWidgetView: View {
             iconButton(key: "lock",
                        icon: snap.locked == true ? "lock.fill" : "lock.open.fill",
                        active: snap.locked == true || isPending("lock"),
-                       intent: LockCarIntent(lock: snap.locked != true))
+                       intent: LockCarIntent(lock: snap.lockStateStale ? true : snap.locked != true))
         }
     }
 

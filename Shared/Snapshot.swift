@@ -24,6 +24,9 @@ struct CarSnapshot: Codable, Equatable {
     var lastAction: String?
     var lastActionAt: Date?
     var updatedAt: Date?
+    /// 车辆数据上报时间（statusDataSendTime）：判断锁状态是否过期用。
+    /// updatedAt 是快照写入时间，不能拿它判断车辆状态新不新。
+    var vehicleReportedAt: Date?
     /// 单调递增版本号：多候选共享区里取 rev 最大的一份。
     /// 以前按 updatedAt 取最新，小组件乐观更新不改 updatedAt，
     /// 旧共享区里 updatedAt 更新的旧状态会盖掉乐观状态，
@@ -102,5 +105,15 @@ struct CarSnapshot: Codable, Equatable {
         SharedStore.allSuites.forEach { $0.set(d, forKey: Self.key); $0.synchronize() }
         UserDefaults.standard.set(d, forKey: Self.key)
         UserDefaults.standard.synchronize()
+    }
+}
+
+extension CarSnapshot {
+    /// 锁状态是否不可信：没锁状态、没车辆上报时间、或上报超过 3 分钟。
+    /// 不可信时小组件点锁钮只能发锁车，绝不按旧状态取反发解锁
+    /// （实测：车已手动解锁、云端还报已锁，点一下反而真解锁）。
+    var lockStateStale: Bool {
+        guard locked != nil, let at = vehicleReportedAt else { return true }
+        return Date().timeIntervalSince(at) > 180
     }
 }

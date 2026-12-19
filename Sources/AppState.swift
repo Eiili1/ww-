@@ -67,6 +67,22 @@ final class AppState: ObservableObject {
     @Published var widgetSyncText = "尚未同步"
     /// 最近一次成功刷新车况的本地时间（与车辆数据时间区分显示）
     @Published var lastRefreshAt: Date?
+    /// 锁状态是否不可信：没数据/没车辆上报时间/上报或抓取超过 3 分钟。
+    /// 云端车况是车辆上报的缓存，手动开门解锁后车辆没上报新状态时，
+    /// 刷新拿到的仍是旧「已锁」——此时按显示取反会把想锁车变成解锁。
+    var lockStateStale: Bool {
+        guard let car, car.locked != nil, let reported = car.reportedAt,
+              let fetched = lastRefreshAt else { return true }
+        let now = Date()
+        return now.timeIntervalSince(reported) > 180
+            || now.timeIntervalSince(fetched) > 180
+    }
+    /// 车辆数据上报时间文案（主页如实显示数据新旧）
+    var vehicleReportedText: String? {
+        guard let at = car?.reportedAt else { return nil }
+        let fmt = DateFormatter(); fmt.dateFormat = "HH:mm"
+        return fmt.string(from: at)
+    }
     /// 原始状态码全量探取结果（校准座椅/方向盘同步用，原始码页手动触发）
     @Published var rawProbeText = ""
     @Published var rawProbing = false
@@ -259,6 +275,9 @@ final class AppState: ObservableObject {
     private func normalizedForDisplay(_ snap: CarSnapshot) -> CarSnapshot {
         var c = normalizedForSave(snap)
         c.controlGuardValues = nil; c.controlGuardUntil = nil
+        // 上报时间每次刷新都变：只落盘供小组件判过期，不触发 reload
+        // 耗 WidgetKit 预算（过期标记靠 timeline 自然刷新跟上）
+        c.vehicleReportedAt = nil
         return c
     }
 
@@ -336,6 +355,7 @@ final class AppState: ObservableObject {
             snap.rangeKm = state.rangeKm.map { $0.rounded() }
             snap.odoKm = state.odoKm.map { $0.rounded() }
             snap.locked = state.locked
+            snap.vehicleReportedAt = state.reportedAt
             snap.acOn = state.acOn; snap.windowOpen = state.windowOpen
             snap.charging = state.charging
             snap.speedKmh = state.speedKmh.map { $0.rounded() }
@@ -697,7 +717,17 @@ final class AppState: ObservableObject {
     private var inFlight: Set<String> = []
 
     @discardableResult
-    func operate(_ control: ArcApi.Control) async -> Bool {
+    func operate(_ control: ArcApi.Control,
+                 explicitUnlock: Bool = false) async -> Bool {
+        // 安全兜底：非明确解锁意图时，锁状态过期/不确定绝不发解锁。
+        // 界面锁钮是按显示状态取反的，显示已锁但实际已手动解锁时，
+        // 取反会真解锁；改发锁车（已锁再锁无害），并明说状态待确认。
+        var control = control
+        var staleLockNote = false
+        if case .lock(false) = control, !explicitUnlock, lockStateStale {
+            control = .lock(true)
+            staleLockNote = true
+        }
         // 分享授权门禁（与主界面/小组件/快捷指令同查，防绕过界面直发指令）
         guard LicenseCore.isAuthorized else {
             errorText = "还没激活：\(LicenseCore.unauthorizedMessage)"
@@ -737,7 +767,9 @@ final class AppState: ObservableObject {
         let prevSnap = CarSnapshot.load()
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         errorText = ""
-        statusText = "\(control.name)：已发送，执行中…"
+        statusText = staleLockNote
+            ? "锁车状态不是最新的，正在确认锁车…"
+            : "\(control.name)：已发送，执行中…"
         let isComfort: Bool
         switch control {
         case .seatHeat, .seatVent, .wheelHeat: isComfort = true
@@ -930,6 +962,24 @@ final class AppState: ObservableObject {
             // 保护期内云端旧值不会覆盖刚下发的状态
             Task { [weak self] in
                 await self?.refresh(silent: true)
+                // 锁/解锁回执成功后再多回读几次，等车辆上报新状态；
+                // 上报没追上时界面靠保护期显示下发值，并如实提示待更新，
+                // 不拿旧上报冒充已确认。无已知强制上报/唤醒接口，不猜指令。
+                if case .lock(let target) = control {
+                    for delay in [2.0, 5.0, 10.0] {
+                        if self?.car?.locked == target,
+                           self?.lockStateStale == false { break }
+                        try? await Task.sleep(
+                            nanoseconds: UInt64(delay * 1_000_000_000))
+                        await self?.refresh(silent: true)
+                    }
+                    if self?.lockStateStale == true,
+                       self?.errorText.isEmpty == true {
+                        self?.showTransientStatus(
+                            "\(control.name)指令已成功，车辆状态待更新，请看车上实际状态")
+                        return
+                    }
+                }
                 if self?.errorText.isEmpty == true { self?.showTransientStatus(msg) }
             }
             return true

@@ -45,6 +45,13 @@ enum WidgetControl {
 
     static func run(_ control: ArcApi.Control) async throws {
         lightHaptic()
+        // 安全兜底：小组件锁钮按快照状态取反，快照过期时显示已锁
+        // 可能实际已手动解锁，取反发解锁会把车真打开。状态不可信
+        // 时一律改发锁车（已锁再锁无害）；明确解锁走快捷指令/App 内选择。
+        var control = control
+        if case .lock(false) = control, CarSnapshot.load().lockStateStale {
+            control = .lock(true)
+        }
         // 分享授权同查：未激活/过期/错车/被停用，小组件也控不了车
         guard LicenseCore.isAuthorized else {
             record("未激活：打开 W控车完成激活后再试", control: control, ok: false, prev: nil)
