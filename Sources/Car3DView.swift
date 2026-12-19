@@ -11,16 +11,32 @@ struct CarPaint: Identifiable {
     let id: Int
     let name: String
     let ui: UIColor
+    // 每色独立材质参数：粗糙度/金属度/清漆粗糙度/环境反射倍率。
+    // 星钻黑靠压低环境反射黑得正（旧版偏蓝灰是环境反射过强），
+    // 低清漆粗糙度出星钻细闪高光；幻视白带珠光金属感与极狐白纯白区分。
+    let roughness: CGFloat
+    let metalness: CGFloat
+    let clearCoatRoughness: CGFloat
+    let envScale: CGFloat
     var color: Color { Color(uiColor: ui) }
 }
 
-// 2024 款阿尔法 S5 原厂车色
+// 2024 款阿尔法 S5 原厂五色（星云粉/幻视白/星钻黑/极狐白/冰灰）。
+// 官方未公开色号数值，色值按官方宣传图/实车图车身主色采样近似校准，
+// 非官方色号：星钻黑实车深邃纯黑（采样受光面偏蓝灰是天空反射，底色取近黑中性），
+// 星云粉为浅暖粉陶（采样门板约 #C7BAB4 受光，底色略深），冰灰冷灰，
+// 幻视白微蓝紫珠光白，极狐白纯白。
 let carPaints: [CarPaint] = [
-    CarPaint(id: 0, name: "冰灰", ui: UIColor(red: 0.58, green: 0.62, blue: 0.67, alpha: 1)),
-    CarPaint(id: 1, name: "极狐白", ui: UIColor(red: 0.94, green: 0.95, blue: 0.96, alpha: 1)),
-    CarPaint(id: 2, name: "星钻黑", ui: UIColor(red: 0.10, green: 0.11, blue: 0.13, alpha: 1)),
-    CarPaint(id: 3, name: "星云粉", ui: UIColor(red: 0.92, green: 0.72, blue: 0.74, alpha: 1)),
-    CarPaint(id: 4, name: "幻视白", ui: UIColor(red: 0.85, green: 0.88, blue: 0.91, alpha: 1)),
+    CarPaint(id: 0, name: "冰灰", ui: UIColor(red: 0.60, green: 0.65, blue: 0.68, alpha: 1),
+             roughness: 0.32, metalness: 0.55, clearCoatRoughness: 0.06, envScale: 0.9),
+    CarPaint(id: 1, name: "极狐白", ui: UIColor(red: 0.95, green: 0.95, blue: 0.96, alpha: 1),
+             roughness: 0.28, metalness: 0.0, clearCoatRoughness: 0.05, envScale: 1.0),
+    CarPaint(id: 2, name: "星钻黑", ui: UIColor(red: 0.043, green: 0.047, blue: 0.055, alpha: 1),
+             roughness: 0.22, metalness: 0.35, clearCoatRoughness: 0.03, envScale: 0.45),
+    CarPaint(id: 3, name: "星云粉", ui: UIColor(red: 0.83, green: 0.72, blue: 0.68, alpha: 1),
+             roughness: 0.30, metalness: 0.25, clearCoatRoughness: 0.04, envScale: 0.9),
+    CarPaint(id: 4, name: "幻视白", ui: UIColor(red: 0.91, green: 0.93, blue: 0.95, alpha: 1),
+             roughness: 0.24, metalness: 0.15, clearCoatRoughness: 0.03, envScale: 1.05),
 ]
 
 /// 3D 页背景档位（悬浮按钮循环切换，AppStorage 记住）
@@ -187,7 +203,7 @@ struct Car3DPage: View {
             if background == .aurora {
                 ChargeBgLight(soc: car?.soc).ignoresSafeArea()
             }
-            CarSceneView(paint: paint.ui,
+            CarSceneView(paint: paint,
                          background: background,
                          systemDark: scheme == .dark,
                          mode: mode,
@@ -476,7 +492,7 @@ struct Car3DPage: View {
 // MARK: - SceneKit 视图
 
 struct CarSceneView: UIViewRepresentable {
-    var paint: UIColor
+    var paint: CarPaint
     var background: Car3DBackground
     var systemDark: Bool
     var mode: Car3DMode
@@ -558,7 +574,7 @@ enum CarSceneCache {
         cached.view.frame = UIScreen.main.bounds
         cached.coordinator.attach(view: cached.view, clearToken: 0)
         cached.coordinator.apply(CarSceneView(
-            paint: paint.ui, background: background, systemDark: systemDark,
+            paint: paint, background: background, systemDark: systemDark,
             mode: .viewControl, brushIndex: 0, brushSize: 8, sticker: nil,
             locked: true, windowOpen: false, charging: false, clearToken: 0,
             onPartTap: { _, _ in }, onWindowSwipe: { _, _ in },
@@ -607,6 +623,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     /// 背景/车漆没变就不能重生成渐变图、重设场景背景（以前每帧都生成
     /// 2 张 512x256 渐变图，是进页卡顿的一部分）
     private var appliedStyle: String?
+    private var envBaseIntensity: CGFloat = 0.85
     private var appliedPaintKey: String?
     /// 渐变图按档位缓存（深/浅各一份），全进程只生成一次
     private static var gradientCache: [String: UIImage] = [:]
@@ -733,14 +750,19 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         // AI 车模顶点色乘车漆色：与白各半混合，玻璃/轮毂不被压黑。
         // 车漆没变不重设材质（apply 每次 SwiftUI 更新都会进来）
         var r: CGFloat = 1, g: CGFloat = 1, b: CGFloat = 1, a: CGFloat = 1
-        p.paint.getRed(&r, green: &g, blue: &b, alpha: &a)
-        let paintKey = "\(r)-\(g)-\(b)"
+        p.paint.ui.getRed(&r, green: &g, blue: &b, alpha: &a)
+        let paintKey = "\(p.paint.id)"
         if appliedPaintKey != paintKey {
             appliedPaintKey = paintKey
             bodyMaterial.multiply.contents = UIColor(
                 red: min(r / 0.94, 1), green: min(g / 0.94, 1),
                 blue: min(b / 0.94, 1), alpha: 1)
+            bodyMaterial.roughness.contents = p.paint.roughness
+            bodyMaterial.metalness.contents = p.paint.metalness
+            bodyMaterial.clearCoatRoughness.contents = p.paint.clearCoatRoughness
         }
+        // 环境反射按车漆倍率：星钻黑压低才黑得正，不被背景染成蓝灰
+        scene.lightingEnvironment.intensity = envBaseIntensity * p.paint.envScale
         // 背景档位没变不重生成/重设渐变图与地面色
         let style = p.background.resolved(systemDark: p.systemDark)
         // 五段光影随电量段换色：段变了才重设环境图/地面色
@@ -755,7 +777,8 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             // 场景背景透明透出；其余档位用渐变图作背景
             scene.background.contents = style == .aurora ? nil : env
             scene.lightingEnvironment.contents = env
-            scene.lightingEnvironment.intensity = palette.dark ? 0.85 : 0.65
+            envBaseIntensity = palette.dark ? 0.85 : 0.65
+            scene.lightingEnvironment.intensity = envBaseIntensity * p.paint.envScale
             // 地面颜色跟随背景档位，与渐变下部融合
             floorMaterial.diffuse.contents = palette.floor
         }
