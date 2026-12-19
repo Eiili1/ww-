@@ -1899,11 +1899,11 @@ struct ChargeCarAnim: View {
     var fxStyle: String = "dots" // dots=点阵地面 / aurora=五段光影
     var demo: Bool = false
     private var isDots: Bool { fxOn && fxStyle == "dots" && !Prefs.isT5 }
-    /// 未插枪未演示时 S5/T5 共用 Yard 新侧面图（无桩）；插枪/演示各用带桩图
+    /// 未插枪未演示时 S5/T5 各用自家侧面图（无桩）；插枪/演示各用带桩图
     private var isNewSide: Bool { !plugged && !charging && !demo && !isDots }
     private var isPluggedImg: Bool { !isDots && !isNewSide }
     private var img: UIImage? {
-        if Prefs.isT5 { return isNewSide ? CarImages.side : CarT5Image.side }
+        if Prefs.isT5 { return isNewSide ? (CarSideImage.t5Side ?? CarImages.side) : CarT5Image.side }
         // 点阵款用 Yard 新图（左前45°插枪+充电桩，车底阴影已去掉、点阵替代）；
         // 五段光影/未开特效用原来那张侧面插枪图（白色光泽+车底倒影）
         if isDots { return CarChargeImage.dots45 ?? CarChargeImage.plugged ?? CarImages.side }
@@ -1928,13 +1928,16 @@ struct ChargeCarAnim: View {
     }
     private var imgH: CGFloat {
         if isDots { return imgW * 537 / 1120 }
+        // T5 侧面图车身更高（660×245），同宽204时高约76，与插枪图同口径，
+        // 胎底仍落 groundY、车身宽度与 S5 一样，不会因框高被压小
+        if isNewSide && Prefs.isT5 { return 76 * unit }
         return isPluggedImg ? 76 * unit : 70 * unit
     }
     private var imgX: CGFloat { isDots ? carWidth - imgW : 0 }
     private var imgY: CGFloat { groundY - imgH }
     private var variantKey: String {
         if isDots { return "dots" }
-        if isNewSide { return "side" }
+        if isNewSide { return Prefs.isT5 ? "t5side" : "side" }
         return Prefs.isT5 ? "t5plugged" : "plugged"
     }
     private var accent: Color { ChargeStage.accent(soc: soc, scheme: scheme) }
@@ -2848,6 +2851,8 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.1.29", "2026-12-19",
+         "问题：车型选 T5 时，充电页未充电状态显示的还是 S5 侧面图。\n改法：换 Yard 新给的 T5 侧面图，白底抠透明、车底地面影和原图倒影去掉，倒影仍由页面翻转渐隐接上；S5 未充电图不变。\n原理：未插枪状态按车型分开取图，T5 车身更高，按与插枪图相同的 76 高对齐胎底、车身宽度不变，切换车型/充电状态不跳大小。插枪/演示的带桩图、点阵45°图都不动。"),
         ("v1.1.28", "2026-12-19",
          "问题：充电页车图一切换就变大变小——未插枪车大、插枪车缩一圈、点阵车又高还压控件；主页车图轮子下面有白块。\n改法：充电车图改固定舞台，插枪图放大补回充电桩占的宽度，点阵图收窄上移，三张图车身一样宽、胎底落在同一条线，切换只淡入淡出；主页 S5 车图前杠下唇/前后轮胎外/后门槛下的地面高光白楔压成阴影色。\n原理：以前按整图框等宽对齐，三张图里车身占比不同所以跳；现在按车身对齐。主页与小组件共用同一张图一并干净，S5/T5画布同尺寸、主页固定框显示一样大。"),
         ("v1.1.27", "2026-12-19",
