@@ -67,6 +67,11 @@ final class AppState: ObservableObject {
     @Published var widgetSyncText = "尚未同步"
     /// 最近一次成功刷新车况的本地时间（与车辆数据时间区分显示）
     @Published var lastRefreshAt: Date?
+    /// 手动点刷新进行中（按钮转圈明示，区别于静默轮询）
+    @Published var manualRefreshing = false
+    /// 手动刷新结果文案+时间：成功但车辆上报仍旧时明示原因，不假装变绿
+    @Published var manualRefreshNote = ""
+    @Published var manualRefreshNoteAt: Date?
     /// 锁状态是否不可信：没数据/没车辆上报时间/上报或抓取超过 3 分钟。
     /// 云端车况是车辆上报的缓存，手动开门解锁后车辆没上报新状态时，
     /// 刷新拿到的仍是旧「已锁」——此时按显示取反会把想锁车变成解锁。
@@ -579,22 +584,55 @@ final class AppState: ObservableObject {
     /// manual: 用户明确要看真值（主页点刷新/下拉/冷启动）——即使
     /// 静默不弹窗，也走锁车保护真值覆盖+小组件立即同步，
     /// 不回退 v1.1.2「车内手动锁车后刷新立刻同步」修复。
+    @discardableResult
     func refresh(silent: Bool = false, quietFail: Bool = false,
-                 manual: Bool = false) async {
+                 manual: Bool = false) async -> Bool {
         // 用非结构化 Task 跑：下拉刷新松手/切标签/页面消失取消调用方时，
         // 不连带取消网络请求（此前会报 cancelled 且数据时间不更新）
         await Task { @MainActor [weak self] in
             await self?.performRefresh(silent: silent, quietFail: quietFail,
-                                       manual: manual)
+                                       manual: manual) ?? false
         }.value
     }
 
+    /// 主页右上角刷新钮：立即拉取（不等 5 秒轮询），全程有反馈——
+    /// 刷新中按钮转圈，成功振动一次，失败振动区分+文案提示。
+    /// 拉取成功只代表拿到云端缓存；车辆上报时间新鲜状态点变绿，
+    /// 上报仍旧则橙点保留并明示「已刷新，车辆数据更新于 X」，
+    /// 原因是车没上报新数据，不是没刷新——不假装变绿。
+    func manualRefresh() async {
+        guard !manualRefreshing else { return }
+        manualRefreshing = true
+        manualRefreshNote = "正在刷新车况…"
+        manualRefreshNoteAt = Date()
+        // 轮询在途时等它结束再真拉一次：旧版点按直接被吞，像没按一样
+        var waited = 0
+        while refreshing && waited < 100 {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+            waited += 1
+        }
+        let ok = await refresh(silent: true, quietFail: true, manual: true)
+        manualRefreshing = false
+        manualRefreshNoteAt = Date()
+        if ok {
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            if lockStateStale {
+                manualRefreshNote = "已刷新，车辆数据\(vehicleReportedText.map { "更新于 \($0)" } ?? "时间未知") · 车未上报新数据"
+            } else {
+                manualRefreshNote = "已刷新 · 车辆数据最新"
+            }
+        } else {
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
+            manualRefreshNote = "刷新没成功，显示的是上次数据，稍后再试"
+        }
+    }
+
     private func performRefresh(silent: Bool = false, quietFail: Bool = false,
-                                manual: Bool = false) async {
-        guard phase == .ready else { return }
+                                manual: Bool = false) async -> Bool {
+        guard phase == .ready else { return false }
         if refreshing {
             if !silent { statusText = "正在刷新车况…" }
-            return
+            return false
         }
         refreshing = true
         defer { refreshing = false }
@@ -704,11 +742,13 @@ final class AppState: ObservableObject {
             }
             busy = false
             acLiveError = ""
+            return true
         } catch {
             if quietFail {
                 acLiveError = "实时刷新没成功，稍后自动重试（显示的是上次数据）"
                 busy = false
             } else { fail(error) }
+            return false
         }
     }
 
