@@ -30,19 +30,19 @@ struct PartHotspotButton: View {
         Group {
             if spot.id == "trunk" {
                 TrunkIcon(open: false, color: .white)
-                    .frame(width: 15, height: 15)
+                    .frame(width: 12, height: 12)
             } else if spot.id == "window" {
                 WindowIcon(up: windowUp, color: .white)
-                    .frame(width: 15, height: 15)
+                    .frame(width: 12, height: 12)
             } else {
                 Image(systemName: iconName)
             }
         }
-        .font(.system(size: 11, weight: .semibold))
+        .font(.system(size: 9, weight: .semibold))
         .foregroundColor(.white.opacity(0.92))
-        // 视觉直径 30pt 克制不挡车身，透明外框把热区撑到 44pt 好点
-        .frame(width: 30, height: 30)
-        .background(Color.black.opacity(0.32), in: Circle())
+        // 视觉直径 24pt 小而透明不挡车身，透明外框把热区撑到 44pt 好点
+        .frame(width: 24, height: 24)
+        .background(Color.black.opacity(0.22), in: Circle())
         .overlay(Circle().stroke(Color.white.opacity(0.28), lineWidth: 0.8))
         .frame(width: 44, height: 44)
         .contentShape(Rectangle())
