@@ -161,6 +161,12 @@ struct ContentView: View {
     @StateObject private var updater = UpdateChecker()
     @StateObject private var license = LicenseManager()
     @AppStorage("disclaimerAcceptedV1") private var disclaimerAccepted = false
+    /// 更新弹窗只在已登录+已激活+已同意免责声明时展示，
+    /// 未激活/激活页/登录页不弹、不遮挡流程；激活后同次启动内正常弹出。
+    private var showUpdatePrompt: Bool {
+        updater.available != nil && disclaimerAccepted
+            && state.phase == .ready && license.isAuthorized
+    }
     var body: some View {
         ZStack {
             Theme.bg.ignoresSafeArea()
@@ -191,7 +197,17 @@ struct ContentView: View {
                     }
                 }
             }
+            if showUpdatePrompt, let info = updater.available {
+                UpdatePromptView(info: info,
+                                 currentVersionText: updater.currentVersionText,
+                                 onUpdate: { updater.openDownload() },
+                                 onIgnore: { updater.ignoreThisVersion() },
+                                 onClose: { updater.closeThisTime() })
+                    .zIndex(10)
+            }
         }
+        .animation(.spring(response: 0.35, dampingFraction: 0.85),
+                   value: showUpdatePrompt)
         .foregroundColor(Theme.ink)
         .environmentObject(updater)
         .environmentObject(license)
@@ -208,16 +224,6 @@ struct ContentView: View {
         .onChange(of: state.phase) { _ in license.refresh() }
         .onChange(of: disclaimerAccepted) { accepted in
             if accepted { Task { await updater.checkOnLaunch() } }
-        }
-        .alert("发现新版本", isPresented: Binding(
-            get: { updater.available != nil },
-            set: { if !$0 { updater.dismissLater() } })) {
-            Button("立即更新") { updater.openDownload() }
-            Button("稍后", role: .cancel) { updater.dismissLater() }
-        } message: {
-            if let info = updater.available {
-                Text("v\(info.version)\n\(info.notes)")
-            }
         }
         .alert("检查更新", isPresented: Binding(
             get: { updater.manualMessage != nil },
@@ -2991,6 +2997,8 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.1.33", "2026-12-19",
+         "问题：新版发布后要自己去「更多→检查更新」才知道；旧更新弹窗是系统大窗，点「稍后」就再也不提示，想更新时反而找不到。\n改法：冷启动自动检查更新，有新版弹紧凑小卡（版本号+更新说明，说明长可滚动），两个选项——「马上更新」跳下载地址，「本版本不再提示」点了这个版本以后打开不再弹、等更新的版本发布才再弹；也可以点空白处只关这一次，下次打开还会提示。「更多→检查更新」手动点不受「不再提示」影响，照样能更新。已是最新、断网查不到都不弹窗打扰；未激活时不弹、不挡激活流程。\n原理：启动时拉公开版本文件比对 build 号，「不再提示」把该 build 记在本机，冷启动只有新版 build 更大才弹；点空白关闭不记任何东西，所以下次还会弹。本版装上后暂时没有更新版，弹窗要等下一版发布时才能看到。"),
         ("v1.1.32", "2026-12-19",
          "问题：旧 3D 车模前灯/拉手/尾灯一直不对、没验收过，车型选 T5 时 3D 页显示的还是 S5。\n改法：3D 车模整体换成智行车衣工坊的 S5/T5 真模，按车型自动切换，主页小车模同步换；S5 卡钳改绿与实车一致，锁车后视镜真折叠；T5 玻璃改半透明透见内饰、前后灯加自发光，卡钳保持绿（T5 模型无独立镜面部件，锁车不折镜、不假装）。换漆/背景/涂鸦/点车门玻璃车尾控车都保留。\n原理：SceneKit 不能直读 GLB，两个模型离线转换成本软件的内嵌分片格式（材质归 15 类、位置量化+法线压缩），S5 按真车长 4.82 米缩放、后视镜单独分片绑枢轴折叠；几何缓存按车型各一份，切换不串。旧高模分片已从包中移除，包体积不涨反降。实机灯组/玻璃/帧率待确认。\n另修：数据过期点车锁的锁定/解锁弹窗太丑太大、箭头没对准按钮——改紧凑小窗锚定车锁按钮，箭头指按钮、本体在上方不遮胎压底部，锁定/解锁并排，经典页同改。"),
         ("v1.1.31", "2026-12-19",
