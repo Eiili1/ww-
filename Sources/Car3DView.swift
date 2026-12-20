@@ -1327,8 +1327,10 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             guard let grad = CGGradient(
                 colorsSpace: CGColorSpaceCreateDeviceRGB(),
                 colors: colors, locations: locations) else { return }
+            // twin 沿贴图 v 轴排布：地面平面 v 对应车宽方向，
+            // 两团光晕横向跨车尾（此前沿 u 轴排成前后竖列）
             let centers = twin
-                ? [CGPoint(x: 82, y: 128), CGPoint(x: 174, y: 128)]
+                ? [CGPoint(x: 128, y: 82), CGPoint(x: 128, y: 174)]
                 : [CGPoint(x: 128, y: 128)]
             for center in centers {
                 c.drawRadialGradient(grad, startCenter: center, startRadius: 0,
@@ -1386,12 +1388,28 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
                     endCenter: CGPoint(x: 150, y: 128), endRadius: 380,
                     options: [])
             }
+            // 近端渐隐遮罩：贴图左端（靠车头一侧）透明度归零，
+            // 向前约 1/4 处才升满，光束像从车头下漫出来，
+            // 不在前唇下方留一道突兀的白边
+            c.setBlendMode(.destinationIn)
+            let maskColors = [UIColor.clear.cgColor,
+                              UIColor.black.cgColor,
+                              UIColor.black.cgColor] as CFArray
+            if let mask = CGGradient(
+                colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                colors: maskColors, locations: [0, 0.26, 1]) {
+                c.drawLinearGradient(mask,
+                    start: CGPoint(x: 0, y: 128),
+                    end: CGPoint(x: 512, y: 128), options: [])
+            }
         }
         poolFront = SCNNode()
         for side in [-1.0, 1.0] {
             let beam = groundPlane(width: 7.8, depth: 1.7,
                                    image: beamImg, additive: true)
-            beam.position = SCNVector3(5.9, 0.012, Float(side * 0.85))
+            // 起点后移：平面近端藏进车头下方（车头约 x=2.41，
+            // 平面跨 x=1.6…9.4），配合近端渐隐衔接前唇
+            beam.position = SCNVector3(5.5, 0.012, Float(side * 0.85))
             beam.eulerAngles.y = Float(-side * 0.13)
             poolFront.addChildNode(beam)
         }
@@ -1401,9 +1419,10 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             (0, UIColor(red: 1, green: 0.15, blue: 0.1, alpha: 0.36)),
             (1, .clear),
         ], twin: true)
-        poolRear = groundPlane(width: 2.4, depth: 3.4,
+        // 横向贴合车尾：车宽方向（depth）铺开、车长方向收短
+        poolRear = groundPlane(width: 2.2, depth: 3.2,
                                image: rearImg, additive: true)
-        poolRear.position = SCNVector3(-2.8, 0.012, 0)
+        poolRear.position = SCNVector3(-3.0, 0.012, 0)
         scene.rootNode.addChildNode(poolRear)
 
         // 充电口小灯（真实充电状态回显，非原软件功能，保留）
