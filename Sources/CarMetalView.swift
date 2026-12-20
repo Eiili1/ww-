@@ -999,7 +999,7 @@ fileprivate final class CarMetalRenderer: NSObject, MTKViewDelegate {
         // Metal 帧缓冲 y 向下：模型逆时针绕序（NDC y 向上）在帧缓冲
         // 里是顺时针。默认 counterClockwise 会把正面当背面剔掉，
         // 轮辐/玻璃/黑件只剩内表面，显破碎稀疏。
-        encoder.setFrontFacingWinding(.clockwise)
+        encoder.setFrontFacing(.clockwise)
 
         func drawClass(_ cls: Int, pipeline: MTLRenderPipelineState) {
             guard let draw = materials[cls],
