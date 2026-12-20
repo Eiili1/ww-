@@ -2381,78 +2381,69 @@ enum ChargeStage {
     }
 }
 
-/// 竖线光帘（默认充电特效，照 Yard 的 Gemini 效果图）：深蓝底上
-/// 一排竖直细光线垂落、车后辉光、地面反光带；浅色为淡蓝底+蓝线。
-/// 线的亮度随电量走（电量越高光帘越亮，演示爬升时同步变亮），
-/// 每列相位错开缓慢呼吸，不闪烁。未充电不显示（ChargePage 控制）。
+/// 竖线光帘（默认充电特效，参数照 Yard 的 Gemini 代码 s5-charge.html）：
+/// 底色深 #070d16 / 浅 #f4f7fb；光柱 repeating 16pt 一组——2pt 亮线
+/// rgba(34,158,255,.28)（浅 rgba(45,168,255,.26)）+ 14pt 间隙微光
+/// rgba(14,72,148,.06)（浅白 .05）；竖向遮罩顶部 .95→75% 处 .35→底部透明，
+/// 光柱只铺页面上半舞台区；充电/演示时整组 3.2 秒呼吸（透明度 .55↔1、
+/// 纵向拉伸 1↔1.04，ease-in-out），与代码 pillarBreath 一致。
+/// 卡片曲线色照代码用绿 #26c281（浅 #12a16b），不跟光柱蓝。
 struct ChargeCurtainBg: View {
     @Environment(\.colorScheme) private var scheme
     var soc: Double?
+    /// 卡片/曲线强调色（Gemini 代码 --curve-stroke）
     static func accent(scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 0.30, green: 0.70, blue: 1.00)
-                        : Color(red: 0.05, green: 0.45, blue: 0.95)
+        scheme == .dark ? Color(red: 0x26/255, green: 0xc2/255, blue: 0x81/255)
+                        : Color(red: 0x12/255, green: 0xa1/255, blue: 0x6b/255)
     }
     var body: some View {
         GeometryReader { geo in
             TimelineView(.animation(minimumInterval: 1.0 / 30)) { ctx in
                 Canvas { gc, size in
                     let t = ctx.date.timeIntervalSinceReferenceDate
-                    let level = 0.35 + 0.65 * min(max((soc ?? 0) / 100, 0), 1)
-                    // 底：深色深海军蓝渐变 / 浅色淡天蓝渐变
-                    let base = scheme == .dark
-                        ? [Color(red: 0.015, green: 0.045, blue: 0.11),
-                           Color(red: 0.01, green: 0.02, blue: 0.06), .black]
-                        : [Color(red: 0.88, green: 0.94, blue: 1.0),
-                           Color(red: 0.96, green: 0.98, blue: 1.0), .white]
+                    // pillarBreath 3.2s ease-in-out：0.55→1→0.55，scaleY 1→1.04
+                    let phase = (t.truncatingRemainder(dividingBy: 3.2)) / 3.2
+                    let tri = phase < 0.5 ? phase * 2 : (1 - phase) * 2
+                    let eased = tri * tri * (3 - 2 * tri)
+                    let breath = 0.55 + 0.45 * eased
+                    let scaleY = 1.0 + 0.04 * eased
+                    // 底色（代码 --bg）
                     gc.fill(Path(CGRect(origin: .zero, size: size)),
-                            with: .linearGradient(Gradient(colors: base),
-                                                  startPoint: .zero,
-                                                  endPoint: CGPoint(x: 0, y: size.height)))
-                    // 车后辉光（上半部偏右，衬车图）
-                    let glow = CGRect(x: size.width * 0.18, y: size.height * 0.06,
-                                      width: size.width * 0.78, height: size.height * 0.42)
-                    gc.fill(Path(ellipseIn: glow),
-                            with: .radialGradient(
-                                Gradient(colors: [Self.accent(scheme: scheme)
-                                    .opacity((scheme == .dark ? 0.22 : 0.14) * level), .clear]),
-                                center: CGPoint(x: glow.midX, y: glow.midY),
-                                startRadius: 0, endRadius: glow.width / 2))
-                    // 竖线光帘：等距细线，顶部亮、向下渐隐到约 60% 高度；
-                    // 每列亮度由序号伪随机+慢呼吸决定，整幅不齐闪
-                    let spacing: CGFloat = 9
-                    let cols = Int(size.width / spacing) + 1
-                    let topY = size.height * 0.02
-                    let botY = size.height * 0.60
-                    for i in 0...cols {
-                        let x = CGFloat(i) * spacing
-                        let seed = Double((i * 37) % 11) / 10.0
-                        let breathe = 0.75 + 0.25 * sin(t * 0.9 + Double(i) * 0.55)
-                        let a = (0.10 + 0.55 * seed) * breathe * level
-                            * (scheme == .dark ? 1.0 : 0.55)
-                        if a < 0.015 { continue }
-                        let w: CGFloat = i % 4 == 0 ? 2.2 : 1.3
-                        var line = Path()
-                        line.move(to: CGPoint(x: x, y: topY))
-                        line.addLine(to: CGPoint(x: x, y: botY))
-                        gc.stroke(line,
-                                  with: .linearGradient(
-                                    Gradient(colors: [
-                                        Self.accent(scheme: scheme).opacity(a),
-                                        Color(red: 0.35, green: 0.85, blue: 1.0).opacity(a * 0.55),
-                                        .clear]),
-                                    startPoint: CGPoint(x: x, y: topY),
-                                    endPoint: CGPoint(x: x, y: botY)),
-                                  style: StrokeStyle(lineWidth: w, lineCap: .round))
+                            with: .color(scheme == .dark
+                                ? Color(red: 0x07/255, green: 0x0d/255, blue: 0x16/255)
+                                : Color(red: 0xf4/255, green: 0xf7/255, blue: 0xfb/255)))
+                    // 光柱舞台区：页面上半（续航/电量/车图区），遮罩在区内渐隐
+                    let stageH = size.height * 0.58 * scaleY
+                    let pillarA = scheme == .dark
+                        ? Color(red: 34/255, green: 158/255, blue: 255/255)
+                        : Color(red: 45/255, green: 168/255, blue: 255/255)
+                    let aA = (scheme == .dark ? 0.28 : 0.26) * breath
+                    let pillarB = scheme == .dark
+                        ? Color(red: 14/255, green: 72/255, blue: 148/255)
+                        : Color.white
+                    let aB = (scheme == .dark ? 0.06 : 0.05) * breath
+                    // 间隙微光整片（遮罩 .95→.35@75%→0）
+                    gc.fill(Path(CGRect(x: 0, y: 0, width: size.width, height: stageH)),
+                            with: .linearGradient(
+                                Gradient(stops: [
+                                    .init(color: pillarB.opacity(aB * 0.95), location: 0),
+                                    .init(color: pillarB.opacity(aB * 0.35), location: 0.75),
+                                    .init(color: .clear, location: 1)]),
+                                startPoint: .zero,
+                                endPoint: CGPoint(x: 0, y: stageH)))
+                    // 2pt 亮线、16pt 一组（代码 repeating-linear-gradient）
+                    var x: CGFloat = 0
+                    while x < size.width {
+                        gc.fill(Path(CGRect(x: x, y: 0, width: 2, height: stageH)),
+                                with: .linearGradient(
+                                    Gradient(stops: [
+                                        .init(color: pillarA.opacity(aA * 0.95), location: 0),
+                                        .init(color: pillarA.opacity(aA * 0.35), location: 0.75),
+                                        .init(color: .clear, location: 1)]),
+                                    startPoint: CGPoint(x: x, y: 0),
+                                    endPoint: CGPoint(x: x, y: stageH)))
+                        x += 16
                     }
-                    // 地面反光带：光帘落点一条横向柔光，衬车底倒影
-                    let floor = CGRect(x: size.width * 0.05, y: size.height * 0.55,
-                                       width: size.width * 0.9, height: size.height * 0.10)
-                    gc.fill(Path(ellipseIn: floor),
-                            with: .radialGradient(
-                                Gradient(colors: [Self.accent(scheme: scheme)
-                                    .opacity((scheme == .dark ? 0.18 : 0.11) * level), .clear]),
-                                center: CGPoint(x: floor.midX, y: floor.midY),
-                                startRadius: 0, endRadius: floor.width / 2))
                 }
             }
             .frame(width: geo.size.width, height: geo.size.height)
@@ -3396,6 +3387,8 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.1.97", "2026-12-20",
+         "竖线光帘照 Gemini 代码（s5-charge.html）参数重做。问题：上一版光帘是凭效果图估的（线距 9pt、每列随机亮度、带辉光和地面光带），与代码原参数对不上。改法：底色深 #070d16/浅 #f4f7fb；光柱 16pt 一组、2pt 亮线 rgba(34,158,255,.28)（浅 .26）+间隙微光 .06（浅白 .05）；竖向遮罩顶部 .95→75% 处 .35→底部透明，只铺页面上半舞台区；呼吸照代码 pillarBreath 3.2 秒（透明度 .55↔1、纵向拉伸 1↔1.04）；去掉自加的辉光/地面光带/随机亮度/随电量变亮；卡片曲线色照代码改绿 #26c281（浅 #12a16b）。原理：逐项对齐代码的 CSS 变量与关键帧，Canvas 按同样色值/间距/遮罩/周期绘制。其他功能未动。待实机确认：光帘疏密亮度与 Gemini 预览一致、呼吸节奏自然、深浅色都对。"),
         ("v1.1.96", "2026-12-20",
          "三项。\n一、充电卡片重设计避导航栏。问题：合并卡太高，底部压到导航栏上。改法：卡内五项数据由五整行改两列小格（功率/剩余时间/电池温度/充电电流 2×2，充电上限整行在下、菜单设置不变），曲线 112→96、大数字 42→40、间距收紧，页面底部再预留导航栏高度。原理：两列排布省下约一行半高度，整页一屏放下且卡片完整落在导航栏上方，不用滑动。\n二、空调整页动画配色优化。问题：28℃ 制热整页糊成棕色、气流带太粗太浓。改法：制热色由橙改暖杏、制冷蓝提亮，整页底色染色和光晕透明度减半，气流带六条粗带改五条细带、透明度近半。原理：深色底上高饱和橙叠加就发棕，降饱和+降透明后只剩淡淡暖意，数字和按钮不被抢。\n三、充电动画换竖线光帘并设默认。照 Gemini 效果图：深蓝底一排竖直细光线垂落、车后辉光、地面反光，浅色淡蓝底蓝线；光帘亮度随电量走（演示 10→100 同步变亮）。原点阵地面下线（45° 点阵图不再用，车图回侧面插枪图+倒影），五段光影保留可切换；以前选点阵的自动切到光帘，选五段的不受影响。原理：光帘是整页背景层逐列绘制、每列相位错开慢呼吸，卡片描边/曲线同色电蓝融合。其他功能未动。待实机确认：充电卡片不压导航栏、空调 28℃ 不再棕、光帘深浅色观感与演示变亮。"),
         ("v1.1.95", "2026-12-20",
