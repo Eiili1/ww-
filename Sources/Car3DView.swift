@@ -1335,13 +1335,9 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         let beamImg = UIGraphicsImageRenderer(
             size: CGSize(width: 512, height: 256)).image { ctx in
             let c = ctx.cgContext
-            let path = CGMutablePath()
-            path.move(to: CGPoint(x: 0, y: 108))
-            path.addLine(to: CGPoint(x: 512, y: 8))
-            path.addLine(to: CGPoint(x: 512, y: 248))
-            path.addLine(to: CGPoint(x: 0, y: 148))
-            path.closeSubpath()
-            c.addPath(path); c.clip()
+            c.translateBy(x: 256, y: 128)
+            c.scaleBy(x: 1, y: 0.42)
+            c.translateBy(x: -256, y: -128)
             let colors = [UIColor(red: 1, green: 0.99, blue: 0.96,
                                   alpha: 0.95).cgColor,
                           UIColor(red: 0.85, green: 0.90, blue: 1,
@@ -1350,16 +1346,18 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             if let grad = CGGradient(
                 colorsSpace: CGColorSpaceCreateDeviceRGB(),
                 colors: colors, locations: [0, 0.55, 1]) {
-                c.drawLinearGradient(grad, start: .zero,
-                                     end: CGPoint(x: 512, y: 0), options: [])
+                c.drawRadialGradient(grad,
+                    startCenter: CGPoint(x: 150, y: 128), startRadius: 0,
+                    endCenter: CGPoint(x: 150, y: 128), endRadius: 330,
+                    options: [])
             }
         }
         poolFront = SCNNode()
         for side in [-1.0, 1.0] {
-            let beam = groundPlane(width: 5.4, depth: 1.7,
+            let beam = groundPlane(width: 6.2, depth: 2.0,
                                    image: beamImg, additive: true)
-            beam.position = SCNVector3(4.9, 0.012, Float(side * 0.72))
-            beam.eulerAngles.y = Float(-side * 0.07)
+            beam.position = SCNVector3(5.1, 0.012, Float(side * 0.85))
+            beam.eulerAngles.y = Float(-side * 0.13)
             poolFront.addChildNode(beam)
         }
         scene.rootNode.addChildNode(poolFront)
