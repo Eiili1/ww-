@@ -1806,7 +1806,7 @@ struct ChargePage: View {
             VStack(alignment: .leading, spacing: 16) {
                 if let car = state.car {
                     ChargeContentView(car: car, demo: $chargeDemo, fxStyle: $fxStyle, demoSoc: $demoSoc,
-                                      chartHeight: geo.size.height < 640 ? 76 : 96)
+                                      chartHeight: geo.size.height < 640 ? 72 : 84)
                 } else {
                     Text("暂无数据，点右上角刷新。").foregroundColor(Theme.ink3).padding(.top, 40)
                 }
@@ -1865,22 +1865,24 @@ struct ChargeContentView: View {
     }
     var body: some View {
         ZStack(alignment: .topTrailing) {
-        VStack(alignment: .leading, spacing: 10) {
-            // 两款特效共用同一页眉布局/字号（续航34+电量64+进度线+倒影），
+        VStack(alignment: .leading, spacing: 8) {
+            // 两款特效共用同一页眉布局/字号（续航34+电量74+进度线+倒影，Gemini 参数），
             // 切换只换背景与强调色，画面比例不再跳（Yard 反馈）
             chargeHeader(car)
             chargeFxControls
             // 功率曲线+充电数据合并一张卡（卡内已有标题，外面不再重复一行）：一页看完，不用上下滑动找
             chargeMergedCard(car, fx: fxOn)
         }
-        .zIndex(1)  // 文字层在车图覆盖层之上，窄屏时百分号也不被车头盖住
+        .zIndex(0)  // Gemini 版式：车图压住百分号右端（soc 与车重叠），文字层在下
         // 百分比行右侧空白区车图（覆盖层，不占布局）；与百分比同行对齐。
         // 100% 三位数比两位数宽一截，车图按电量收窄让位，免得盖住百分号
         ChargeCarAnim(charging: car.charging == true, plugged: car.plugged == true,
                           soc: displaySoc, fxOn: fxOn, fxStyle: fxStyle, demo: demo)
-            // 车图舞台两款同位置同尺寸：跨续航/电量两行右侧，车尾探右缘
-            .padding(.top, 64)
-            .offset(x: 14)
+            // 车图舞台两款同位置同尺寸（Gemini car 74%/max310 的手机等比）：
+            // 放大靠右、车头与百分号重叠，车尾探右缘
+            .padding(.top, 44)
+            .offset(x: 2)
+            .zIndex(1)
         }
         .onAppear { startLiveRefresh(); syncDemoTask() }
         .onDisappear { liveTask?.cancel(); liveTask = nil
@@ -1998,47 +2000,55 @@ struct ChargeContentView: View {
                 Text("电量 · \(car.plugged == true ? "已插枪未充电" : "未充电")")
                     .font(.subheadline).foregroundColor(Theme.ink3)
             }
-            // 大电量 + 镜像倒影（代码 soc-mirror：翻转+模糊2.2+遮罩渐隐）
+            // 大电量 + 镜像倒影（Gemini 参数：74pt/900/-0.045em，白芯+
+            // 内光晕 rgba(168,224,255,.92) r10 + 外光晕 rgba(24,148,255,.62) r28；
+            // Swift shadow 半径约为 CSS blur 的一半观感，取 6/16 防糊字）
             ZStack(alignment: .topLeading) {
                 HStack(alignment: .firstTextBaseline, spacing: 2) {
                     Text(intText(displaySoc))
-                        .font(.system(size: 64, weight: .bold))
+                        .font(.system(size: 74, weight: .black))
+                        .tracking(-3.3)
                         .contentTransition(.numericText())
-                    Text("%").font(.system(size: 24, weight: .semibold))
+                    Text("%").font(.system(size: 28, weight: .bold))
                 }
                 .foregroundColor(socColor)
-                .shadow(color: fxOn && scheme == .dark
+                .shadow(color: scheme == .dark
                         ? (fxStyle == "curtain"
-                           ? Color(red: 0.25, green: 0.65, blue: 1.0)
-                           : stageAccent).opacity(0.75) : .clear,
-                        radius: 14)
+                           ? Color(red: 168/255, green: 224/255, blue: 1.0)
+                           : stageAccent).opacity(fxOn ? 0.92 : 0.50) : .clear,
+                        radius: 6)
+                .shadow(color: scheme == .dark
+                        ? (fxStyle == "curtain"
+                           ? Color(red: 24/255, green: 148/255, blue: 1.0)
+                           : stageAccent).opacity(fxOn ? 0.62 : 0.34) : .clear,
+                        radius: 16)
                 HStack(alignment: .firstTextBaseline, spacing: 2) {
                     Text(intText(displaySoc))
-                        .font(.system(size: 64, weight: .bold))
-                    Text("%").font(.system(size: 24, weight: .semibold))
+                        .font(.system(size: 74, weight: .black))
+                        .tracking(-3.3)
+                    Text("%").font(.system(size: 28, weight: .bold))
                 }
                 .foregroundColor(socColor)
-                // 翻转后数字底边不在盒顶：64pt 字盒高约76、基线约60，
-                // 翻转后基线落在盒内约16处。旧版 offset62+只裁顶部26，
-                // 只露出数字底部一小截且与大字隔着空白，成了两团模糊块。
-                // 现在整盒上移使翻转基线贴住大字基线，倒影从基线向下
-                // 完整展开约30pt 再渐隐，百分号倒影一并露出。
+                // 倒影（Gemini mirror：gap2/blur1.8/opacity 充电.62 未充.46/
+                // 遮罩 .92→.28@58%→透明@92%）：74pt 字盒高约88、基线约70，
+                // 翻转基线在盒内约18处，整盒 offset54 使倒影基线贴大字
+                // 基线+2 间隙，向下完整展开约38pt 渐隐，百分号倒影一并露出。
                 .scaleEffect(x: 1, y: -1)
-                .blur(radius: 1.6)
-                .opacity(scheme == .dark ? 0.52 : 0.30)
+                .blur(radius: 1.8)
+                .opacity(scheme == .dark ? (fxOn ? 0.62 : 0.46) : (fxOn ? 0.30 : 0.22))
                 .mask(LinearGradient(stops: [
                             .init(color: .clear, location: 0),
-                            .init(color: .black.opacity(0.95), location: 0.21),
-                            .init(color: .black.opacity(0.42), location: 0.55),
-                            .init(color: .clear, location: 0.88)],
+                            .init(color: .black.opacity(0.92), location: 0.20),
+                            .init(color: .black.opacity(0.28), location: 0.45),
+                            .init(color: .clear, location: 0.60)],
                             startPoint: .top, endPoint: .bottom))
-                .frame(height: 48, alignment: .top).clipped()
-                .offset(y: 46)
+                .frame(height: 56, alignment: .top).clipped()
+                .offset(y: 54)
                 .allowsHitTesting(false)
             }
             .padding(.top, 2)
             // 给倒影留出高度完整露出，不被下方控件盖住
-            .frame(height: 88, alignment: .top)
+            .frame(height: 112, alignment: .top)
         }
         .alert("暂无远程停止充电", isPresented: $showStopChargeNote) {
             Button("知道了", role: .cancel) {}
@@ -2080,9 +2090,11 @@ struct ChargeContentView: View {
     private func chargeMergedCard(_ car: CarState, fx: Bool) -> some View {
         let samples = state.chargeSamples
         let charging = fx
-        // 光帘款整卡跟光帘同色（电蓝），五段款跟电量段色，未充电薄荷绿
-        // 光帘款未充电也用电蓝（旧版未充电薄荷绿，曲线/小格与蓝光柱打架）
-        let accent = fxStyle == "curtain" ? ChargeCurtainBg.accent(scheme: scheme)
+        // Gemini 深色卡：卡底 #0e141f 不再整卡染色，曲线绿 #22c58b
+        // （浅色压深 #12a16b）；五段款曲线仍跟电量段色，未充电薄荷绿
+        let accent = fxStyle == "curtain"
+            ? (scheme == .dark ? Color(red: 0x22/255, green: 0xc5/255, blue: 0x8b/255)
+                               : Color(red: 0x12/255, green: 0xa1/255, blue: 0x6b/255))
             : !charging ? Theme.mint
             : ChargeStage.accent(soc: displaySoc, scheme: scheme)
         let rowAccent: Color? = charging ? accent : nil
@@ -2110,11 +2122,11 @@ struct ChargeContentView: View {
                 Chart(samples) { s in
                     AreaMark(x: .value("时间", s.t), y: .value("kW", s.kw))
                         .foregroundStyle(LinearGradient(
-                            colors: [accent.opacity(0.30), accent.opacity(0.02)],
+                            colors: [accent.opacity(0.30), accent.opacity(0.0)],
                             startPoint: .top, endPoint: .bottom))
                     LineMark(x: .value("时间", s.t), y: .value("kW", s.kw))
                         .foregroundStyle(accent)
-                        .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round,
+                        .lineStyle(StrokeStyle(lineWidth: 2.8, lineCap: .round,
                                                lineJoin: .round))
                     if s.id == samples.last?.id {
                         PointMark(x: .value("时间", s.t), y: .value("kW", s.kw))
@@ -2177,9 +2189,15 @@ struct ChargeContentView: View {
             chargeLimitRow(car, accent: rowAccent)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .liquidGlass(cornerRadius: 24,
-                     tint: charging ? accent.opacity(scheme == .dark ? 0.14 : 0.12) : nil)
+        .padding(16)
+        // 深色实卡（Gemini --bg-card #0e141f / 圆角22 / 边框白8%），
+        // 不再玻璃染色整卡发蓝；浅色白卡黑6%边
+        .background(RoundedRectangle(cornerRadius: 22)
+            .fill(scheme == .dark ? Color(red: 0x0e/255, green: 0x14/255, blue: 0x1f/255).opacity(0.94)
+                                  : Color.white.opacity(0.94)))
+        .overlay(RoundedRectangle(cornerRadius: 22)
+            .stroke(scheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.06),
+                    lineWidth: 1))
         .animation(.easeInOut(duration: 1.4), value: ChargeStage.index(soc: displaySoc))
         .animation(.easeInOut(duration: 0.6), value: charging)
     }
@@ -2243,9 +2261,14 @@ struct ChargeContentView: View {
             Text(value).font(.system(size: 19, weight: .bold)).lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 10).padding(.vertical, 8)
-        .liquidGlass(cornerRadius: 12,
-                     tint: (accent ?? Theme.ink2).opacity(0.12))
+        .padding(.horizontal, 10).padding(.vertical, 7)
+        // 数据小格抬升色（Gemini --bg-card-elev #141d2c），不再染色
+        .background(RoundedRectangle(cornerRadius: 14)
+            .fill(scheme == .dark ? Color(red: 0x14/255, green: 0x1d/255, blue: 0x2c/255).opacity(0.92)
+                                  : Color(red: 0xee/255, green: 0xf2/255, blue: 0xf7/255)))
+        .overlay(RoundedRectangle(cornerRadius: 14)
+            .stroke(scheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.05),
+                    lineWidth: 1))
     }
 
 }
@@ -2375,46 +2398,48 @@ struct ChargeCarAnim: View {
                 // ChargeCurtainBg 实测参数），再四向羽化边缘：顶部/左侧
                 // 大羽化让图内光柱渐隐进页面光柱；底部只羽化最后
                 // 一小截，图内地面倒影完整保留，不再留矩形边
-                let w: CGFloat = soc >= 99.5 ? 192 : 218
+                let w: CGFloat = soc >= 99.5 ? 238 : 282
                 Image(uiImage: scene).resizable().aspectRatio(contentMode: .fill)
-                    .frame(width: w, height: w * 405 / 720)
+                    .frame(width: w, height: w * 9.5 / 16)
                     .clipped()
                     // 充电图本身比未充图亮一截，压到未充档，
                     // 切换时整页不突然变亮、图内背景也不跳方块
                     .brightness((fxOn || plugged)
                                 ? (scheme == .dark ? -0.08 : -0.05) : 0)
                     .saturation((fxOn || plugged) ? 0.88 : 1)
+                    // Gemini car 羽化 88%/86% 的四向等效：顶/左长羽化融光柱，
+                    // 右/底短羽化，地面倒影保留但边缘渐隐不留矩形
                     .mask(LinearGradient(stops: [
                                 .init(color: .clear, location: 0),
-                                .init(color: .black, location: 0.46),
-                                .init(color: .black, location: 0.90),
+                                .init(color: .black, location: 0.40),
+                                .init(color: .black, location: 0.88),
                                 .init(color: .clear, location: 1)],
                                 startPoint: .top, endPoint: .bottom))
                     .mask(LinearGradient(stops: [
                                 .init(color: .clear, location: 0),
-                                .init(color: .black, location: 0.30),
-                                .init(color: .black, location: 0.90),
+                                .init(color: .black, location: 0.38),
+                                .init(color: .black, location: 0.92),
                                 .init(color: .clear, location: 1)],
                                 startPoint: .leading, endPoint: .trailing))
                     .id("scene-\(fxOn || plugged)-\(scheme == .dark)")
                     .transition(.opacity)
             } else if let img {
-                // 五段/T5 透明侧面图放进与场景图同一舞台（218×122，
-                // 100% 时 192），胎底落点与场景图一致，切换特效车不跳
-                let w: CGFloat = soc >= 99.5 ? 192 : 218
+                // 五段/T5 透明侧面图放进与场景图同一舞台（282×167，
+                // 100% 时 238），胎底落点与场景图一致，切换特效车不跳
+                let w: CGFloat = soc >= 99.5 ? 238 : 282
                 VStack(spacing: 0) {
                     Image(uiImage: img).resizable().aspectRatio(contentMode: .fit)
-                        .frame(width: w, height: w * 405 / 720 * 0.78, alignment: .bottom)
+                        .frame(width: w, height: w * 9.5 / 16 * 0.78, alignment: .bottom)
                     Image(uiImage: img).resizable().aspectRatio(contentMode: .fit)
-                        .frame(width: w, height: w * 405 / 720 * 0.78, alignment: .bottom)
+                        .frame(width: w, height: w * 9.5 / 16 * 0.78, alignment: .bottom)
                         .scaleEffect(x: 1, y: -1)
-                        .frame(height: w * 405 / 720 * 0.22, alignment: .top)
+                        .frame(height: w * 9.5 / 16 * 0.22, alignment: .top)
                         .clipped()
                         .mask(LinearGradient(colors: [.black.opacity(0.40), .clear],
                                              startPoint: .top, endPoint: .bottom))
                         .blur(radius: 1)
                 }
-                .frame(width: w, height: w * 405 / 720, alignment: .top)
+                .frame(width: w, height: w * 9.5 / 16, alignment: .top)
                 .id(variantKey)
                 .transition(.opacity)
             }
@@ -2475,21 +2500,19 @@ enum ChargeStage {
     }
 }
 
-/// 竖线光帘（默认充电特效）：页面光柱按场景车图实测参数绘制，与图内
-/// 光柱同密度同亮度、边缘羽化后连成一片（Yard 反馈车图背景与页面
-/// 不融合、竖条断层明显）。实测（720 宽图）：光柱周期 24–26px，
-/// 显示宽 218pt 时约 7.5pt 一组；充电深色图光柱峰值亮度约为页面
-/// 旧参数（16pt 一组、alpha .28）的两倍。现周期 7.5pt、2pt 亮线，
-/// 深色充电 alpha .5、浅色 .26，未充电静止淡（浅色未充图几乎无
-/// 光柱，页面同步压淡）；呼吸幅度收窄（.82↔1）免得与静止的图内
-/// 光柱一明一暗露出接缝。底色深 #070d16，浅色充电偏蓝 #e0f2fc
-/// 对齐充电浅色图角落色、未充电 #f4f7fb。卡片曲线色绿 #26c281。
+/// 竖线光帘（默认充电特效，Gemini HTML 参数移植 v1.2.8）：
+/// 光柱只在右上（left44%/width56%，舞台高76%≈页顶360pt 内渐隐），
+/// 不再铺满全页到底部——底部近黑底+深色卡（推翻 v1.2.3 全页覆盖，
+/// 照 Gemini 参考图）；条纹 2pt+间隙13pt（周期15），核心色
+/// rgba(64,178,255,.34)、间隙 rgba(14,72,148,.03)，横向遮罩
+/// 透明→.55@18%→全@52%，纵向 1→.72@55%→透明@82%；
+/// 呼吸照 rAF：wave=sin(t*2.1)，充电 alpha .55→1、未充电 .32 静止
+/// （暗档不跳亮）；底色深 #05080f、浅 #f4f7fb（浅色光柱压淡）。
 struct ChargeCurtainBg: View {
     @Environment(\.colorScheme) private var scheme
     var soc: Double?
-    var active: Bool = true  // 充电/演示呼吸；未充电照代码 opacity .45 静止
-    /// 卡片/曲线强调色：与光柱同色电蓝（原照 Gemini 代码取绿
-    /// #26c281，充电时整卡变绿与电蓝底不搭，Yard 反馈改电蓝）
+    var active: Bool = true  // 充电/演示呼吸；未充电 alpha .32 静止
+    /// 强调色电蓝（特效选中胶囊等仍用；功率曲线已改 Gemini 绿）
     static func accent(scheme: ColorScheme) -> Color {
         scheme == .dark ? Color(red: 0.22, green: 0.68, blue: 1.0)
                         : Color(red: 0.02, green: 0.52, blue: 1.0)
@@ -2499,63 +2522,47 @@ struct ChargeCurtainBg: View {
             TimelineView(.animation(minimumInterval: 1.0 / 30)) { ctx in
                 Canvas { gc, size in
                     let t = ctx.date.timeIntervalSinceReferenceDate
-                    // pillarBreath 3.2s ease-in-out：0.55→1→0.55，scaleY 1→1.04
-                    let phase = (t.truncatingRemainder(dividingBy: 3.2)) / 3.2
-                    let tri = phase < 0.5 ? phase * 2 : (1 - phase) * 2
-                    let eased = tri * tri * (3 - 2 * tri)
-                    let breath = active ? 0.45 + 0.08 * eased : 0.45  // 充电亮度降到未充电档（Yard：突然变亮奇怪，暗一点好看），只留微呼吸
-                    let scaleY = active ? 1.0 + 0.04 * eased : 1.0
-                    // 底色（代码 --bg）
+                    // rAF 呼吸：wave .5+.5sin(t*2.1)，alpha .55+wave*.45
+                    let wave = 0.5 + 0.5 * sin(t * 2.1)
+                    let breath = active ? 0.55 + wave * 0.45 : 0.32
+                    // 底色 --bg-app #05080f / 浅 #f4f7fb
                     gc.fill(Path(CGRect(origin: .zero, size: size)),
                             with: .color(scheme == .dark
-                                ? Color(red: 0x07/255, green: 0x0d/255, blue: 0x16/255)
-                                : Color(red: 0xf4/255, green: 0xf7/255, blue: 0xfb/255)))  // 浅色底充电/未充电统一，不跳色
-                    // 光柱铺满全页高（含底部导航区，Yard 反馈动画没延伸到底）：
-                    // 上段保持原亮度与车图融合，向下渐淡但不归零，底部仍有色
-                    let stageH = size.height * scaleY
-                    let pillarA = scheme == .dark
-                        ? Color(red: 34/255, green: 158/255, blue: 255/255)
-                        : Color(red: 45/255, green: 168/255, blue: 255/255)
-                    let aA = (scheme == .dark ? 0.50 : 0.26) * breath
-                        * (!active && scheme == .light ? 0.35 : 1)
-                    let pillarB = scheme == .dark
-                        ? Color(red: 14/255, green: 72/255, blue: 148/255)
-                        : Color.white
-                    let aB = (scheme == .dark ? 0.06 : 0.05) * breath
-                    // 底部辉光：导航区也带电蓝，不再是纯黑一块
-                    gc.fill(Path(CGRect(origin: .zero, size: size)),
-                            with: .linearGradient(
-                                Gradient(stops: [
-                                    .init(color: .clear, location: 0.45),
-                                    .init(color: pillarA.opacity((scheme == .dark ? 0.16 : 0.10) * breath), location: 1)]),
-                                startPoint: .zero,
-                                endPoint: CGPoint(x: 0, y: size.height)))
-                    // 间隙微光整片（全高渐淡、底部保留）
-                    gc.fill(Path(CGRect(x: 0, y: 0, width: size.width, height: stageH)),
-                            with: .linearGradient(
-                                Gradient(stops: [
-                                    .init(color: pillarB.opacity(aB), location: 0),
-                                    .init(color: pillarB.opacity(aB * 0.85), location: 0.4),
-                                    .init(color: pillarB.opacity(aB * 0.55), location: 0.7),
-                                    .init(color: pillarB.opacity(aB * 0.4), location: 1)]),
-                                startPoint: .zero,
-                                endPoint: CGPoint(x: 0, y: stageH)))
-                    // 2pt 亮线、7.5pt 一组，与场景图内光柱同密度
-                    var x: CGFloat = 0
+                                ? Color(red: 0x05/255, green: 0x08/255, blue: 0x0f/255)
+                                : Color(red: 0xf4/255, green: 0xf7/255, blue: 0xfb/255)))
+                    // 光柱区：左44%起、宽56%、高页顶约360pt（舞台76%等效）
+                    let x0 = size.width * 0.44
+                    let pillarW = size.width * 0.56
+                    let pillarH = min(360, size.height * 0.44)
+                    let core = scheme == .dark
+                        ? Color(red: 64/255, green: 178/255, blue: 1.0)
+                        : Color(red: 34/255, green: 158/255, blue: 1.0)
+                    let coreA = (scheme == .dark ? 0.34 : 0.22) * breath
+                    let edge = Color(red: 14/255, green: 72/255, blue: 148/255)
+                    let edgeA = (scheme == .dark ? 0.03 : 0.015) * breath
+                    // 纵向遮罩渐变（1→.72@55%→0@82%），横向包络逐列算
+                    func vGrad(_ color: Color, _ a: Double) -> GraphicsContext.Shading {
+                        .linearGradient(
+                            Gradient(stops: [
+                                .init(color: color.opacity(a), location: 0),
+                                .init(color: color.opacity(a * 0.72), location: 0.55),
+                                .init(color: color.opacity(0), location: 0.82),
+                                .init(color: color.opacity(0), location: 1)]),
+                            startPoint: .zero,
+                            endPoint: CGPoint(x: 0, y: pillarH))
+                    }
+                    var x = x0
                     while x < size.width {
-                        // 左侧数字区略淡，车图左缘（约 44% 宽）前已全亮，
-                        // 与图内光柱亮度接上
-                        let hFade = 0.35 + 0.65 * min(max((Double(x / size.width) - 0.05) / 0.30, 0), 1)
-                        gc.fill(Path(CGRect(x: x, y: 0, width: 2, height: stageH)),
-                                with: .linearGradient(
-                                    Gradient(stops: [
-                                        .init(color: pillarA.opacity(aA * hFade), location: 0),
-                                        .init(color: pillarA.opacity(aA * 0.85 * hFade), location: 0.4),
-                                        .init(color: pillarA.opacity(aA * 0.55 * hFade), location: 0.7),
-                                        .init(color: pillarA.opacity(aA * 0.38 * hFade), location: 1)]),
-                                    startPoint: CGPoint(x: x, y: 0),
-                                    endPoint: CGPoint(x: x, y: stageH)))
-                        x += 7.5
+                        // 横向遮罩：透明@0 → .55@18% → 全@52%
+                        let rel = Double((x - x0) / pillarW)
+                        let hFade = rel < 0.18 ? 0.55 * rel / 0.18
+                            : rel < 0.52 ? 0.55 + 0.45 * (rel - 0.18) / 0.34 : 1.0
+                        // 间隙微光（13pt）+ 亮线（2pt）
+                        gc.fill(Path(CGRect(x: x + 2, y: 0, width: 13, height: pillarH)),
+                                with: vGrad(edge, edgeA * hFade))
+                        gc.fill(Path(CGRect(x: x, y: 0, width: 2, height: pillarH)),
+                                with: vGrad(core, coreA * hFade))
+                        x += 15
                     }
                 }
             }
@@ -3492,6 +3499,8 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.2.8", "2026-12-20",
+         "充电页照 Gemini HTML 参数移植（光帘款，五段光影保留）。问题：上一版光柱铺满全页、百分比 64pt 与车图分开、功率卡整卡发蓝，与 Gemini 参考图（光柱只右上、大百分比发光与车重叠、深色卡）对不上，预览图也达不到参考效果。改法逐项对参数：一、光柱只右上——左44%起宽56%、页顶约360pt 内纵向渐隐（1→.72@55%→透明@82%），条纹2pt+间隙13pt，核心色 rgba(64,178,255,.34)，横向遮罩透明→.55@18%→全@52%，呼吸照 rAF sin(t*2.1) 充电 alpha .55→1、未充电 .32 静止不跳亮，底色 #05080f；底部不再有光柱覆盖（推翻 v1.2.3 全页覆盖，照参考图）。二、百分比 74pt/900/字距-3.3，白芯+内光晕 rgba(168,224,255,.92)+外光晕 rgba(24,148,255,.62) 双层辉光，百分号 28pt；倒影完整镜像贴基线+2 间隙、模糊1.8、透明度充电.62/未充.46、遮罩 .92→.28@58%→透明@92%。三、车图放大到 282pt（100% 时238，Gemini 74%/max310 手机等比）、宽高比16:9.5，车头压住百分号右端重叠，四向羽化加宽（顶/左长羽化融光柱、右/底短羽化），地面倒影充电线保留。四、功率卡改深色实卡 #0e141f/圆角22/边框白8%/内边距16，数据小格抬升色 #141d2c 不再染色，曲线改 Gemini 绿 #22c58b/线宽2.8/面积.30渐隐。原理：CSS 变量逐项换算 SwiftUI 数值（shadow 半径取 CSS blur 约一半防糊字、舞台76%高换算页顶360pt），布局只改光帘款头部与卡片，五段款共用同一头部/车图舞台、背景与段色不变。浅色模式 Gemini 无对应参数，按同版式适配（浅底、光柱压淡、百分比蓝字、卡片白卡、曲线压深绿）。其他功能未动。待实机确认：光柱只右上且疏密对、百分比光晕与倒影完整、车头与百分号重叠自然无黑块、深色卡不抢字、整页一屏放下不压导航栏。"),
         ("v1.2.7", "2026-12-20",
          "对比三张图修充电页。\n一、电量百分比玻璃倒影。问题：倒影只剩大字下方两团模糊块、百分号倒影看不见，与预览图整段镜像倒影对不上。根源：64pt 字盒高约76、基线约在60处，翻转后基线落在盒内约16处，旧版把倒影盒放在62处又只裁顶部26，只露数字底部一小截且中间隔着空白。改法：倒影盒上移到翻转基线贴住大字基线，倒影从基线向下完整展开约30pt，遮罩在基线处最实、向下渐隐，模糊减小、透明度提高，百分号倒影一并露出。原理：镜像倒影的起点必须是数字基线，裁剪范围要包含翻转后的整段字形。\n二、车模黑色长方形阴影。问题：充电图车身下方一整块黑色长方形盖住页面光柱，左缘和地平线都很硬，未充图同样有一块浅色地面矩形。根源：场景图地面本身是不透明的纯黑/浅色平面，边缘羽化只能淡边、淡不掉整块地面。改法：4 张场景图地面区重新绘制——地面底色换成与页面同相位的光柱图案，只保留原图地面细节（车身倒影、充电线、轮胎边缘的高频细节叠回去），地平线上下渐变过渡；充电图压暗也减半，地面不再压成死黑。原理：地面与页面同底同光柱就不存在矩形，细节层保住倒影和充电线不丢。本地已模拟合成验证光柱贯通地面、倒影充电线保留，实机为准。\n三、顺带三处：演示未真充电时不再显示「停止充电」按钮（免得误以为在充，设置保留）；光帘款未充电时特效选中胶囊和功率曲线改回电蓝（旧版薄荷绿与蓝光柱打架）；卡片上方与卡内重复的「充电功率曲线」标题去掉一行，数据小格和卡片染色再减淡（充电时小格整片亮蓝抢字）。其他功能未动。待实机确认：倒影贴基线完整渐隐、车图地面无黑长方形且倒影充电线还在、演示无停止充电、未充电配色统一。"),
         ("v1.2.6", "2026-12-20",
