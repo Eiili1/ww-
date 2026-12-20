@@ -218,8 +218,9 @@ struct WCarWidgetView: View {
 
     // MARK: - 模块化渲染（v1.3.0）
     // 与软件内预览共用 WidgetModules 设计坐标：六个模块
-    // （电量/续航/车图/位置/快捷按钮/反馈）各占一块地、互不
-    // 重合，内容在模块框内完整显示；旧配置重合时渲染前自动收回。
+    // （电量/续航/车图/位置/快捷按钮/反馈）内容在模块框内完整
+    // 显示；车图在最下层当底图（可放大、被其他模块压在上方），
+    // 其余模块互不重合；旧配置重合时渲染前自动收回。
 
     private var sizeKey: String {
         isSmall ? "small" : (isMedium ? "medium" : "large")
@@ -246,7 +247,9 @@ struct WCarWidgetView: View {
                                             cfg: mcfg)
             ZStack(alignment: .topLeading) {
                 decoration(canvas: canvas, sx: sx, sy: sy)
-                ForEach(WidgetModules.order, id: \.self) { key in
+                // 车图最下层先画，其他模块都在它上方
+                ForEach(["car"] + WidgetModules.order.filter { $0 != "car" },
+                        id: \.self) { key in
                     if let r = rects[key] {
                         let sr = CGRect(x: r.minX * sx, y: r.minY * sy,
                                         width: r.width * sx,
@@ -350,11 +353,11 @@ struct WCarWidgetView: View {
                 HStack(alignment: .firstTextBaseline, spacing: 1) {
                     Text(socText)
                         .font(.system(size: (isSmall ? 30
-                                             : (layout == "tire" ? 30 : 32)) * k,
+                                             : (layout == "tire" ? 30 : 32)) * k * m.fontScaleValue,
                                       weight: m.fontWeight, design: .rounded))
                         .foregroundColor(ink)
                     Text("%")
-                        .font(.system(size: 15 * k, weight: m.fontWeight,
+                        .font(.system(size: 15 * k * m.fontScaleValue, weight: m.fontWeight,
                                       design: .rounded))
                         .foregroundColor(ink2)
                     if snap.charging == true {
@@ -383,7 +386,7 @@ struct WCarWidgetView: View {
         case "range":
             VStack(alignment: .leading, spacing: 1) {
                 Text(rangeText)
-                    .font(.system(size: 15 * k, weight: m.fontWeight,
+                    .font(.system(size: 15 * k * m.fontScaleValue, weight: m.fontWeight,
                                   design: .rounded))
                     .foregroundColor(layout == "diagonal" ? ink : ink2)
                     .lineLimit(1).minimumScaleFactor(0.5)
@@ -543,9 +546,16 @@ struct WCarWidgetView: View {
         }
     }
 
+    /// 快捷按钮小模块格子（空格保留占位，位置不乱）
+    private var buttonSlots: [String?] {
+        WidgetModules.buttonSlots(size: sizeKey, layout: layout,
+                                  cfg: mcfg, fallback: snap.widgetButtons)
+    }
+
     @ViewBuilder
     private func moduleButtons(rect: CGRect, sx: CGFloat) -> some View {
         let spacing = mcfg.module("buttons").spacingValue * sx
+        let slots = buttonSlots
         if !ready {
             Text("打开 W控车刷新车况后同步")
                 .font(.caption).foregroundColor(ink2).lineLimit(1)
@@ -555,28 +565,31 @@ struct WCarWidgetView: View {
         } else if layout == "tire" {
             VStack(spacing: spacing) {
                 HStack(spacing: spacing) {
-                    ForEach(Array(buttonKeys.prefix(2)), id: \.self) {
-                        capsuleButton($0, baseHeight: btnBaseHeight).id($0)
+                    ForEach(Array(slots.prefix(2).enumerated()),
+                            id: \.offset) { _, key in
+                        slotButton(key, capsule: true)
                     }
                 }
                 HStack(spacing: spacing) {
-                    ForEach(Array(buttonKeys.dropFirst(2)), id: \.self) {
-                        capsuleButton($0, baseHeight: btnBaseHeight).id($0)
+                    ForEach(Array(slots.dropFirst(2).enumerated()),
+                            id: \.offset) { _, key in
+                        slotButton(key, capsule: true)
                     }
                 }
             }
             .frame(width: rect.width, height: rect.height)
         } else if layout == "capsule" {
             HStack(spacing: spacing) {
-                ForEach(Array(buttonKeys.prefix(3)), id: \.self) {
-                    capsuleButton($0, baseHeight: btnBaseHeight).id($0)
+                ForEach(Array(slots.enumerated()), id: \.offset) { _, key in
+                    slotButton(key, capsule: true)
                 }
             }
             .frame(width: rect.width, height: rect.height)
         } else if layout == "ticket" {
             HStack(spacing: spacing) {
-                capsuleButton("lock", baseHeight: btnBaseHeight)
-                capsuleButton("ac", baseHeight: btnBaseHeight)
+                ForEach(Array(slots.enumerated()), id: \.offset) { _, key in
+                    slotButton(key, capsule: true)
+                }
                 if let t = snap.vehicleReportedAt ?? snap.updatedAt {
                     Text("更新于 \(t.formatted(.dateTime.hour().minute()))")
                         .font(.caption2).foregroundColor(ink2).lineLimit(1)
@@ -586,17 +599,32 @@ struct WCarWidgetView: View {
             .frame(width: rect.width, height: rect.height)
         } else if layout == "sticker" {
             HStack(spacing: spacing) {
-                button(for: "lock")
-                button(for: "ac")
+                ForEach(Array(slots.enumerated()), id: \.offset) { _, key in
+                    slotButton(key, capsule: false)
+                }
             }
             .frame(width: rect.width, height: rect.height)
         } else {
             HStack(spacing: spacing) {
-                ForEach(buttonKeys, id: \.self) { key in
-                    button(for: key).id(key)
+                ForEach(Array(slots.enumerated()), id: \.offset) { _, key in
+                    slotButton(key, capsule: false)
                 }
             }
             .frame(width: rect.width, height: rect.height)
+        }
+    }
+
+    /// 一个按钮格子：有功能画按钮，空格只占位不画（位置保留）
+    @ViewBuilder
+    private func slotButton(_ key: String?, capsule: Bool) -> some View {
+        if let key {
+            if capsule {
+                capsuleButton(key, baseHeight: btnBaseHeight).id(key)
+            } else {
+                button(for: key).id(key)
+            }
+        } else {
+            Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 

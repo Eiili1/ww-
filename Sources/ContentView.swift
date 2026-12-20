@@ -1865,37 +1865,24 @@ struct ChargeContentView: View {
     }
     var body: some View {
         ZStack(alignment: .topTrailing) {
-        // 左右地面阴影同长同模糊（百分比脚下与车轮下同一纵向范围，
-        // Yard 反馈左右柔光长短不一致）：两块椭圆同高 26、同 blur 16，
-        // 中心同在百分比基线/轮底一线，倒影落在同一镜面地面上
-        ZStack(alignment: .topLeading) {
-            Ellipse().fill(Color.black.opacity(scheme == .dark ? 0.55 : 0.18))
-                .frame(width: 185, height: 26).blur(radius: 16)
-            Ellipse().fill(Color.black.opacity(scheme == .dark ? 0.55 : 0.18))
-                .frame(width: 310, height: 26).blur(radius: 16)
-                .offset(x: 105)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.top, 156)
-        .allowsHitTesting(false)
         VStack(alignment: .leading, spacing: 8) {
-            // 两款特效共用同一页眉布局/字号（续航34+电量74+进度线+倒影，Gemini 参数），
-            // 切换只换背景与强调色，画面比例不再跳（Yard 反馈）
+            // 充电页恢复 v1.2.6 版式（Yard 定：后面照参考图/Gemini
+            // 改的几版不要了）：续航34+电量64+进度线+倒影，两款
+            // 特效共用同一页眉，切换只换背景与强调色、比例不跳。
+            // 只保留两处优化：整页动画全覆盖、车图无黑阴影、
+            // 百分比倒影贴基线完整渐隐（见 chargeHeader）。
             chargeHeader(car)
             chargeFxControls
-            // 功率曲线+充电数据合并一张卡（卡内已有标题，外面不再重复一行）：一页看完，不用上下滑动找
+            // 功率曲线+充电数据合并一张卡：一页看完，不用上下滑动找
             chargeMergedCard(car, fx: fxOn)
         }
-        .zIndex(0)  // Gemini 版式：车图压住百分号右端（soc 与车重叠），文字层在下
-        // 百分比行右侧空白区车图（覆盖层，不占布局）；与百分比同行对齐。
-        // 100% 三位数比两位数宽一截，车图按电量收窄让位，免得盖住百分号
+        // 百分比行右侧车图（覆盖层，不占布局），v1.2.6 舞台
+        // 218×122 靠右、与百分比同行，不再放大压百分号；
+        // 车图下方不叠黑色地面阴影，图内倒影保留、边缘羽化
         ChargeCarAnim(charging: car.charging == true, plugged: car.plugged == true,
                           soc: displaySoc, fxOn: fxOn, fxStyle: fxStyle, demo: demo)
-            // 车图舞台两款同位置同尺寸（Gemini car 74%/max310 的手机等比）：
-            // 放大靠右、车头与百分号重叠，车尾探右缘
-            .padding(.top, 16)
-            .offset(x: 18)
-            .zIndex(1)
+            .padding(.top, fxOn ? 58 : 48)
+            .offset(x: 10)
         }
         .onAppear { startLiveRefresh(); syncDemoTask() }
         .onDisappear { liveTask?.cancel(); liveTask = nil
@@ -2013,58 +2000,48 @@ struct ChargeContentView: View {
                 Text("电量 · \(car.plugged == true ? "已插枪未充电" : "未充电")")
                     .font(.subheadline).foregroundColor(Theme.ink3)
             }
-            // 大电量 + 镜像倒影（照参考图实测：百分比与车同高、脚与
-            // 轮子踩同一地面线，像立在镜面地面上）：SF 细体 80pt regular、
-            // % 与数字同字号同基线（旧版 74pt black + % 28pt 又粗又矮，
-            // 与参考图细体大 % 完全两样）；白芯+大半径低透明柔光
-            // （内晕 r10/外晕 r26，旧版 r6/r16 硬边发光）；倒影长而透——
-            // 高约字高 0.8、钢蓝染色、blur 2.6、透明度充电 .45/未充 .32
-            // 向下渐隐进地面（旧版只露 38pt 又亮又实）
+            // 大电量 + 镜像倒影（v1.2.6 版式：64pt 粗体、百分号
+            // 26pt 同基线；倒影优化保留——贴基线完整镜像渐隐，
+            // 不再只剩下方两团模糊块、百分号倒影一并露出）
             ZStack(alignment: .topLeading) {
-                HStack(alignment: .firstTextBaseline, spacing: 1) {
+                HStack(alignment: .firstTextBaseline, spacing: 2) {
                     Text(intText(displaySoc))
-                        .font(.system(size: 80, weight: .regular))
-                        .tracking(-2)
+                        .font(.system(size: 64, weight: .bold))
                         .contentTransition(.numericText())
-                    Text("%").font(.system(size: 80, weight: .regular))
+                    Text("%").font(.system(size: 26, weight: .semibold))
                 }
                 .foregroundColor(socColor)
                 .shadow(color: scheme == .dark
                         ? (fxStyle == "curtain"
-                           ? Color(red: 170/255, green: 225/255, blue: 1.0)
-                           : stageAccent).opacity(fxOn ? 0.55 : 0.30) : .clear,
-                        radius: 10)
-                .shadow(color: scheme == .dark
-                        ? (fxStyle == "curtain"
-                           ? Color(red: 35/255, green: 135/255, blue: 1.0)
-                           : stageAccent).opacity(fxOn ? 0.38 : 0.20) : .clear,
-                        radius: 26)
-                HStack(alignment: .firstTextBaseline, spacing: 1) {
+                           ? Color(red: 0.35, green: 0.75, blue: 1.0)
+                           : stageAccent).opacity(fxOn ? 0.45 : 0.22) : .clear,
+                        radius: 12)
+                HStack(alignment: .firstTextBaseline, spacing: 2) {
                     Text(intText(displaySoc))
-                        .font(.system(size: 80, weight: .regular))
-                        .tracking(-2)
-                    Text("%").font(.system(size: 80, weight: .regular))
+                        .font(.system(size: 64, weight: .bold))
+                    Text("%").font(.system(size: 26, weight: .semibold))
                 }
                 .foregroundColor(scheme == .dark
                     ? Color(red: 150/255, green: 205/255, blue: 245/255) : socColor)
-                // 80pt 字盒高约95、基线约76，翻转基线在盒内约19处，
-                // 整盒 offset58 使倒影基线贴大字基线+1，向下展开约58pt
+                // 64pt 字盒高约76、基线约60，翻转后基线在盒内约16处；
+                // 整盒 offset46 使倒影基线贴住大字基线，向下展开约34pt，
+                // 遮罩基线处最实、向下渐隐进地面（钢蓝染色、轻模糊）
                 .scaleEffect(x: 1, y: -1)
-                .blur(radius: 2.6)
-                .opacity(scheme == .dark ? (fxOn ? 0.45 : 0.32) : (fxOn ? 0.22 : 0.16))
+                .blur(radius: 1.6)
+                .opacity(scheme == .dark ? (fxOn ? 0.52 : 0.40) : (fxOn ? 0.26 : 0.20))
                 .mask(LinearGradient(stops: [
                             .init(color: .clear, location: 0),
-                            .init(color: .black.opacity(0.85), location: 0.22),
-                            .init(color: .black.opacity(0.38), location: 0.48),
-                            .init(color: .clear, location: 0.72)],
+                            .init(color: .black.opacity(0.92), location: 0.20),
+                            .init(color: .black.opacity(0.42), location: 0.45),
+                            .init(color: .clear, location: 0.68)],
                             startPoint: .top, endPoint: .bottom))
-                .frame(height: 72, alignment: .top).clipped()
-                .offset(y: 58)
+                .frame(height: 64, alignment: .top).clipped()
+                .offset(y: 46)
                 .allowsHitTesting(false)
             }
             .padding(.top, 2)
             // 给倒影留出高度完整露出，不被下方控件盖住
-            .frame(height: 136, alignment: .top)
+            .frame(height: 106, alignment: .top)
         }
         .alert("暂无远程停止充电", isPresented: $showStopChargeNote) {
             Button("知道了", role: .cancel) {}
@@ -2106,11 +2083,11 @@ struct ChargeContentView: View {
     private func chargeMergedCard(_ car: CarState, fx: Bool) -> some View {
         let samples = state.chargeSamples
         let charging = fx
-        // Gemini 深色卡：卡底 #0e141f 不再整卡染色，曲线绿 #22c58b
-        // （浅色压深 #12a16b）；五段款曲线仍跟电量段色，未充电薄荷绿
+        // v1.2.6 配色：光帘款强调色与光柱同色电蓝（曲线/端点/
+        // 图标/小格一起），未充电也电蓝不跟绿打架；五段款跟
+        // 电量段色，未充电薄荷绿
         let accent = fxStyle == "curtain"
-            ? (scheme == .dark ? Color(red: 0x22/255, green: 0xc5/255, blue: 0x8b/255)
-                               : Color(red: 0x12/255, green: 0xa1/255, blue: 0x6b/255))
+            ? ChargeCurtainBg.accent(scheme: scheme)
             : !charging ? Theme.mint
             : ChargeStage.accent(soc: displaySoc, scheme: scheme)
         let rowAccent: Color? = charging ? accent : nil
@@ -2138,11 +2115,11 @@ struct ChargeContentView: View {
                 Chart(samples) { s in
                     AreaMark(x: .value("时间", s.t), y: .value("kW", s.kw))
                         .foregroundStyle(LinearGradient(
-                            colors: [accent.opacity(0.30), accent.opacity(0.0)],
+                            colors: [accent.opacity(0.28), accent.opacity(0.0)],
                             startPoint: .top, endPoint: .bottom))
                     LineMark(x: .value("时间", s.t), y: .value("kW", s.kw))
                         .foregroundStyle(accent)
-                        .lineStyle(StrokeStyle(lineWidth: 2.8, lineCap: .round,
+                        .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round,
                                                lineJoin: .round))
                     if s.id == samples.last?.id {
                         PointMark(x: .value("时间", s.t), y: .value("kW", s.kw))
@@ -2206,14 +2183,10 @@ struct ChargeContentView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
-        // 深色实卡（Gemini --bg-card #0e141f / 圆角22 / 边框白8%），
-        // 不再玻璃染色整卡发蓝；浅色白卡黑6%边
-        .background(RoundedRectangle(cornerRadius: 22)
-            .fill(scheme == .dark ? Color(red: 0x0e/255, green: 0x14/255, blue: 0x1f/255).opacity(0.94)
-                                  : Color.white.opacity(0.94)))
-        .overlay(RoundedRectangle(cornerRadius: 22)
-            .stroke(scheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.06),
-                    lineWidth: 1))
+        // v1.2.6 液态玻璃卡：电蓝轻染色（0.20）让整页光柱透进来，
+        // 圆角24；不再用 Gemini 深色实卡
+        .liquidGlass(cornerRadius: 24,
+                     tint: accent.opacity(scheme == .dark ? 0.20 : 0.14))
         .animation(.easeInOut(duration: 1.4), value: ChargeStage.index(soc: displaySoc))
         .animation(.easeInOut(duration: 0.6), value: charging)
     }
@@ -2278,13 +2251,11 @@ struct ChargeContentView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 10).padding(.vertical, 7)
-        // 数据小格抬升色（Gemini --bg-card-elev #141d2c），不再染色
+        // 数据小格跟随强调色轻染色（v1.2.6 口径，减淡不抢字）
         .background(RoundedRectangle(cornerRadius: 14)
-            .fill(scheme == .dark ? Color(red: 0x14/255, green: 0x1d/255, blue: 0x2c/255).opacity(0.92)
-                                  : Color(red: 0xee/255, green: 0xf2/255, blue: 0xf7/255)))
+            .fill((accent ?? Theme.ink).opacity(scheme == .dark ? 0.16 : 0.10)))
         .overlay(RoundedRectangle(cornerRadius: 14)
-            .stroke(scheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.05),
-                    lineWidth: 1))
+            .stroke((accent ?? Theme.ink).opacity(0.18), lineWidth: 1))
     }
 
 }
@@ -2414,17 +2385,17 @@ struct ChargeCarAnim: View {
                 // ChargeCurtainBg 实测参数），再四向羽化边缘：顶部/左侧
                 // 大羽化让图内光柱渐隐进页面光柱；底部只羽化最后
                 // 一小截，图内地面倒影完整保留，不再留矩形边
-                let w: CGFloat = soc >= 99.5 ? 262 : 302
+                let w: CGFloat = 218
                 Image(uiImage: scene).resizable().aspectRatio(contentMode: .fill)
-                    .frame(width: w, height: w * 9.5 / 16)
+                    .frame(width: w, height: 122)
                     .clipped()
                     // 充电图本身比未充图亮一截，压到未充档，
                     // 切换时整页不突然变亮、图内背景也不跳方块
                     .brightness((fxOn || plugged)
                                 ? (scheme == .dark ? -0.08 : -0.05) : 0)
                     .saturation((fxOn || plugged) ? 0.88 : 1)
-                    // Gemini car 羽化 88%/86% 的四向等效：顶/左长羽化融光柱，
-                    // 右/底短羽化，地面倒影保留但边缘渐隐不留矩形
+                    // 四向羽化：顶/左长羽化融进页面光柱，右/底短羽化，
+                    // 图内地面倒影保留、边缘渐隐，不留黑色长方形阴影
                     .mask(LinearGradient(stops: [
                                 .init(color: .clear, location: 0),
                                 .init(color: .black, location: 0.40),
@@ -2440,28 +2411,27 @@ struct ChargeCarAnim: View {
                     .id("scene-\(fxOn || plugged)-\(scheme == .dark)")
                     .transition(.opacity)
             } else if let img {
-                // 五段/T5 透明侧面图放进与场景图同一舞台（282×167，
-                // 100% 时 238），胎底落点与场景图一致，切换特效车不跳
-                let w: CGFloat = soc >= 99.5 ? 262 : 302
+                // 五段/T5 透明侧面图放进与场景图同一舞台（218×122），
+                // 胎底落点与场景图一致，切换特效车不跳
+                let w: CGFloat = 218
                 VStack(spacing: 0) {
                     Image(uiImage: img).resizable().aspectRatio(contentMode: .fit)
-                        .frame(width: w, height: w * 9.5 / 16 * 0.78, alignment: .bottom)
+                        .frame(width: w, height: 122 * 0.78, alignment: .bottom)
                     Image(uiImage: img).resizable().aspectRatio(contentMode: .fit)
-                        .frame(width: w, height: w * 9.5 / 16 * 0.78, alignment: .bottom)
+                        .frame(width: w, height: 122 * 0.78, alignment: .bottom)
                         .scaleEffect(x: 1, y: -1)
-                        .frame(height: w * 9.5 / 16 * 0.22, alignment: .top)
+                        .frame(height: 122 * 0.22, alignment: .top)
                         .clipped()
                         .mask(LinearGradient(colors: [.black.opacity(0.40), .clear],
                                              startPoint: .top, endPoint: .bottom))
                         .blur(radius: 1)
                 }
-                .frame(width: w, height: w * 9.5 / 16, alignment: .top)
+                .frame(width: w, height: 122, alignment: .top)
                 .id(variantKey)
                 .transition(.opacity)
             }
         }
         .animation(.easeInOut(duration: 0.35), value: variantKey)
-        .animation(.easeInOut(duration: 0.6), value: soc >= 99.5)
         .allowsHitTesting(false)
     }
 }
@@ -2516,19 +2486,18 @@ enum ChargeStage {
     }
 }
 
-/// 竖线光帘（默认充电特效，Gemini HTML 参数移植 v1.2.8）：
-/// 光柱只在右上（left44%/width56%，舞台高76%≈页顶360pt 内渐隐），
-/// 不再铺满全页到底部——底部近黑底+深色卡（推翻 v1.2.3 全页覆盖，
-/// 照 Gemini 参考图）；条纹 2pt+间隙13pt（周期15），核心色
-/// rgba(64,178,255,.34)、间隙 rgba(14,72,148,.03)，横向遮罩
-/// 透明→.55@18%→全@52%，纵向 1→.72@55%→透明@82%；
-/// 呼吸照 rAF：wave=sin(t*2.1)，充电 alpha .55→1、未充电 .32 静止
-/// （暗档不跳亮）；底色深 #05080f、浅 #f4f7fb（浅色光柱压淡）。
+/// 竖线光帘（默认充电特效，恢复 v1.2.6 全页覆盖）：
+/// 光柱铺满整个页面（含底部导航栏区域），充电时整页动画
+/// 全覆盖，不再只在右上角一小块。光柱周期 7.5pt 与场景
+/// 车图内光柱同密度，左侧数字区略淡、车图左缘前已全亮，
+/// 竖向到底部保留约四成亮度+底部电蓝辉光；充电亮度与
+/// 未充电同档（只留微呼吸），切换不突然变亮。底色深
+/// #070d16、浅 #f4f7fb（浅色光柱压淡）。
 struct ChargeCurtainBg: View {
     @Environment(\.colorScheme) private var scheme
     var soc: Double?
-    var active: Bool = true  // 充电/演示呼吸；未充电 alpha .32 静止
-    /// 强调色电蓝（特效选中胶囊等仍用；功率曲线已改 Gemini 绿）
+    var active: Bool = true  // 充电/演示微呼吸；未充电静止同亮度
+    /// 强调色电蓝（特效选中胶囊/功率卡同色）
     static func accent(scheme: ColorScheme) -> Color {
         scheme == .dark ? Color(red: 0.22, green: 0.68, blue: 1.0)
                         : Color(red: 0.02, green: 0.52, blue: 1.0)
@@ -2538,48 +2507,57 @@ struct ChargeCurtainBg: View {
             TimelineView(.animation(minimumInterval: 1.0 / 30)) { ctx in
                 Canvas { gc, size in
                     let t = ctx.date.timeIntervalSinceReferenceDate
-                    // rAF 呼吸：wave .5+.5sin(t*2.1)，alpha .55+wave*.45
-                    let wave = 0.5 + 0.5 * sin(t * 2.1)
-                    let breath = active ? 0.55 + wave * 0.45 : 0.32
-                    // 底色 --bg-app #05080f / 浅 #f4f7fb
+                    // 微呼吸：充电 0.45→0.53，未充电 0.45 静止（同档不跳亮）
+                    let breath = active
+                        ? 0.49 + 0.04 * sin(t * 2.0) : 0.45
                     gc.fill(Path(CGRect(origin: .zero, size: size)),
                             with: .color(scheme == .dark
-                                ? Color(red: 0x05/255, green: 0x08/255, blue: 0x0f/255)
+                                ? Color(red: 0x07/255, green: 0x0d/255, blue: 0x16/255)
                                 : Color(red: 0xf4/255, green: 0xf7/255, blue: 0xfb/255)))
-                    // 光柱区：左44%起、宽56%、高页顶约360pt（舞台76%等效）
-                    let x0 = size.width * 0.44
-                    let pillarW = size.width * 0.56
-                    let pillarH = min(360, size.height * 0.44)
                     let core = scheme == .dark
                         ? Color(red: 64/255, green: 178/255, blue: 1.0)
                         : Color(red: 34/255, green: 158/255, blue: 1.0)
-                    let coreA = (scheme == .dark ? 0.34 : 0.22) * breath
+                    let coreA = (scheme == .dark ? 0.55 : 0.34) * breath
                     let edge = Color(red: 14/255, green: 72/255, blue: 148/255)
-                    let edgeA = (scheme == .dark ? 0.03 : 0.015) * breath
-                    // 纵向遮罩渐变（1→.72@55%→0@82%），横向包络逐列算
+                    let edgeA = (scheme == .dark ? 0.10 : 0.05) * breath
+                    // 纵向：顶部全亮→中段 .8→底部保留 .42（全页覆盖，
+                    // 底部导航栏区域也有光柱，不再半截消失）
                     func vGrad(_ color: Color, _ a: Double) -> GraphicsContext.Shading {
                         .linearGradient(
                             Gradient(stops: [
                                 .init(color: color.opacity(a), location: 0),
-                                .init(color: color.opacity(a * 0.72), location: 0.55),
-                                .init(color: color.opacity(0), location: 0.82),
-                                .init(color: color.opacity(0), location: 1)]),
+                                .init(color: color.opacity(a * 0.80), location: 0.55),
+                                .init(color: color.opacity(a * 0.42), location: 1)]),
                             startPoint: .zero,
-                            endPoint: CGPoint(x: 0, y: pillarH))
+                            endPoint: CGPoint(x: 0, y: size.height))
                     }
-                    var x = x0
+                    // 光柱铺满全宽：周期 7.5pt（2pt 亮线+5.5pt 间隙微光），
+                    // 左侧数字区包络略淡（0.55→1，车图左缘前全亮）
+                    var x: CGFloat = 0
                     while x < size.width {
-                        // 横向遮罩：透明@0 → .55@18% → 全@52%
-                        let rel = Double((x - x0) / pillarW)
-                        let hFade = rel < 0.18 ? 0.55 * rel / 0.18
-                            : rel < 0.52 ? 0.55 + 0.45 * (rel - 0.18) / 0.34 : 1.0
-                        // 间隙微光（13pt）+ 亮线（2pt）
-                        gc.fill(Path(CGRect(x: x + 2, y: 0, width: 13, height: pillarH)),
+                        let rel = Double(x / max(size.width, 1))
+                        let hFade = rel < 0.45
+                            ? 0.55 + 0.45 * rel / 0.45 : 1.0
+                        gc.fill(Path(CGRect(x: x + 2, y: 0, width: 5.5,
+                                            height: size.height)),
                                 with: vGrad(edge, edgeA * hFade))
-                        gc.fill(Path(CGRect(x: x, y: 0, width: 2, height: pillarH)),
+                        gc.fill(Path(CGRect(x: x, y: 0, width: 2,
+                                            height: size.height)),
                                 with: vGrad(core, coreA * hFade))
-                        x += 15
+                        x += 7.5
                     }
+                    // 底部电蓝辉光收尾（与光柱同色，整页一体）
+                    gc.fill(Path(CGRect(x: 0, y: size.height * 0.78,
+                                        width: size.width,
+                                        height: size.height * 0.22)),
+                            with: .linearGradient(
+                                Gradient(stops: [
+                                    .init(color: core.opacity(0), location: 0),
+                                    .init(color: core.opacity(
+                                        (scheme == .dark ? 0.16 : 0.08) * breath),
+                                          location: 1)]),
+                                startPoint: CGPoint(x: 0, y: size.height * 0.78),
+                                endPoint: CGPoint(x: 0, y: size.height)))
                 }
             }
             .frame(width: geo.size.width, height: geo.size.height)
@@ -3515,6 +3493,10 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.3.3", "2026-12-20",
+         "三项一起改（含 v1.3.2 字体大小，旧包不用单独装）。\n一、小组件车图改底层。问题：车图和其他模块同一层级、互相挤占小组件里有限的位置，调大就盖住电量续航。改法照 Yard 定：车图放在所有模块最下方当底图，其他模块都能在车图上方显示，车图不能盖住其他模块；车图尺寸上限放宽到 240%，可以放大盖满小组件，只受画布边界限制。原理：渲染顺序车图先画、其余模块后画永远压在上方；重合校验把车图排除在外（只查不出界），其他模块之间仍不能重合。\n二、快捷按钮改小模块格子。问题：以前快捷按钮靠下方全局设置勾选排序，小/中/大共用一份、位置不好调。改法：有快捷按钮的小组件在「调节→快捷按钮」里多一个格子设置，有几个按钮就显示几个框（小号/胶囊 3 格，中号/大号/胎压 4 格，贴纸/票据 2 格），每个按钮是一个小模块——点一个格子，再点下方功能（锁车/空调/后备箱/寻车/车窗）就把功能放进格子，需要哪个添加哪个；功能已在别的格子里时两格自动交换位置；可清空留空格、位置保留。每个尺寸各自一份格子，旧全局顺序自动迁移不丢。原理：格子数组按尺寸存进模块配置，预览与桌面共用同一套解析，空格占位不画钮。\n三、充电页恢复 v1.2.6。问题：后面照参考图/Gemini 改的几版（光柱只右上、百分比细体放大与车重叠、深色实卡绿曲线、地面黑阴影）效果一言难尽。改法：整页恢复 v1.2.6 版式——续航 34pt、电量 64pt 粗体、车图 218×122 靠右、功率卡电蓝液态玻璃；只保留三处优化：充电时光柱铺满整个页面全覆盖（含底部导航栏区域，不再半截消失）、车模区域不叠黑色阴影（图内倒影保留、边缘羽化融进光柱）、左侧电量百分比倒影贴基线完整镜像钢蓝渐隐（百分号倒影一并露出）。原理：光柱全宽全高逐列绘制、底部保留亮度+辉光；倒影起点对齐数字基线、裁剪包含翻转后整段字形。其他功能未动。待实机确认：车图放大后电量/续航/按钮仍完整显示在车图上方；按钮格子添加/交换/清空保存后桌面生效；充电页整页光柱全覆盖、车图无黑阴影、百分比倒影完整。"),
+        ("v1.3.2", "2026-12-20",
+         "补上小组件电量/续航字体大小。问题：v1.3.0 模块化只做了字体粗细，漏了 Yard 明确说的字体大小——固定三项（左右/上下/尺寸大小）调的是模块框内整体，字体大小和粗细是电量、续航另加的两项。改法：电量百分比、续航里程调节里新增「字体大小」滑杆（60%–160%），与字体粗细分开；只放大缩小数字本身（含百分号），模块虚线框和位置不变，字太大时仍在框内完整显示、不盖别的模块。原理：字体大小倍率与模块尺寸倍率分开存、相乘算字号，预览与桌面共用同一套，保存后桌面同步生效。其他功能未动。待实机确认：电量/续航字体大小与粗细分别调、互不影响，保存后桌面生效，调大不溢出虚线框。"),
         ("v1.3.1", "2026-12-20",
          "修复 v1.3.0 编译错误（小组件模块化重做内容不变，含 v1.3.0 全部改动）。问题：胎压大号小组件旧代码里空调状态卡引用了未定义的缩放变量 k，整包编译不过。改法：去掉该处多余参数，状态卡用默认缩放 1，与同处已锁车状态卡口径一致。原理：模块化新代码的 k 只在模块渲染函数内定义，旧胎压大号布局不在该作用域内。其他功能未动。待实机确认同 v1.3.0：六个模块点选调节、推到边界停住不盖别人、电量续航粗细与按钮间距桌面生效、三尺寸各样式模块完整不重合。"),
         ("v1.3.0", "2026-12-20",
@@ -3825,96 +3807,29 @@ struct WidgetStatusPage: View {
     }
 }
 
-/// 快捷按钮种类/顺序 + 外观（三种尺寸共用一份配置）：
-/// 放进每个尺寸的自定义页，与该尺寸的预览/调节/样式/数据放一起，
-/// 不用来回跳页找设置。改动即存共享快照并刷新桌面。
+/// 外观（三种尺寸共用一份配置）：放进每个尺寸的自定义页。
+/// 快捷按钮已改成每个尺寸自己的小模块格子（见调节里「快捷按钮」），
+/// 不再有全局种类/顺序设置。改动即存共享快照并刷新桌面。
 struct WidgetGlobalSettingsView: View {
-    @State private var buttons: [String] =
-        CarSnapshot.load().widgetButtons ?? ["lock", "ac", "trunk", "find"]
     @State private var style: String =
         CarSnapshot.load().widgetStyle ?? "smart"
-    private let options: [(key: String, title: String, icon: String)] = [
-        ("lock", "锁车 / 解锁", "lock.fill"),
-        ("ac", "空调开关", "fan.fill"),
-        ("trunk", "后备箱开关", ""),
-        ("find", "寻车鸣笛", "speaker.wave.2.fill"),
-        ("window", "车窗升降", ""),
-    ]
     var body: some View {
-        Group {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("快捷按钮（三种尺寸共用）").font(.headline)
-                Text("勾选要显示的按钮并按顺序排列：小号组件显示前 3 个，中号/大号显示前 4 个。")
-                    .font(.subheadline).foregroundColor(Theme.ink2)
-                    .fixedSize(horizontal: false, vertical: true)
-                ForEach(options, id: \.key) { opt in
-                    HStack(spacing: 10) {
-                        if opt.key == "trunk" {
-                            TrunkIcon(open: false, color: Theme.mint)
-                                .scaleEffect(0.7)
-                                .frame(width: 28, height: 24)
-                        } else if opt.key == "window" {
-                            WindowIcon(up: true, color: Theme.mint)
-                                .scaleEffect(0.82)
-                                .frame(width: 28, height: 24)
-                        } else {
-                            Image(systemName: opt.icon)
-                                .frame(width: 24).foregroundColor(Theme.mint)
-                        }
-                        Text(opt.title)
-                        Spacer()
-                        if let idx = buttons.firstIndex(of: opt.key) {
-                            Text("第 \(idx + 1) 个")
-                                .font(.caption).foregroundColor(Theme.ink3)
-                            Button {
-                                move(opt.key, by: -1)
-                            } label: { Image(systemName: "chevron.up") }
-                            .disabled(idx == 0)
-                            Button {
-                                move(opt.key, by: 1)
-                            } label: { Image(systemName: "chevron.down") }
-                            .disabled(idx == buttons.count - 1)
-                        }
-                        Toggle("", isOn: Binding(
-                            get: { buttons.contains(opt.key) },
-                            set: { on in toggle(opt.key, on: on) }))
-                            .labelsHidden().tint(Theme.mint)
-                    }
-                }
-            }.card()
-            VStack(alignment: .leading, spacing: 10) {
-                Text("外观（三种尺寸共用）").font(.headline)
-                Picker("外观", selection: $style) {
-                    Text("智能").tag("smart")
-                    Text("透明").tag("transparent")
-                    Text("深色").tag("dark")
-                }
-                .pickerStyle(.segmented)
-                .onChange(of: style) { save() }
-                Text("透明：无背景、白色文字带阴影，融进壁纸；智能：深浅色跟随系统。改完桌面小组件立即刷新，不用删了重加。")
-                    .font(.subheadline).foregroundColor(Theme.ink2)
-                    .fixedSize(horizontal: false, vertical: true)
-            }.card()
-        }
-    }
-    private func toggle(_ key: String, on: Bool) {
-        if on {
-            if !buttons.contains(key) { buttons.append(key) }
-        } else {
-            if buttons.count > 1 { buttons.removeAll { $0 == key } }
-        }
-        save()
-    }
-    private func move(_ key: String, by delta: Int) {
-        guard let i = buttons.firstIndex(of: key) else { return }
-        let j = i + delta
-        guard buttons.indices.contains(j) else { return }
-        buttons.swapAt(i, j)
-        save()
+        VStack(alignment: .leading, spacing: 10) {
+            Text("外观（三种尺寸共用）").font(.headline)
+            Picker("外观", selection: $style) {
+                Text("智能").tag("smart")
+                Text("透明").tag("transparent")
+                Text("深色").tag("dark")
+            }
+            .pickerStyle(.segmented)
+            .onChange(of: style) { save() }
+            Text("透明：无背景、白色文字带阴影，融进壁纸；智能：深浅色跟随系统。改完桌面小组件立即刷新，不用删了重加。")
+                .font(.subheadline).foregroundColor(Theme.ink2)
+                .fixedSize(horizontal: false, vertical: true)
+        }.card()
     }
     private func save() {
         var snap = CarSnapshot.load()
-        snap.widgetButtons = buttons
         snap.widgetStyle = style
         snap.save()
         WidgetCenter.shared.reloadTimelines(ofKind: "WCarWidget")
@@ -3924,7 +3839,9 @@ struct WidgetGlobalSettingsView: View {
 /// 单个尺寸小组件的自定义页（v1.3.0 模块化重做，Yard 定规矩）：
 /// 第一排就是模块（电量百分比/续航里程/车图/位置/快捷按钮/反馈），
 /// 点哪个调哪个。每个模块设置都一样：上下、左右、尺寸大小；
-/// 电量/续航另加字体粗细，快捷按钮另加间距。模块之间不能重合：
+/// 电量/续航另加字体大小和字体粗细（两项分开），快捷按钮另加间距
+/// 和小模块格子（逐格添加功能、格子间可交换）。车图在最下层
+/// 当底图可放大、其他模块都在它上方；其余模块之间不能重合：
 /// 滑杆推到会盖住别的模块或出界时只走到刚好不重合的边界，
 /// 冲突只能靠调尺寸或位置解决。预览里每个模块都有虚线框，
 /// 框内就是它能显示的全部地方，内容在框内完整显示。
@@ -3936,6 +3853,7 @@ struct WidgetSizePage: View {
     @State private var savedCfg: WidgetSizeConfig
     @State private var element: String = "soc"
     @State private var justSaved = false
+    @State private var selectedSlot: Int = 0
     private let snap = CarSnapshot.load()
 
     init(size: String, title: String) {
@@ -3965,8 +3883,8 @@ struct WidgetSizePage: View {
         v == 0 ? "默认" : "\(v > 0 ? "+" : "")\(Int(v)) pt"
     }
 
-    /// 每模块同一套设置：左右 / 上下 / 尺寸大小；
-    /// 电量/续航另加字体粗细，快捷按钮另加间距。
+    /// 每模块同一套设置：左右 / 上下 / 尺寸大小（框内整体）；
+    /// 电量/续航另加字体大小、字体粗细两项，快捷按钮另加间距。
     @ViewBuilder private var adjustSliders: some View {
         let key = activeElement
         adjSlider("左右", moduleBinding(key, \.dx), -80...80, 2, ptText)
@@ -3975,6 +3893,10 @@ struct WidgetSizePage: View {
                   WidgetModules.scaleRange(key), 0.05,
                   { "\(Int(($0 * 100).rounded()))%" })
         if key == "soc" || key == "range" {
+            adjSlider("字体大小",
+                      moduleBinding(key, \.fontScale, default: 1),
+                      0.6...1.6, 0.05,
+                      { "\(Int(($0 * 100).rounded()))%" })
             adjSlider("字体粗细", Binding(
                 get: { Double(cfg.module(key).weightValue) },
                 set: { v in
@@ -3987,7 +3909,119 @@ struct WidgetSizePage: View {
             adjSlider("按钮间距",
                       moduleBinding(key, \.spacing, default: 8),
                       0...24, 1, { "\(Int($0)) pt" })
+            buttonSlotEditor
         }
+    }
+
+    /// 快捷按钮小模块格子编辑（v1.3.3 Yard 定）：有几个按钮
+    /// 就显示几个框，每个按钮是一个小模块——先点一个格子，
+    /// 再点下方功能就把该功能放进格子；功能已在别的格子里
+    /// 时两格自动交换位置；点「清空」留空格（位置保留）。
+    private var buttonSlotEditor: some View {
+        let slots = WidgetModules.buttonSlots(
+            size: size, layout: layout, cfg: cfg,
+            fallback: snap.widgetButtons)
+        let funcs: [(key: String?, title: String, icon: String)] = [
+            ("lock", "锁车", "lock.fill"),
+            ("ac", "空调", "fan.fill"),
+            ("trunk", "后备箱", ""),
+            ("find", "寻车", "speaker.wave.2.fill"),
+            ("window", "车窗", ""),
+            (nil, "清空", "xmark"),
+        ]
+        func title(_ key: String?) -> String {
+            ["lock": "锁车", "ac": "空调", "trunk": "后备箱",
+             "find": "寻车", "window": "车窗"][key ?? ""] ?? "空"
+        }
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("按钮格子（共 \(slots.count) 格）")
+                .font(.subheadline.weight(.semibold))
+            Text("每个按钮是一个小模块：点一个格子，再点下方功能放进去；功能已在别的格子时自动交换位置。")
+                .font(.footnote).foregroundColor(Theme.ink3)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
+                ForEach(Array(slots.enumerated()), id: \.offset) { i, key in
+                    Button {
+                        selectedSlot = i
+                    } label: {
+                        VStack(spacing: 4) {
+                            slotIcon(key)
+                            Text(title(key)).font(.caption)
+                                .lineLimit(1).minimumScaleFactor(0.7)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                        .background(selectedSlot == i
+                                    ? Theme.mint.opacity(0.18)
+                                    : Theme.ink.opacity(0.06))
+                        .overlay(RoundedRectangle(cornerRadius: 12,
+                                                  style: .continuous)
+                            .stroke(selectedSlot == i
+                                    ? Theme.mint : Theme.stroke,
+                                    style: StrokeStyle(
+                                        lineWidth: selectedSlot == i ? 1.6 : 1,
+                                        dash: key == nil ? [5, 4] : [])))
+                        .clipShape(RoundedRectangle(cornerRadius: 12,
+                                                    style: .continuous))
+                        .foregroundColor(Theme.ink)
+                    }.buttonStyle(.plain)
+                }
+            }
+            HStack(spacing: 8) {
+                ForEach(Array(funcs.enumerated()), id: \.offset) { _, fn in
+                    Button {
+                        assignSlot(fn.key)
+                    } label: {
+                        Text(fn.title).font(.subheadline)
+                            .padding(.horizontal, 10).padding(.vertical, 7)
+                            .background(Theme.ink.opacity(0.08))
+                            .clipShape(Capsule())
+                            .foregroundColor(Theme.ink)
+                    }.buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func slotIcon(_ key: String?) -> some View {
+        switch key {
+        case "trunk":
+            TrunkIcon(open: false, color: Theme.mint)
+                .scaleEffect(0.7).frame(width: 28, height: 24)
+        case "window":
+            WindowIcon(up: true, color: Theme.mint)
+                .scaleEffect(0.82).frame(width: 28, height: 24)
+        case "lock":
+            Image(systemName: "lock.fill")
+                .frame(height: 24).foregroundColor(Theme.mint)
+        case "ac":
+            Image(systemName: "fan.fill")
+                .frame(height: 24).foregroundColor(Theme.mint)
+        case "find":
+            Image(systemName: "speaker.wave.2.fill")
+                .frame(height: 24).foregroundColor(Theme.mint)
+        default:
+            Image(systemName: "plus")
+                .frame(height: 24).foregroundColor(Theme.ink3)
+        }
+    }
+
+    /// 把功能放进选中格子：功能已在别的格子时两格交换，
+    /// 至少保留一个按钮（全空时不执行，免得小组件没钮可点）。
+    private func assignSlot(_ key: String?) {
+        var slots = WidgetModules.buttonSlots(
+            size: size, layout: layout, cfg: cfg,
+            fallback: snap.widgetButtons)
+        guard slots.indices.contains(selectedSlot) else { return }
+        if let key, let other = slots.firstIndex(of: key),
+           other != selectedSlot {
+            slots.swapAt(other, selectedSlot)
+        } else {
+            slots[selectedSlot] = key
+        }
+        guard slots.contains(where: { $0 != nil }) else { return }
+        cfg.buttonSlots = slots
     }
 
     /// 模块滑杆绑定：新值若让模块与别人重合或出界，只走到
@@ -4076,7 +4110,7 @@ struct WidgetSizePage: View {
                 WidgetPreview(size: size, cfg: cfg, snap: snap,
                               selected: activeElement)
                     .frame(maxWidth: .infinity)
-                Text("每个虚线框是一个模块能显示的全部地方，内容在框内完整显示；模块之间不能重合，推到会盖住别的模块时滑杆会停在边界。调节实时预览，点下方「保存」后桌面小组件生效。")
+                Text("每个虚线框是一个模块能显示的全部地方，内容在框内完整显示；车图在最下层当底图、可以放大，其他模块都在车图上方显示、互不重合，推到会盖住别的模块时滑杆会停在边界。调节实时预览，点下方「保存」后桌面小组件生效。")
                     .font(.footnote).foregroundColor(Theme.ink3)
                     .fixedSize(horizontal: false, vertical: true)
             }.card()
@@ -4172,7 +4206,7 @@ struct WidgetSizePage: View {
                     .padding(.vertical, 5)
                     if opt.key != dataOptions.last?.key { Divider() }
                 }
-                Text("样式与显示开关同样点上方「保存」后生效。快捷按钮种类顺序在下方「快捷按钮」里改（三种尺寸共用、即时保存）。")
+                Text("样式与显示开关同样点上方「保存」后生效。快捷按钮在上方「调节→快捷按钮」的格子里逐格添加/交换（每个尺寸各自一份）。")
                     .font(.footnote).foregroundColor(Theme.ink3)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 6)
@@ -4211,8 +4245,8 @@ struct WidgetSizePage: View {
 }
 
 /// 小组件预览（软件内示意渲染）：与桌面小组件共用同一套模块
-/// 几何（WidgetModules 设计坐标），六个模块各占一块地、互不
-/// 重合，虚线框就是模块能显示的全部地方，内容在框内完整显示。
+/// 几何（WidgetModules 设计坐标），车图在最下层当底图、其余
+/// 模块互不重合，虚线框就是模块能显示的全部地方。
 struct WidgetPreview: View {
     var size: String
     var cfg: WidgetSizeConfig
@@ -4246,7 +4280,9 @@ struct WidgetPreview: View {
             RoundedRectangle(cornerRadius: 22, style: .continuous)
                 .fill(dark ? Color.black : Color.white)
             decoration
-            ForEach(WidgetModules.order, id: \.self) { key in
+            // 车图最下层，其他模块都在它上方（与桌面同一口径）
+            ForEach(["car"] + WidgetModules.order.filter { $0 != "car" },
+                    id: \.self) { key in
                 if let r = rects[key] {
                     moduleView(key, rect: r)
                         .frame(width: r.width, height: r.height)
@@ -4328,11 +4364,11 @@ struct WidgetPreview: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 1) {
                     Text(socText)
-                        .font(.system(size: (size == "small" ? 30 : 32) * k,
+                        .font(.system(size: (size == "small" ? 30 : 32) * k * m.fontScaleValue,
                                       weight: m.fontWeight, design: .rounded))
                         .foregroundColor(ink)
                     Text("%")
-                        .font(.system(size: 15 * k, weight: m.fontWeight,
+                        .font(.system(size: 15 * k * m.fontScaleValue, weight: m.fontWeight,
                                       design: .rounded))
                         .foregroundColor(ink2)
                     if snap.charging == true {
@@ -4357,7 +4393,7 @@ struct WidgetPreview: View {
         case "range":
             VStack(alignment: .leading, spacing: 1) {
                 Text(rangeText)
-                    .font(.system(size: 15 * k, weight: m.fontWeight,
+                    .font(.system(size: 15 * k * m.fontScaleValue, weight: m.fontWeight,
                                   design: .rounded))
                     .foregroundColor(ink2).lineLimit(1)
                     .minimumScaleFactor(0.5)
@@ -4496,16 +4532,10 @@ struct WidgetPreview: View {
         return String(format: "%.2f", v / 100)
     }
 
-    private var buttonKeys: [String] {
-        let all = ["lock", "ac", "trunk", "find", "window"]
-        var keys = (snap.widgetButtons ?? ["lock", "ac", "trunk", "find"])
-            .filter { all.contains($0) }
-        if keys.isEmpty { keys = ["lock", "ac", "trunk", "find"] }
-        switch layout {
-        case "sticker", "ticket": return ["lock", "ac"]
-        case "capsule": return Array(keys.prefix(3))
-        default: return Array(keys.prefix(size == "small" ? 3 : 4))
-        }
+    /// 快捷按钮小模块格子（空格保留占位，与桌面同一口径）
+    private var buttonSlots: [String?] {
+        WidgetModules.buttonSlots(size: size, layout: layout,
+                                  cfg: mcfg, fallback: snap.widgetButtons)
     }
 
     @ViewBuilder
@@ -4514,26 +4544,38 @@ struct WidgetPreview: View {
         if layout == "tire" {
             VStack(spacing: spacing) {
                 HStack(spacing: spacing) {
-                    ForEach(Array(buttonKeys.prefix(2)), id: \.self) {
-                        buttonCell($0)
+                    ForEach(Array(buttonSlots.prefix(2).enumerated()),
+                            id: \.offset) { _, key in
+                        slotCell(key)
                     }
                 }
                 HStack(spacing: spacing) {
-                    ForEach(Array(buttonKeys.dropFirst(2)), id: \.self) {
-                        buttonCell($0)
+                    ForEach(Array(buttonSlots.dropFirst(2).enumerated()),
+                            id: \.offset) { _, key in
+                        slotCell(key)
                     }
                 }
             }
             .frame(width: rect.width, height: rect.height)
         } else {
             HStack(spacing: spacing) {
-                ForEach(buttonKeys, id: \.self) { buttonCell($0) }
+                ForEach(Array(buttonSlots.enumerated()),
+                        id: \.offset) { _, key in slotCell(key) }
                 if layout == "ticket" {
                     Text("更新于 --:--").font(.caption2)
                         .foregroundColor(ink2).lineLimit(1)
                 }
             }
             .frame(width: rect.width, height: rect.height)
+        }
+    }
+
+    @ViewBuilder
+    private func slotCell(_ key: String?) -> some View {
+        if let key {
+            buttonCell(key)
+        } else {
+            Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 

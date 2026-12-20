@@ -157,6 +157,10 @@ struct WidgetSizeConfig: Codable, Equatable {
     /// 六个模块各自的位置/大小，电量续航另有粗细、快捷按钮另有间距。
     /// nil 时由旧字段迁移（见 WidgetModules.swift）。
     var modules: [String: WidgetModuleConfig]?
+    /// 快捷按钮小模块格子（v1.3.3）：有几个按钮就几个格子，
+    /// 每格放一个功能（lock/ac/trunk/find/window）或空（nil=空格），
+    /// 格子之间可交换位置。nil 时由旧全局顺序迁移。
+    var buttonSlots: [String?]?
 
     func shows(_ key: String) -> Bool { show?[key] ?? true }
     var carScaleValue: CGFloat { CGFloat(min(max(carScale ?? 1, 0.5), 1.6)) }

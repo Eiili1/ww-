@@ -6,8 +6,11 @@ import SwiftUI
 /// 快捷按钮 / 反馈。每个模块有自己的一块地（虚线框就是它能
 /// 显示的全部地方，内容必须在框内完整显示），模块之间不能
 /// 相互重合：位置冲突时只能调某一个模块的尺寸或位置，
-/// 不能直接盖住另一个模块。每个模块的设置都一样：
-/// 上下位置、左右位置、尺寸大小；电量/续航另加字体粗细，
+/// 不能直接盖住另一个模块。车图例外（v1.3.3 Yard 定）：
+/// 车图放在所有模块最下方当底图，其他模块都能在车图上方
+/// 显示、车图不能盖住其他模块，这样车图可以调得更大，
+/// 不再和其他模块挤占小组件里有限的位置。每个模块的设置都一样：
+/// 上下位置、左右位置、尺寸大小；电量/续航另加字体大小和字体粗细（两项分开），
 /// 快捷按钮另加按钮间距。
 ///
 /// 实现口径：预览与桌面小组件共用同一套设计坐标（小 168×164、
@@ -23,6 +26,9 @@ struct WidgetModuleConfig: Codable, Equatable {
     var scale: Double?
     /// 电量/续航字体粗细 0细/1常规/2中等/3半粗/4粗/5特粗
     var weight: Int?
+    /// 电量/续航字体大小倍率（与模块尺寸大小分开：尺寸调框内整体，
+    /// 字体大小只调数字本身，框不变、仍在框内完整显示）
+    var fontScale: Double?
     /// 快捷按钮间距（pt）
     var spacing: Double?
 
@@ -34,6 +40,7 @@ struct WidgetModuleConfig: Codable, Equatable {
         [.light, .regular, .medium, .semibold, .bold, .heavy][weightValue]
     }
     var spacingValue: CGFloat { CGFloat(min(max(spacing ?? 8, 0), 24)) }
+    var fontScaleValue: CGFloat { CGFloat(min(max(fontScale ?? 1, 0.6), 1.6)) }
 }
 
 enum WidgetModules {
@@ -124,7 +131,41 @@ enum WidgetModules {
     }
 
     static func scaleRange(_ key: String) -> ClosedRange<Double> {
-        key == "buttons" ? 0.6...1.4 : 0.5...1.6
+        // 车图是底层底图，可以放大到盖满小组件（只受画布边界限制）
+        if key == "car" { return 0.5...2.4 }
+        return key == "buttons" ? 0.6...1.4 : 0.5...1.6
+    }
+
+    /// 快捷按钮小模块格子数：有几个按钮就几个格子
+    static func buttonSlotCount(size: String, layout: String) -> Int {
+        switch layout {
+        case "diagonal": return 0
+        case "sticker", "ticket": return 2
+        case "capsule": return 3
+        default: return size == "small" ? 3 : 4
+        }
+    }
+
+    /// 解析快捷按钮格子：有新格子配置用新的（空格保留）；
+    /// 没有则由旧全局按钮顺序迁移，升级不丢已排好的顺序。
+    static func buttonSlots(size: String, layout: String,
+                            cfg: WidgetSizeConfig,
+                            fallback: [String]?) -> [String?] {
+        let n = buttonSlotCount(size: size, layout: layout)
+        guard n > 0 else { return [] }
+        let all = ["lock", "ac", "trunk", "find", "window"]
+        if let saved = cfg.buttonSlots {
+            var out = saved.map { $0.flatMap { all.contains($0) ? $0 : nil } }
+            while out.count < n { out.append(nil) }
+            return Array(out.prefix(n))
+        }
+        var keys = (fallback ?? ["lock", "ac", "trunk", "find"])
+            .filter { all.contains($0) }
+        if keys.isEmpty { keys = ["lock", "ac", "trunk", "find"] }
+        if layout == "sticker" || layout == "ticket" { keys = ["lock", "ac"] }
+        var out: [String?] = Array(keys.prefix(n)).map { $0 }
+        while out.count < n { out.append(nil) }
+        return out
     }
 
     /// 模块实际框：基础框按尺寸缩放（中心锚点）+ 偏移
@@ -143,17 +184,21 @@ enum WidgetModules {
         return out
     }
 
-    /// 合法 = 全部模块在画布内且两两不重合（贴边可以）
+    /// 合法 = 全部模块在画布内，且除车图外两两不重合（贴边可以）。
+    /// 车图是底层底图，允许被其他模块压在上方、可以放大盖满，
+    /// 只要求不出画布；其他模块之间仍不能重合、不能被车图盖住
+    /// （渲染顺序保证车图永远在最下层）。
     static func isValid(size: String, layout: String,
                         cfg: WidgetSizeConfig) -> Bool {
         let c = canvas(size: size)
-        let rs = Array(rects(size: size, layout: layout, cfg: cfg).values)
-        for r in rs {
+        let dict = rects(size: size, layout: layout, cfg: cfg)
+        for r in dict.values {
             if r.minX < 4 || r.minY < 4
                 || r.maxX > c.width - 4 || r.maxY > c.height - 4 {
                 return false
             }
         }
+        let rs = dict.filter { $0.key != "car" }.map { $0.value }
         for i in rs.indices {
             for j in rs.indices where j > i {
                 let inter = rs[i].intersection(rs[j])
@@ -201,8 +246,9 @@ extension WidgetSizeConfig {
         modules = all
     }
 
-    /// 渲染前修复：旧配置若已重合/出界，把偏移与缩放往默认
-    /// 一步步收回，直到互不重合（默认布局本身合法，必收敛）。
+    /// 渲染前修复：旧配置若已重合/出界（车图压别人不算，
+    /// 它是底层），把偏移与缩放往默认一步步收回，直到合法
+    /// （默认布局本身合法，必收敛）。
     func sanitized(size: String, layout: String) -> WidgetSizeConfig {
         var c = self
         c.materializeModules()
