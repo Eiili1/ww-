@@ -438,6 +438,7 @@ struct Car3DPage: View {
     @State private var sticker: String?
     @State private var graffitiNote = ""
     @State private var clearToken = 0
+    @State private var demoParts = [Bool](repeating: false, count: 9) // 门4窗4后备箱1 演示
 
     enum ConfirmKind: Identifiable {
         case lockToggle, window(Bool), trunk
@@ -580,7 +581,18 @@ struct Car3DPage: View {
                        brushIndex: brushIndex, brushSize: brushSize,
                        sticker: sticker, locked: car?.locked ?? true,
                        charging: car?.charging ?? false,
-                       clearToken: clearToken, saveToken: saveToken)
+                       clearToken: clearToken, saveToken: saveToken,
+                       partsOpen: effectiveParts)
+    }
+
+    /// 部件开合:车窗云端只有总状态(S75-S77 任一开),开时四窗一起
+    /// 降并在部件页注明;后备箱用本机下发值;四门云端无逐门字段,
+    /// 只能演示开关,探针向导(更多→原始状态码)探到码后再联动。
+    private var effectiveParts: [Bool] {
+        var v = demoParts
+        if car?.windowOpen == true { for i in 4..<8 { v[i] = true } }
+        if state.trunkOpen == true { v[8] = true }
+        return v
     }
 
     private var topBar: some View {
@@ -638,6 +650,7 @@ struct Car3DPage: View {
                     switch customizeTab {
                     case 1: caliperWheelControls
                     case 2: lightControls
+                    case 4: partControls
                     case 3:
                         wrapRow
                         graffitiToggle
@@ -675,7 +688,7 @@ struct Car3DPage: View {
 
     private var customizeTabs: some View {
         HStack(spacing: 8) {
-            ForEach(Array(["车漆", "卡钳·轮毂", "光影", "彩绘"].enumerated()),
+            ForEach(Array(["车漆", "卡钳·轮毂", "光影", "彩绘", "部件"].enumerated()),
                     id: \.offset) { i, title in
                 Button {
                     // 收起时点任意页签展开并切到该页；
@@ -706,6 +719,31 @@ struct Car3DPage: View {
                     .frame(width: 28, height: 24)
                     .contentShape(Rectangle())
             }
+        }
+    }
+
+    private var partControls: some View {
+        let names = ["主驾门", "副驾门", "左后门", "右后门",
+                     "主驾窗", "副驾窗", "左后窗", "右后窗", "后备箱"]
+        return VStack(alignment: .leading, spacing: 8) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 64), spacing: 8)],
+                      spacing: 8) {
+                ForEach(0..<9, id: \.self) { i in
+                    Button { demoParts[i].toggle() } label: {
+                        Text(names[i]).font(.caption.weight(.semibold))
+                            .foregroundColor(effectiveParts[i] ? .white : ink)
+                            .frame(maxWidth: .infinity).padding(.vertical, 7)
+                            .background(effectiveParts[i]
+                                        ? Theme.mint : ink.opacity(0.10),
+                                        in: Capsule())
+                    }
+                }
+            }
+            Text(Prefs.isT5
+                 ? "T5 模型无独立门窗部件，动画仅 S5；开关为演示。"
+                 : "演示开关。真实联动：车窗云端只报总状态，开时四窗一起降；后备箱按本机下发值；四门云端无逐门字段，先在「更多→原始状态码」跑探针向导探码。")
+                .font(.caption2).foregroundColor(subInk)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -1106,6 +1144,7 @@ struct CarSceneConfig {
     var charging: Bool
     var clearToken: Int
     var saveToken: Int
+    var partsOpen: [Bool] = [Bool](repeating: false, count: 9)
 }
 
 struct CarSceneView: UIViewRepresentable {
@@ -1217,7 +1256,11 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     private let cameraNode = SCNNode()
     private let carNode = SCNNode()
     private var mats: CarModelData.StudioMaterials?
-    private var geometryCache: [Bool: SCNGeometry] = [:]
+    private var geometryCache: [Bool: [(part: Int, geometry: SCNGeometry, classes: [Int])]] = [:]
+    private var doorPivots: [Int: SCNNode] = [:]
+    private var windowNodes: [Int: SCNNode] = [:]
+    private var trunkPivot: SCNNode?
+    private var lastParts: [Bool]?
     private var currentIsT5: Bool?
     private var mainLight = SCNNode()
     private var fillLight = SCNNode()
@@ -1702,6 +1745,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             }
         }
         chargeLightNode.isHidden = !cfg.charging
+        applyParts(cfg.partsOpen)
         if cfg.clearToken != lastClearToken {
             lastClearToken = cfg.clearToken
             graffiti = []
@@ -1718,7 +1762,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     func preloadGeometry(isT5: Bool, completion: @escaping () -> Void) {
         if geometryCache[isT5] != nil { completion(); return }
         DispatchQueue.global(qos: .userInitiated).async {
-            let geometry = CarModelData.makeGeometry(isT5: isT5)
+            let geometry = CarModelData.makeGeometries(isT5: isT5)
             DispatchQueue.main.async { [weak self] in
                 if let geometry, self?.geometryCache[isT5] == nil {
                     self?.geometryCache[isT5] = geometry
@@ -1731,22 +1775,80 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     private func buildCar(isT5: Bool) {
         currentIsT5 = isT5
         carNode.childNodes.forEach { $0.removeFromParentNode() }
-        let geometry: SCNGeometry?
+        doorPivots = [:]; windowNodes = [:]; trunkPivot = nil
+        lastParts = nil
+        let pieces: [(part: Int, geometry: SCNGeometry, classes: [Int])]?
         if let cached = geometryCache[isT5] {
-            geometry = cached
+            pieces = cached
         } else {
-            geometry = CarModelData.makeGeometry(isT5: isT5)
-            if let geometry { geometryCache[isT5] = geometry }
+            pieces = CarModelData.makeGeometries(isT5: isT5)
+            if let pieces { geometryCache[isT5] = pieces }
         }
         let materials = CarModelData.studioMaterials(isT5: isT5)
         mats = materials
         lastWrapIndex = -1
         lastPhotoVersion = -1
-        guard let geometry else { return }
-        geometry.materials = materials.all
-        let node = SCNNode(geometry: geometry)
-        node.name = "body"
-        carNode.addChildNode(node)
+        guard let pieces else { return }
+        let matByClass = Dictionary(uniqueKeysWithValues:
+            zip(CarModelData.elementOrder, materials.all))
+        // 铰链(车头 +X,左 = -Z):前门铰链 x≈0.95,后门 x≈-0.20,
+        // 后备箱铰链在尾门上沿 x≈-1.88/y≈1.20。部件几何顶点是
+        // 整车坐标,子节点反向偏移到铰链原点,转铰链即开合。
+        let hinges: [Int: SCNVector3] = [
+            1: SCNVector3(0.95, 0, -0.88), 2: SCNVector3(0.95, 0, 0.88),
+            3: SCNVector3(-0.20, 0, -0.88), 4: SCNVector3(-0.20, 0, 0.88),
+            9: SCNVector3(-1.88, 1.20, 0),
+        ]
+        for piece in pieces {
+            piece.geometry.materials = piece.classes.map {
+                matByClass[$0] ?? materials.paint
+            }
+            let node = SCNNode(geometry: piece.geometry)
+            node.name = piece.part == 0 ? "body" : "part\(piece.part)"
+            switch piece.part {
+            case 1...4, 9:
+                let hinge = hinges[piece.part] ?? SCNVector3Zero
+                let pivot = SCNNode()
+                pivot.position = hinge
+                node.position = SCNVector3(-hinge.x, -hinge.y, -hinge.z)
+                pivot.addChildNode(node)
+                carNode.addChildNode(pivot)
+                if piece.part == 9 { trunkPivot = pivot }
+                else { doorPivots[piece.part] = pivot }
+            case 5...8:
+                // 车窗挂对应车门铰链下:开门时跟门走,升降单独滑
+                let door = piece.part - 4
+                let hinge = hinges[door] ?? SCNVector3Zero
+                let slide = SCNNode()
+                node.position = SCNVector3(-hinge.x, -hinge.y, -hinge.z)
+                slide.addChildNode(node)
+                (doorPivots[door] ?? carNode).addChildNode(slide)
+                windowNodes[piece.part] = slide
+            default:
+                carNode.addChildNode(node)
+            }
+        }
+    }
+
+    /// 四门绕铰链竖轴开 36°,四窗下滑 0.40m,后备箱绕上沿抬 37°。
+    private func applyParts(_ open: [Bool]) {
+        guard open.count == 9, open != lastParts else { return }
+        let first = lastParts == nil
+        lastParts = open
+        SCNTransaction.begin()
+        SCNTransaction.animationDuration = first ? 0 : 0.9
+        SCNTransaction.animationTimingFunction =
+            CAMediaTimingFunction(name: .easeInEaseOut)
+        for part in 1...4 {
+            let left = part == 1 || part == 3
+            doorPivots[part]?.eulerAngles.y =
+                open[part - 1] ? (left ? -0.62 : 0.62) : 0
+        }
+        for part in 5...8 {
+            windowNodes[part]?.position.y = open[part - 1] ? -0.40 : 0
+        }
+        trunkPivot?.eulerAngles.z = open[8] ? -0.65 : 0
+        SCNTransaction.commit()
     }
 
     /// 车漆 preset × 膜面质感覆写，逐项照原软件 applyFinish：

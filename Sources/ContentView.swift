@@ -3318,6 +3318,8 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.1.86", "2026-12-20",
+         "新增 S5 3D 四门/四窗/后备箱开合动画(底部面板新增「部件」页签)。改法:模型数据加面级部件标记,四门四窗后备箱从整车几何拆成独立部件挂铰链节点——四门绕前铰链竖轴开、四窗在门内下滑、后备箱绕尾门上沿抬起,车窗挂在对应车门下开门时跟门走。真实联动如实分档:车窗云端只有总状态(S75-S77 任一开),开时四窗一起降;后备箱按本机下发值;四门云端没有逐门字段,部件页开关为手动演示并已标注。要逐门联动需先探码:「更多→原始状态码」新增探针向导,上车一次只动一个部件逐步采集,自动和基准对比找出变化的状态码,复制结果发回即可接联动。T5 模型无独立门窗部件,动画仅 S5。其他功能未动。待实机确认:四门开合方向/铰链位置、四窗下滑、后备箱抬起、演示开关与车窗总状态联动。"),
         ("v1.1.85", "2026-12-20",
          "问题：3D 车窗弹窗箭头仍落在车门下方，没指在玻璃上（v1.1.81 全局坐标法、v1.1.84 去裁剪后仍偏）。查明：系统 popover 锚点走窗口坐标、弹窗层原点走 SwiftUI 全局坐标，两者与安全区原点差叠加，箭头被系统再偏移。改法：弃系统 popover，改自绘气泡——气泡层与车模场景同为全屏忽略安全区，直接用手指在场景内的本地坐标定位，两者原点同为屏幕左上角，不做任何窗口/全局/安全区换算；箭头横向跟随点击点、气泡靠边时自动收进屏内，点空白处关闭。原理：同坐标系直接定位，没有换算就没有原点差。其他功能未动。待实机确认：点车窗/竖滑玻璃/点车门/车尾，箭头尖正指点击部位。"),
         ("v1.1.84", "2026-12-20",
@@ -3823,6 +3825,12 @@ struct DisclaimerPage: View {
 struct RawStatusPage: View {
     @EnvironmentObject var state: AppState
     @State private var copied = false
+    @State private var probeStep = 0
+    @State private var probeBaseline: [String: String] = [:]
+    @State private var probeResults: [String] = []
+    private let probeSteps = ["基准:四门四窗后备箱全关、已锁车",
+        "只打开主驾门", "只打开副驾门", "只打开左后门", "只打开右后门",
+        "只降主驾窗一半", "只开后备箱"]
     var body: some View {
         DetailPage(title: "原始状态码") {
             VStack(alignment: .leading, spacing: 8) {
@@ -3834,6 +3842,50 @@ struct RawStatusPage: View {
                 Text("上面是日常刷新请求到的已知码。S1–S160 已对照确认：副驾加热开/关没有任何码变化，座椅状态不在这批码里；官方座椅状态接口要求客户端证书，云端同步已确认走不通，空调页显示本机下发值。")
                     .font(.footnote).foregroundColor(Theme.ink3)
                     .fixedSize(horizontal: false, vertical: true)
+                Divider()
+                Text("门窗后备箱探针向导").font(.headline)
+                Text("云端目前只有整车锁和车窗总状态，没有逐门逐窗字段。上车按步骤一次只动一个部件，每步等约 30 秒让车上报，再点采集；向导自动和基准对比，找出变化的状态码。全部做完复制结果发回，即可把逐门状态接进 3D 联动。")
+                    .font(.footnote).foregroundColor(Theme.ink2)
+                    .fixedSize(horizontal: false, vertical: true)
+                if probeStep < probeSteps.count {
+                    Text("第 \(probeStep + 1)/\(probeSteps.count) 步：\(probeSteps[probeStep])")
+                        .font(.subheadline.weight(.semibold))
+                    Button {
+                        Task {
+                            await state.probeRawStatus()
+                            captureProbe()
+                        }
+                    } label: {
+                        Text(state.rawProbing ? "采集中…" : "已做好，采集这一步")
+                            .frame(maxWidth: .infinity).padding(.vertical, 12)
+                    }
+                    .buttonStyle(.plain).foregroundColor(.white)
+                    .background(Theme.mint).cornerRadius(12)
+                    .disabled(state.rawProbing)
+                } else {
+                    Text("向导完成。").font(.subheadline.weight(.semibold))
+                    Button("重新开始向导") {
+                        probeStep = 0; probeBaseline = [:]; probeResults = []
+                    }
+                }
+                ForEach(probeResults, id: \.self) { r in
+                    Text(r).font(.system(.footnote, design: .monospaced))
+                        .foregroundColor(Theme.ink2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if !probeResults.isEmpty {
+                    Button {
+                        UIPasteboard.general.string =
+                            probeResults.joined(separator: "\n")
+                        copied = true
+                    } label: {
+                        Text(copied ? "已复制探针结果" : "复制探针结果")
+                            .frame(maxWidth: .infinity).padding(.vertical, 12)
+                    }
+                    .buttonStyle(.plain).foregroundColor(Theme.mint)
+                    .background(Theme.tile).cornerRadius(12)
+                }
+                Divider()
                 Button {
                     Task { await state.probeRawStatus() }
                 } label: {
@@ -3864,6 +3916,34 @@ struct RawStatusPage: View {
                 }
             }.card()
         }
+    }
+
+    private func captureProbe() {
+        var codes: [String: String] = [:]
+        for token in state.rawProbeText.split(separator: " ") {
+            let kv = token.split(separator: "=", maxSplits: 1)
+            if kv.count == 2, kv[0].hasPrefix("S") {
+                codes[String(kv[0])] = String(kv[1])
+            }
+        }
+        guard !codes.isEmpty else {
+            probeResults.append("\(probeSteps[probeStep]):没采到码,刷新车况后重试这一步")
+            return
+        }
+        if probeStep == 0 {
+            probeBaseline = codes
+            probeResults.append("基准已采集(\(codes.count) 个码)")
+        } else {
+            let changed = codes.keys.sorted {
+                (Int($0.dropFirst()) ?? 0) < (Int($1.dropFirst()) ?? 0)
+            }.filter { probeBaseline[$0] != codes[$0] }
+            probeResults.append(changed.isEmpty
+                ? "\(probeSteps[probeStep]):无变化(车可能还没上报,等 30 秒重跑向导或只重做这步前先关回)"
+                : "\(probeSteps[probeStep]):"
+                    + changed.map { "\($0) \(probeBaseline[$0] ?? "-")→\(codes[$0] ?? "-")" }
+                        .joined(separator: ", "))
+        }
+        probeStep += 1
     }
 }
 

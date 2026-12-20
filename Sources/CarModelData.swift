@@ -19,6 +19,7 @@ enum CarModelData {
         let lo: [Float]
         let span: [Float]
         let parts: [String]
+        var hasParts = false  // S5 面级部件标记:1-4门 5-8窗 9后备箱
     }
 
     static func spec(isT5: Bool) -> Spec {
@@ -32,7 +33,7 @@ enum CarModelData {
         return Spec(vertexCount: 140927, faceCount: 191767,
                     lo: [-2.41000, 0, -1.07270], span: [4.82000, 1.50386, 2.14541],
                     parts: CarModelS5Data.parts + CarModelS5Data2.parts
-                        + CarModelS5Data3.parts)
+                        + CarModelS5Data3.parts, hasParts: true)
     }
 
     /// 材质类别：0车漆 1玻璃 2灯罩 3前灯 4尾灯 5卡钳 6轮毂 7轮胎
@@ -225,11 +226,16 @@ enum CarModelData {
                                all: elementOrder.map { byClass[$0] ?? paint })
     }
 
-    static func makeGeometry(isT5: Bool) -> SCNGeometry? {
-        makeGeometry(spec: spec(isT5: isT5))
+    /// 按部件拆几何:(部件号, 几何, 元素对应的材质类别)。T5 无部件
+    /// 标记,只有车身一件;S5 车身+四门+四窗+后备箱共 10 件,
+    /// 共用同一套顶点源,只是面按部件分桶。
+    static func makeGeometries(isT5: Bool)
+        -> [(part: Int, geometry: SCNGeometry, classes: [Int])]? {
+        makeGeometries(spec: spec(isT5: isT5))
     }
 
-    static func makeGeometry(spec: Spec) -> SCNGeometry? {
+    static func makeGeometries(spec: Spec)
+        -> [(part: Int, geometry: SCNGeometry, classes: [Int])]? {
         guard let packed = Data(base64Encoded: spec.parts.joined()),
               packed.count > 6,
               let raw = try? (packed.subdata(in: 2..<(packed.count - 4)) as NSData)
@@ -239,13 +245,15 @@ enum CarModelData {
         let posLoBytes = nv * 4, posHiBytes = nv, nrmBytes = nv * 2
         let uvBytes = nv * 4
         let clsBytes = (nf + 1) / 2
-        let idxOff = posLoBytes + posHiBytes + nrmBytes + uvBytes + clsBytes
+        let partBytes = spec.hasParts ? clsBytes : 0
+        let idxOff = posLoBytes + posHiBytes + nrmBytes + uvBytes + clsBytes + partBytes
         guard raw.count > idxOff else { return nil }
         var positions = [Float](repeating: 0, count: nv * 3)
         var normals = [Float](repeating: 0, count: nv * 3)
         var uvs = [Float](repeating: 0, count: nv * 2)
         var indices = [UInt32](repeating: 0, count: nf * 3)
         var faceClass = [UInt8](repeating: 0, count: nf)
+        var facePart = [UInt8](repeating: 0, count: nf)
         raw.withUnsafeBytes { buf in
             let base = buf.baseAddress!
             let posLo = base.assumingMemoryBound(to: UInt32.self)
@@ -279,9 +287,14 @@ enum CarModelData {
                 uvs[i * 2] = Float(uvq[i * 2]) / 65535
                 uvs[i * 2 + 1] = Float(uvq[i * 2 + 1]) / 65535
             }
+            let partP = clsP + clsBytes
             for t in 0..<nf {
                 let b = clsP[t / 2]
                 faceClass[t] = t % 2 == 0 ? (b & 0x0F) : (b >> 4)
+                if spec.hasParts {
+                    let pb = partP[t / 2]
+                    facePart[t] = t % 2 == 0 ? (pb & 0x0F) : (pb >> 4)
+                }
             }
             var ptr = base + idxOff
             let end = base + raw.count
@@ -324,15 +337,20 @@ enum CarModelData {
                     primitiveCount: idx.count / 3, bytesPerIndex: 4)
             }
         }
-        var buckets: [Int: [UInt32]] = [:]
+        let sources = [source(positions, .vertex, 3),
+                       source(normals, .normal, 3),
+                       source(uvs, .texcoord, 2)]
+        var buckets: [Int: [Int: [UInt32]]] = [:]  // part -> class -> idx
         for t in 0..<nf {
-            buckets[Int(faceClass[t]), default: []]
-                .append(contentsOf: indices[(t * 3)..<(t * 3 + 3)])
+            buckets[Int(facePart[t]), default: [:]][Int(faceClass[t]),
+                default: []].append(contentsOf: indices[(t * 3)..<(t * 3 + 3)])
         }
-        let elements = elementOrder.map { element(buckets[$0] ?? []) }
-        return SCNGeometry(sources: [source(positions, .vertex, 3),
-                                     source(normals, .normal, 3),
-                                     source(uvs, .texcoord, 2)],
-                           elements: elements)
+        return buckets.keys.sorted().map { part in
+            let byClass = buckets[part] ?? [:]
+            let classes = elementOrder.filter { !(byClass[$0]?.isEmpty ?? true) }
+            let geo = SCNGeometry(sources: sources,
+                                  elements: classes.map { element(byClass[$0] ?? []) })
+            return (part: part, geometry: geo, classes: classes)
+        }
     }
 }
