@@ -1337,7 +1337,7 @@ struct WCarWidgetView: View {
                            text: snap.acOn == true
                                ? "空调开" + (snap.insideTemp.map { " · \(Int($0.rounded()))°C" } ?? "")
                                : "空调关",
-                           tint: snap.acOn == true ? mint : ink2, k: k)
+                           tint: snap.acOn == true ? mint : ink2)
                 }
                 if actionText != " " {
                     Text(actionText).font(.caption).foregroundColor(actionColor).lineLimit(1)
