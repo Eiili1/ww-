@@ -168,6 +168,8 @@ struct WCarWidgetView: View {
         if family == .accessoryCircular || family == .accessoryRectangular
             || family == .accessoryInline {
             accessoryBody
+        } else if hasCustom {
+            customBody
         } else {
             homeBody
         }
@@ -561,6 +563,434 @@ struct WCarWidgetView: View {
         }
         .buttonStyle(.plain)
     }
+
+    // MARK: - 新增可选样式（2026-12-20 Yard 参考图）
+    // 胶囊(中)/斜切(小)/票据(中)/胎压(大)/贴纸(小)，软件内选，
+    // 尺寸不匹配回经典。数据与按钮意图与经典款同一套，不另造状态。
+
+    private var layout: String { snap.widgetLayout ?? "classic" }
+    private var socText: String { snap.soc.map { "\(Int($0.rounded()))" } ?? "--" }
+    private var rangeText: String { snap.rangeKm.map { "\(Int($0.rounded())) km" } ?? "-- km" }
+    private var lowSoc: Bool { (snap.soc ?? 100) <= 20 }
+
+    @ViewBuilder private var customBody: some View {
+        switch (layout, family) {
+        case ("capsule", .systemMedium): capsuleMedium
+        case ("diagonal", .systemSmall): diagonalSmall
+        case ("ticket", .systemMedium): ticketMedium
+        case ("tire", .systemLarge): tireLarge
+        case ("sticker", .systemSmall): stickerSmall
+        default: EmptyView()
+        }
+    }
+    private var hasCustom: Bool {
+        switch (layout, family) {
+        case ("capsule", .systemMedium), ("diagonal", .systemSmall),
+             ("ticket", .systemMedium), ("tire", .systemLarge),
+             ("sticker", .systemSmall): return true
+        default: return false
+        }
+    }
+
+    @ViewBuilder private func carImg(w: CGFloat, h: CGFloat) -> some View {
+        if let img = CustomCarImage.load(isT5: Prefs.isT5)
+            ?? (Prefs.isT5 ? CarT5Image.front45
+                : (darkBg ? CarFront45Image.front45Dark : CarFront45Image.front45)) {
+            Image(uiImage: img).resizable().scaledToFit().frame(width: w, height: h)
+        }
+    }
+
+    private func dottedBar(total: CGFloat) -> some View {
+        let frac = CGFloat(min(max(snap.soc ?? 0, 0), 100)) / 100
+        return ZStack(alignment: .leading) {
+            Capsule().fill(ink.opacity(0.12)).frame(width: total, height: 6)
+            Capsule().fill(lowSoc ? red : mint)
+                .frame(width: max(total * frac, 6), height: 6)
+            HStack(spacing: 7) {
+                ForEach(0..<Int(total / 11), id: \.self) { _ in
+                    Circle().fill(Color.white.opacity(0.55)).frame(width: 3, height: 3)
+                }
+            }.padding(.leading, 5)
+        }.frame(width: total, height: 6, alignment: .leading).clipped()
+    }
+
+    /// 胶囊钮：图标+文字（锁车/空调/寻车等），状态色与经典款一致
+    @ViewBuilder private func capsuleButton(_ key: String) -> some View {
+        let label: String = ["lock": snap.locked == true ? "解锁" : "锁车",
+                             "ac": "空调", "trunk": "后备箱",
+                             "find": "寻车", "window": "车窗"][key] ?? key
+        let active: Bool = key == "lock" ? (snap.locked == true || isPending(key))
+            : key == "ac" ? (snap.acOn == true || isPending(key))
+            : key == "trunk" ? (snap.trunkOpen == true || isPending(key))
+            : key == "window" ? (snap.windowOpen == true || isPending(key))
+            : isPending(key)
+        let content = HStack(spacing: 5) {
+            if key == "trunk" {
+                TrunkIcon(open: snap.trunkOpen == true, color: active ? mint : ink)
+                    .scaleEffect(0.72).frame(width: 22, height: 18)
+            } else if key == "window" {
+                WindowIcon(up: snap.windowOpen != true, color: active ? mint : ink)
+                    .scaleEffect(0.8).frame(width: 20, height: 18)
+            } else {
+                Image(systemName: key == "lock"
+                      ? (snap.locked == true ? "lock.fill" : "lock.open.fill")
+                      : key == "ac" ? "fan.fill" : "speaker.wave.2.fill")
+                    .font(.system(size: 14, weight: .semibold))
+            }
+            Text(label).font(.system(size: 13, weight: .semibold))
+        }
+        .frame(maxWidth: .infinity).frame(height: 36)
+        .background(active ? mint.opacity(0.16) : buttonBg)
+        .foregroundColor(active ? mint : ink)
+        .clipShape(Capsule())
+        .shadow(color: .black.opacity(darkBg ? 0 : 0.06), radius: 4, y: 2)
+        switch key {
+        case "ac": Button(intent: AcCarIntent(on: snap.acOn != true)) { content }.buttonStyle(.plain)
+        case "trunk": Button(intent: TrunkCarIntent(open: snap.trunkOpen != true)) { content }.buttonStyle(.plain)
+        case "find": Button(intent: FindCarIntent()) { content }.buttonStyle(.plain)
+        case "window": Button(intent: WindowCarIntent(open: snap.windowOpen != true)) { content }.buttonStyle(.plain)
+        default: Button(intent: LockCarIntent(lock: snap.locked != true)) { content }.buttonStyle(.plain)
+        }
+    }
+
+    private var capsuleMedium: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(alignment: .center, spacing: 6) {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline, spacing: 1) {
+                        Text(socText).font(.system(size: 32, weight: .semibold, design: .rounded))
+                        Text("%").font(.system(size: 15, weight: .semibold, design: .rounded))
+                            .foregroundColor(ink2)
+                        if snap.charging == true {
+                            Image(systemName: "bolt.fill").font(.system(size: 11, weight: .semibold))
+                                .foregroundColor(mint)
+                        }
+                    }.foregroundColor(ink).lineLimit(1)
+                    Text(rangeText).font(.system(size: 15, weight: .medium, design: .rounded))
+                        .foregroundColor(ink2).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                carImg(w: 150, h: 62)
+            }.frame(height: 64)
+            dottedBar(total: 190)
+            statusRow
+            Spacer(minLength: 2)
+            if ready {
+                HStack(spacing: 10) {
+                    ForEach(Array(buttonKeys.prefix(3)), id: \.self) { capsuleButton($0).id($0) }
+                }.frame(height: 36)
+            }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 9)
+        .containerBackground(for: .widget) {
+            if transparent { Color.clear }
+            else if darkBg { Color.black }
+            else { LinearGradient(colors: [Color(red: 0.93, green: 0.97, blue: 0.98), .white],
+                                  startPoint: .topLeading, endPoint: .bottomTrailing) }
+        }
+    }
+
+    private var diagonalSmall: some View {
+        ZStack(alignment: .topLeading) {
+            // 斜切渐变：右下薄荷斜面，左上留白放电量
+            GeometryReader { g in
+                Path { p in
+                    p.move(to: CGPoint(x: g.size.width * 0.42, y: g.size.height))
+                    p.addLine(to: CGPoint(x: g.size.width, y: g.size.height * 0.08))
+                    p.addLine(to: CGPoint(x: g.size.width, y: g.size.height))
+                    p.closeSubpath()
+                }.fill(LinearGradient(colors: [mint.opacity(0.45),
+                                               Color(red: 0.55, green: 0.92, blue: 0.78)],
+                                      startPoint: .top, endPoint: .bottom))
+                Path { p in
+                    p.move(to: CGPoint(x: g.size.width * 0.18, y: g.size.height))
+                    p.addLine(to: CGPoint(x: g.size.width * 0.78, y: 0))
+                    p.addLine(to: CGPoint(x: g.size.width, y: 0))
+                    p.addLine(to: CGPoint(x: g.size.width * 0.42, y: g.size.height))
+                    p.closeSubpath()
+                }.fill(mint.opacity(0.14))
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .firstTextBaseline, spacing: 1) {
+                    Text(socText).font(.system(size: 34, weight: .semibold, design: .rounded))
+                    Text("%").font(.system(size: 15, weight: .semibold, design: .rounded))
+                        .foregroundColor(ink2)
+                    if snap.charging == true {
+                        Image(systemName: "bolt.fill").font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(mint)
+                    }
+                }.foregroundColor(ink).lineLimit(1)
+                Spacer(minLength: 0)
+                HStack(alignment: .bottom, spacing: 4) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(rangeText).font(.system(size: 16, weight: .semibold, design: .rounded))
+                            .foregroundColor(ink).lineLimit(1)
+                        Text("可续航里程").font(.caption2).foregroundColor(ink2)
+                    }
+                    Spacer(minLength: 0)
+                    carImg(w: 72, h: 38)
+                }
+                Divider().opacity(0.5)
+                HStack(spacing: 5) {
+                    Circle().fill(lowSoc ? red : mint).frame(width: 7, height: 7)
+                    Text(snap.charging == true ? "充电中"
+                         : (lowSoc ? "电量偏低" : "续航充足"))
+                        .font(.caption).foregroundColor(ink2)
+                    Spacer(minLength: 0)
+                    Text(snap.locked == true ? "已锁车" : "未锁车")
+                        .font(.caption).foregroundColor(ink2)
+                }
+            }.padding(14)
+        }
+        .containerBackground(for: .widget) {
+            if transparent { Color.clear }
+            else if darkBg { Color.black }
+            else { Color.white }
+        }
+    }
+
+    private func tireBarText(_ i: Int) -> String {
+        guard let t = snap.tiresKpa, i < t.count, let v = t[i] else { return "--" }
+        return String(format: "%.2f", v / 100)
+    }
+    private func tireWarn(_ i: Int) -> Bool {
+        guard let t = snap.tiresKpa, i < t.count, let v = t[i] else { return false }
+        return v < 200 || v > 320
+    }
+    private var tireAllNormal: Bool {
+        guard let t = snap.tiresKpa, t.count >= 4, t.allSatisfy({ $0 != nil })
+        else { return false }
+        return !(0..<4).contains { tireWarn($0) }
+    }
+
+    private var ticketMedium: some View {
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline, spacing: 3) {
+                    Text(socText).font(.system(size: 30, weight: .semibold, design: .rounded))
+                        .foregroundColor(ink)
+                    Text("%").font(.system(size: 14, weight: .semibold, design: .rounded))
+                        .foregroundColor(ink2)
+                    Text(rangeText).font(.system(size: 13, weight: .medium, design: .rounded))
+                        .foregroundColor(ink2)
+                }.lineLimit(1)
+                dottedBar(total: 168)
+                Text(actionText != " " ? actionText
+                     : (snap.charging == true ? "充电中"
+                        : (lowSoc ? "剩余电量 · 电量偏低" : "剩余电量 · 续航充足")))
+                    .font(.caption2)
+                    .foregroundColor(actionText != " " ? actionColor : ink2).lineLimit(1)
+                addressRow
+                Spacer(minLength: 2)
+                if ready {
+                    HStack(spacing: 8) {
+                        capsuleButton("lock").frame(width: 86)
+                        capsuleButton("ac").frame(width: 78)
+                        if let t = snap.vehicleReportedAt ?? snap.updatedAt {
+                            Text("更新于 \(t.formatted(.dateTime.hour().minute()))")
+                                .font(.caption2).foregroundColor(ink2).lineLimit(1)
+                        }
+                    }.frame(height: 32)
+                }
+            }
+            .padding(.leading, 14).padding(.vertical, 9).frame(width: 196, alignment: .leading)
+            // 票据齿孔虚线
+            VStack(spacing: 5) {
+                ForEach(0..<13, id: \.self) { _ in
+                    Circle().fill(ink.opacity(0.22)).frame(width: 3, height: 3)
+                }
+            }.frame(width: 12)
+            VStack(alignment: .trailing, spacing: 2) {
+                ZStack(alignment: .bottomTrailing) {
+                    carImg(w: 118, h: 58)
+                    Text(snap.locked == true ? "已锁车" : "未锁车")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(snap.locked == true ? mint : red)
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .overlay(RoundedRectangle(cornerRadius: 5)
+                            .stroke(snap.locked == true ? mint : red, lineWidth: 1.4))
+                        .rotationEffect(.degrees(-10))
+                        .offset(x: -2, y: 4)
+                }.frame(height: 62)
+                Spacer(minLength: 0)
+                HStack(spacing: 6) {
+                    Text("胎压").foregroundColor(ink2)
+                    Text(tireBarText(0)).foregroundColor(tireWarn(0) ? red : ink)
+                    Text(tireBarText(1)).foregroundColor(tireWarn(1) ? red : ink)
+                }
+                HStack(spacing: 6) {
+                    Text("bar").foregroundColor(ink2)
+                    Text(tireBarText(2)).foregroundColor(tireWarn(2) ? red : ink)
+                    Text(tireBarText(3)).foregroundColor(tireWarn(3) ? red : ink)
+                }
+            }
+            .font(.system(size: 11, weight: .medium, design: .rounded))
+            .padding(.trailing, 12).padding(.vertical, 9)
+            .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+        .containerBackground(for: .widget) {
+            if transparent { Color.clear }
+            else if darkBg { Color.black } else { Color.white }
+        }
+    }
+
+    private var tireLarge: some View {
+        HStack(spacing: 12) {
+            // 左：深绿胎压面板，俯视车形+四轮数值
+            ZStack {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(Color(red: 0.10, green: 0.23, blue: 0.20))
+                VStack(spacing: 6) {
+                    HStack {
+                        tirePill(0); Spacer(); tirePill(1)
+                    }
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 34, style: .continuous)
+                            .stroke(Color.white.opacity(0.55), lineWidth: 1.6)
+                            .frame(width: 74, height: 150)
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .fill(Color.white.opacity(0.10))
+                            .frame(width: 56, height: 74)
+                        VStack(spacing: 54) {
+                            RoundedRectangle(cornerRadius: 6)
+                                .fill(Color.white.opacity(0.16)).frame(width: 50, height: 20)
+                            RoundedRectangle(cornerRadius: 6)
+                                .fill(Color.white.opacity(0.16)).frame(width: 50, height: 20)
+                        }
+                        VStack {
+                            HStack { wheelMark(0); Spacer(); wheelMark(1) }
+                            Spacer()
+                            HStack { wheelMark(2); Spacer(); wheelMark(3) }
+                        }.frame(width: 86, height: 128)
+                    }.frame(height: 156)
+                    HStack {
+                        tirePill(2); Spacer(); tirePill(3)
+                    }
+                    Text(tireAllNormal ? "胎压正常" : "胎压待确认")
+                        .font(.caption).foregroundColor(.white.opacity(0.85))
+                }.padding(12)
+            }.frame(width: 168)
+            // 右：状态卡+快捷
+            VStack(spacing: 10) {
+                HStack(alignment: .firstTextBaseline, spacing: 2) {
+                    Text(socText).font(.system(size: 30, weight: .semibold, design: .rounded))
+                        .foregroundColor(ink)
+                    Text("%").font(.system(size: 14, weight: .semibold, design: .rounded))
+                        .foregroundColor(ink2)
+                    Spacer(minLength: 0)
+                    Text(rangeText).font(.system(size: 13, weight: .medium, design: .rounded))
+                        .foregroundColor(ink2)
+                }.lineLimit(1)
+                statusCard(icon: snap.locked == true ? "lock.fill" : "lock.open.fill",
+                           text: (snap.locked == true ? "已锁车" : "未锁车")
+                               + (snap.lockStateStale ? "（待确认）" : ""),
+                           tint: snap.locked == true ? mint : red)
+                statusCard(icon: "fan.fill",
+                           text: snap.acOn == true
+                               ? "空调开" + (snap.insideTemp.map { " · \(Int($0.rounded()))°C" } ?? "")
+                               : "空调关",
+                           tint: snap.acOn == true ? mint : ink2)
+                if actionText != " " {
+                    Text(actionText).font(.caption).foregroundColor(actionColor).lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                Spacer(minLength: 0)
+                if ready {
+                    HStack(spacing: 10) {
+                        capsuleButton("window")
+                        capsuleButton("find")
+                    }.frame(height: 40)
+                    HStack(spacing: 10) {
+                        capsuleButton("lock")
+                        capsuleButton("ac")
+                    }.frame(height: 40)
+                }
+            }
+        }
+        .padding(12)
+        .containerBackground(for: .widget) {
+            if transparent { Color.clear }
+            else if darkBg { Color.black } else { Color.white }
+        }
+    }
+    private func tirePill(_ i: Int) -> some View {
+        Text("\(tireBarText(i)) bar")
+            .font(.system(size: 11, weight: .semibold, design: .rounded))
+            .foregroundColor(.white)
+            .padding(.horizontal, 7).padding(.vertical, 3)
+            .background(tireWarn(i) ? red.opacity(0.85) : mint.opacity(0.75))
+            .clipShape(Capsule()).lineLimit(1)
+    }
+    private func wheelMark(_ i: Int) -> some View {
+        RoundedRectangle(cornerRadius: 3)
+            .fill(tireWarn(i) ? red : mint).frame(width: 7, height: 24)
+    }
+    private func statusCard(icon: String, text: String, tint: Color) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: icon).font(.system(size: 15, weight: .semibold))
+                .foregroundColor(tint)
+            Text(text).font(.system(size: 14, weight: .semibold))
+                .foregroundColor(ink).lineLimit(1)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 12).frame(height: 42)
+        .background(buttonBg)
+        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .shadow(color: .black.opacity(darkBg ? 0 : 0.05), radius: 4, y: 2)
+    }
+
+    private var stickerSmall: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 4) {
+                Image(systemName: snap.locked == true ? "lock.fill" : "lock.open.fill")
+                    .font(.system(size: 11, weight: .bold))
+                Text((snap.locked == true ? "锁车" : "未锁")
+                     + ((snap.vehicleReportedAt ?? snap.updatedAt)
+                        .map { " · \($0.formatted(.dateTime.hour().minute()))" } ?? ""))
+                    .font(.system(size: 12, weight: .bold)).lineLimit(1)
+            }
+            .foregroundColor(snap.locked == true ? mint : red)
+            .padding(.horizontal, 10).padding(.vertical, 4)
+            .background((snap.locked == true ? mint : red).opacity(0.16))
+            .clipShape(Capsule())
+            .rotationEffect(.degrees(-3))
+            // 贴纸车图：白描边感靠阴影+微旋转，整车完整不裁
+            carImg(w: 142, h: 66)
+                .shadow(color: .white, radius: 0, x: 0, y: -2)
+                .shadow(color: .white, radius: 0, x: 0, y: 2)
+                .shadow(color: .black.opacity(0.18), radius: 5, y: 3)
+                .rotationEffect(.degrees(-2))
+                .frame(maxWidth: .infinity)
+            Spacer(minLength: 0)
+            HStack(alignment: .bottom, spacing: 8) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(actionText != " " ? actionText
+                         : (tireAllNormal ? "胎压正常" : "胎压待确认"))
+                        .font(.caption2)
+                        .foregroundColor(actionText != " " ? actionColor : ink2).lineLimit(1)
+                    Text("\(tireBarText(0)) bar")
+                        .font(.system(size: 14, weight: .semibold, design: .rounded))
+                        .foregroundColor(tireWarn(0) ? red : ink).lineLimit(1)
+                    Text("\(socText)% · \(rangeText)")
+                        .font(.caption2).foregroundColor(ink2).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                if ready {
+                    HStack(spacing: 8) {
+                        button(for: "lock").frame(width: 40)
+                        button(for: "ac").frame(width: 40)
+                    }.frame(height: 40)
+                }
+            }
+        }
+        .padding(12)
+        .containerBackground(for: .widget) {
+            if transparent { Color.clear }
+            else if darkBg { Color.black } else { Color.white }
+        }
+    }
+
+
 }
 
 @main

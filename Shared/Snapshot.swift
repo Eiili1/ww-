@@ -41,6 +41,10 @@ struct CarSnapshot: Codable, Equatable {
     var widgetButtons: [String]?
     /// 小组件外观：smart 智能 / transparent 透明 / dark 深色，nil=智能
     var widgetStyle: String?
+    /// 小组件布局样式：classic 经典 / capsule 胶囊(中) / diagonal 斜切(小)
+    /// / ticket 票据(中) / tire 胎压(大) / sticker 贴纸(小)，nil=经典。
+    /// 尺寸不匹配时回经典布局，不裁剪硬套。
+    var widgetLayout: String?
     /// 小组件每个钮各自的点按计数（lock/ac/trunk/find/window）。
     /// 只递增被点的那个钮，视图拿它当单钮动画触发值：
     /// 其它钮计数不变，timeline 刷新时不会跟着一起动（防串钮动画）。

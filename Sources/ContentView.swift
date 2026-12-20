@@ -3172,6 +3172,8 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.1.82", "2026-12-20",
+         "新增五款小组件样式（Yard 参考图），在「更多→桌面小组件→外观→样式」里选：胶囊（中号，图标+文字胶囊钮+点阵电量条）、斜切渐变（小号，右下薄荷斜面+续航充足提示）、票据（中号，齿孔虚线分栏+已锁车印章+胎压）、胎压面板（大号，深绿俯视车形四轮胎压+右侧状态卡）、贴纸（小号，锁车胶囊签+贴纸感车图+胎压）。改法：样式选择存共享快照，尺寸匹配才启用对应布局、尺寸对不上自动回经典款；数据、快捷按钮意图、回执让位与经典款同一套，不另造状态。原理：同一份车况快照换排版，状态真假口径不变。待实机确认：五款各自尺寸下整车完整不裁、按钮可点、回执显示正常。"),
         ("v1.1.81", "2026-12-20",
          "问题：3D 车模页点车窗，确认弹窗箭头落在车门位置、没指在点到的玻璃上（开五段光影时出现）。查明：弹窗锚点旧换算拿点击的场景坐标加场景视图布局帧原点，五段背景把整页撑宽后布局帧原点偏出屏外、帧更新还有时序差，锚点被带偏。改法：手势当刻就把点击点换算成全局坐标传给弹窗层，弹窗层只减自身原点对齐，不再依赖布局帧；整页根布局同时锁死在屏幕尺寸内裁剪，背景再宽也撑不偏页面。原理：锚点坐标在点击那一刻定死，与之后布局怎么变无关，箭头尖正对实际点击处。其他功能未动。待实机确认：五段开/关时点车窗、车门、车尾，弹窗箭头都正指点击部位。"),
         ("v1.1.80", "2026-12-20",
@@ -3373,6 +3375,8 @@ struct WidgetStatusPage: View {
         CarSnapshot.load().widgetButtons ?? ["lock", "ac", "trunk", "find"]
     @State private var style: String =
         CarSnapshot.load().widgetStyle ?? "smart"
+    @State private var layout: String =
+        CarSnapshot.load().widgetLayout ?? "classic"
 
     private let options: [(key: String, title: String, icon: String)] = [
         ("lock", "锁车 / 解锁", "lock.fill"),
@@ -3445,6 +3449,21 @@ struct WidgetStatusPage: View {
                 Text("透明：无背景、白色文字带阴影，融进壁纸；智能：深浅色跟随系统。改完桌面小组件立即刷新，不用删了重加。")
                     .font(.subheadline).foregroundColor(Theme.ink2)
                     .fixedSize(horizontal: false, vertical: true)
+                Divider()
+                Text("样式").font(.headline)
+                Picker("样式", selection: $layout) {
+                    Text("经典").tag("classic")
+                    Text("胶囊 · 中号").tag("capsule")
+                    Text("斜切渐变 · 小号").tag("diagonal")
+                    Text("票据 · 中号").tag("ticket")
+                    Text("胎压面板 · 大号").tag("tire")
+                    Text("贴纸 · 小号").tag("sticker")
+                }
+                .pickerStyle(.menu).tint(Theme.mint)
+                .onChange(of: layout) { save() }
+                Text("新样式按尺寸生效：胶囊/票据是中号，斜切/贴纸是小号，胎压面板是大号；尺寸对不上时自动回经典布局，不会裁剪硬套。数据、按钮和回执与经典款同一套。")
+                    .font(.subheadline).foregroundColor(Theme.ink2)
+                    .fixedSize(horizontal: false, vertical: true)
             }.card()
             VStack(alignment: .leading, spacing: 8) {
                 Text("怎么添加").font(.headline)
@@ -3481,6 +3500,7 @@ struct WidgetStatusPage: View {
         var snap = CarSnapshot.load()
         snap.widgetButtons = buttons
         snap.widgetStyle = style
+        snap.widgetLayout = layout
         snap.save()
         WidgetCenter.shared.reloadTimelines(ofKind: "WCarWidget")
     }
