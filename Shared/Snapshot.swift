@@ -153,6 +153,10 @@ struct WidgetSizeConfig: Codable, Equatable {
     var rangeOffsetX: Double?
     var rangeOffsetY: Double?
     var rangeScale: Double?
+    /// 模块化调节（v1.3.0）：soc/range/car/location/buttons/feedback
+    /// 六个模块各自的位置/大小，电量续航另有粗细、快捷按钮另有间距。
+    /// nil 时由旧字段迁移（见 WidgetModules.swift）。
+    var modules: [String: WidgetModuleConfig]?
 
     func shows(_ key: String) -> Bool { show?[key] ?? true }
     var carScaleValue: CGFloat { CGFloat(min(max(carScale ?? 1, 0.5), 1.6)) }
