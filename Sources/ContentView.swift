@@ -85,8 +85,8 @@ enum Theme {
 
 // MARK: - 液态玻璃（Liquid Glass，iOS 26+）
 // TabBar / 导航栏用 iOS 26 SDK 编译后系统自动液态玻璃；
-// 自定义控件走下面 helper，iOS 26 以下降级普通材质。只用在
-// 控件层（按钮/徽章/状态条），卡片内容区不用，保持克制。
+// 自定义控件走下面 helper，iOS 26 以下降级普通材质。
+// 空调/充电/更多（含子页）按钮与卡片统一走液态玻璃（Yard 2026-12-20）。
 extension View {
     @ViewBuilder
     func liquidGlass(cornerRadius: CGFloat, tint: Color? = nil,
@@ -111,6 +111,28 @@ extension View {
                 .cornerRadius(cornerRadius)
                 .overlay(RoundedRectangle(cornerRadius: cornerRadius)
                     .stroke(Theme.stroke, lineWidth: 1))
+        }
+    }
+    @ViewBuilder
+    func liquidGlassCapsule(tint: Color? = nil, interactive: Bool = false,
+                            enabled: Bool = true) -> some View {
+        if !enabled {
+            self
+        } else if #available(iOS 26, *) {
+            if let tint {
+                if interactive {
+                    self.glassEffect(.regular.tint(tint).interactive(), in: .capsule)
+                } else {
+                    self.glassEffect(.regular.tint(tint), in: .capsule)
+                }
+            } else if interactive {
+                self.glassEffect(.regular.interactive(), in: .capsule)
+            } else {
+                self.glassEffect(.regular, in: .capsule)
+            }
+        } else {
+            self.background(tint ?? Theme.tile).clipShape(Capsule())
+                .overlay(Capsule().stroke(Theme.stroke, lineWidth: 1))
         }
     }
     @ViewBuilder
@@ -366,7 +388,7 @@ struct ActivationView: View {
                 .font(.system(.footnote, design: .monospaced))
                 .frame(minHeight: 84)
                 .padding(8)
-                .background(Theme.tile).cornerRadius(12)
+                .liquidGlass(cornerRadius: 12, interactive: true)
                 .overlay(RoundedRectangle(cornerRadius: 12)
                     .stroke(Theme.stroke, lineWidth: 1))
                 .autocorrectionDisabled(true)
@@ -654,7 +676,7 @@ func menuRow(icon: String, title: String, note: String, chevron: Bool = true) ->
         Image(systemName: icon).font(.system(size: 16))
             .foregroundColor(Theme.mint)
             .frame(width: 36, height: 36)
-            .background(Theme.tile).cornerRadius(10)
+            .liquidGlass(cornerRadius: 10, tint: Theme.mint.opacity(0.16))
         Text(title).font(.body).foregroundColor(Theme.ink)
         Spacer()
         if !note.isEmpty {
@@ -1951,8 +1973,7 @@ struct ChargeContentView: View {
                     Button("停止充电") { showStopChargeNote = true }
                         .font(.subheadline).foregroundColor(Theme.ink)
                         .padding(.horizontal, 14).padding(.vertical, 7)
-                        .overlay(RoundedRectangle(cornerRadius: 9)
-                            .stroke(Theme.stroke, lineWidth: 1))
+                        .liquidGlass(cornerRadius: 9, interactive: true)
                     Menu {
                         ForEach(Array(stride(from: 60, through: 100, by: 5)), id: \.self) { pct in
                             Button("充电上限 \(pct)%") {
@@ -1967,8 +1988,7 @@ struct ChargeContentView: View {
                     } label: {
                         Text("设置").font(.subheadline).foregroundColor(Theme.ink)
                             .padding(.horizontal, 14).padding(.vertical, 7)
-                            .overlay(RoundedRectangle(cornerRadius: 9)
-                                .stroke(Theme.stroke, lineWidth: 1))
+                            .liquidGlass(cornerRadius: 9, interactive: true)
                     }
                 }
             } else {
@@ -2077,15 +2097,13 @@ struct ChargeContentView: View {
                     .foregroundColor(fxStyle == tag
                         ? (fxOn ? .white : Theme.ink) : Theme.ink3)
                     .padding(.horizontal, 14).padding(.vertical, 7)
-                    .background(fxStyle == tag
-                        ? (fxOn ? Color(red: 0.05, green: 0.55, blue: 1.0)
-                                : Theme.tile) : .clear)
-                    .clipShape(Capsule())
+                    .liquidGlassCapsule(tint: fxOn ? Color(red: 0.05, green: 0.55, blue: 1.0)
+                                : Theme.mint.opacity(0.35),
+                        interactive: true, enabled: fxStyle == tag)
                 }
             }
             .padding(3)
-            .background(Theme.tile.opacity(0.7))
-            .clipShape(Capsule())
+            .liquidGlassCapsule()
             Spacer(minLength: 0)
             Text("演示").font(.subheadline).foregroundColor(Theme.ink3)
             Toggle("充电演示", isOn: $demo).labelsHidden()
@@ -2196,22 +2214,8 @@ struct ChargeContentView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
-        .background {
-            RoundedRectangle(cornerRadius: 24)
-                .fill(fxStyle == "curtain"
-                      ? (scheme == .dark ? Color(red: 0x10/255, green: 0x19/255, blue: 0x26/255).opacity(0.92)
-                                         : Color.white.opacity(0.95))
-                      : Theme.cardSolid.opacity(charging ? 0.55 : 1))
-                .overlay {
-                    if charging {
-                        RoundedRectangle(cornerRadius: 24)
-                            .fill(accent.opacity(scheme == .dark ? 0.10 : 0.07))
-                    }
-                }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 24))
-        .overlay(RoundedRectangle(cornerRadius: 24)
-            .stroke(charging ? accent.opacity(0.45) : Theme.stroke, lineWidth: 1))
+        .liquidGlass(cornerRadius: 24,
+                     tint: charging ? accent.opacity(scheme == .dark ? 0.38 : 0.30) : nil)
         .animation(.easeInOut(duration: 1.4), value: ChargeStage.index(soc: displaySoc))
         .animation(.easeInOut(duration: 0.6), value: charging)
     }
@@ -2276,8 +2280,8 @@ struct ChargeContentView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 10).padding(.vertical, 8)
-        .background((accent ?? Theme.ink2).opacity(0.08))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .liquidGlass(cornerRadius: 12,
+                     tint: (accent ?? Theme.ink2).opacity(0.22))
     }
 
 }
@@ -2908,9 +2912,9 @@ struct AcPage: View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 14) {
                 if let car = state.car {
-                    tempCard(car)
+                    tempCard(car).card()
                     // 两模块（空调设置 / 方向盘与座椅）中间留间隔：14+14=28
-                    comfortCard().padding(.top, 14)
+                    comfortCard().card().padding(.top, 14)
                 } else {
                     Text("暂无数据，下拉刷新。").foregroundColor(Theme.ink3).padding(.top, 40)
                 }
@@ -3123,10 +3127,7 @@ struct AcPage: View {
             }
             .frame(maxWidth: .infinity).padding(.vertical, 12)
             .foregroundColor(on ? .white : Theme.ink)
-            .background(on ? Theme.mint : Theme.tile)
-            .clipShape(RoundedRectangle(cornerRadius: 16))
-            .overlay(RoundedRectangle(cornerRadius: 16)
-                .stroke(on ? Theme.mint : Theme.stroke, lineWidth: 1))
+            .liquidGlass(cornerRadius: 16, tint: on ? Theme.mint : nil, interactive: true)
         }
         .buttonStyle(.plain)
         .disabled(state.busy)
@@ -3207,10 +3208,7 @@ struct AcPage: View {
             seatButton(side: 2, title: "副驾", heat: state.seatHeatPassenger, vent: state.seatVentPassenger)
         }
         .padding(4)
-        .background(Theme.tile)
-        .clipShape(RoundedRectangle(cornerRadius: 24))
-        .overlay(RoundedRectangle(cornerRadius: 24)
-            .stroke(Theme.stroke, lineWidth: 1))
+        .liquidGlassCapsule()
         .padding(.top, 10)
         .padding(.bottom, 2)
     }
@@ -3238,8 +3236,8 @@ struct AcPage: View {
             .frame(maxWidth: .infinity)
             .padding(.vertical, 9)
             .foregroundColor(selected ? .white : Theme.ink2)
-            .background(selected ? Theme.mint : Color.clear)
-            .clipShape(Capsule())
+            .liquidGlassCapsule(tint: Theme.mint, interactive: true,
+                                enabled: selected)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(title)座椅")
@@ -3255,8 +3253,7 @@ struct AcPage: View {
             Image(systemName: icon).font(.system(size: 16, weight: .semibold))
                 .frame(width: 54, height: 54)
                 .foregroundColor(Theme.ink)
-                .background(Theme.tile)
-                .clipShape(Circle())
+                .liquidGlassCircle()
                 .overlay(Circle().stroke(Theme.mint.opacity(0.65), lineWidth: 1.5))
         }
     }
@@ -3297,8 +3294,7 @@ struct LevelSliderRow: View {
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundColor(displayLevel == 0 ? Theme.ink3 : tint)
                 .frame(width: 30, height: 30)
-                .background(displayLevel == 0 ? Theme.tile : tint.opacity(0.14))
-                .clipShape(Circle())
+                .liquidGlassCircle(tint: displayLevel == 0 ? nil : tint.opacity(0.35))
             Text(title).font(.subheadline.weight(.medium)).lineLimit(1)
             Spacer(minLength: 8)
             track
@@ -3322,8 +3318,7 @@ struct LevelSliderRow: View {
     private var track: some View {
         let seg = trackW / 4
         return ZStack(alignment: .leading) {
-            Capsule().fill(Theme.tile)
-                .overlay(Capsule().stroke(Theme.stroke, lineWidth: 1))
+            Color.clear.liquidGlassCapsule()
             if displayLevel > 0 {
                 Capsule().fill(tint.opacity(0.32))
                     .frame(width: seg * CGFloat(displayLevel + 1) - 2)
@@ -3393,10 +3388,7 @@ struct GrayPill: ButtonStyle {
         configuration.label.font(.body.weight(.medium))
             .frame(maxWidth: .infinity).padding(.vertical, 14)
             .foregroundColor(on ? .white : Theme.ink)
-            .background(on ? Theme.mint : Theme.tile)
-            .clipShape(RoundedRectangle(cornerRadius: 16))
-            .overlay(RoundedRectangle(cornerRadius: 16)
-                .stroke(on ? Theme.mint : Theme.stroke, lineWidth: 1))
+            .liquidGlass(cornerRadius: 16, tint: on ? Theme.mint : nil, interactive: true)
             .opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.5)
     }
 }
@@ -3453,7 +3445,7 @@ struct MorePage: View {
                             TrunkIcon(open: false, color: Theme.mint)
                                 .scaleEffect(0.82)
                                 .frame(width: 36, height: 36)
-                                .background(Theme.tile).cornerRadius(10)
+                                .liquidGlass(cornerRadius: 10, tint: Theme.mint.opacity(0.16))
                             Text("后备箱").font(.body).foregroundColor(Theme.ink)
                             Spacer()
                             Text("点按开启/关闭").font(.caption)
@@ -3477,7 +3469,7 @@ struct MorePage: View {
                             .font(.system(size: 16))
                             .foregroundColor(Theme.mint)
                             .frame(width: 36, height: 36)
-                            .background(Theme.tile).cornerRadius(10)
+                            .liquidGlass(cornerRadius: 10, tint: Theme.mint.opacity(0.16))
                         VStack(alignment: .leading, spacing: 2) {
                             Text("主页自动刷新").font(.body)
                                 .foregroundColor(Theme.ink)
@@ -3518,8 +3510,7 @@ struct MorePage: View {
                 Button(role: .destructive) { state.logout() } label: {
                     Text("退出登录").frame(maxWidth: .infinity).padding(.vertical, 14)
                 }
-                .background(Theme.surface).cornerRadius(16)
-                .overlay(RoundedRectangle(cornerRadius: 16).stroke(Theme.stroke, lineWidth: 1))
+                .liquidGlass(cornerRadius: 16, tint: Theme.socLow.opacity(0.35), interactive: true)
                 Text("W控车 · 非官方应用，个人自用。")
                     .font(.footnote).foregroundColor(Theme.ink3)
                     .frame(maxWidth: .infinity)
@@ -3544,6 +3535,8 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.2.0", "2026-12-20",
+         "空调页、充电页、更多页（含子页）按钮与卡片改液态玻璃。改法：空调温度/舒适两模块加玻璃卡，开/关空调、一键降窗、极速降温/升温、前后除霜、主驾/副驾切换、温度加减圆钮、加热/通风档位轨道全改系统液态玻璃（开着的按钮薄荷绿染色玻璃、关着的透明玻璃）；充电合并卡改玻璃（充电时按光帘电蓝/五段色染色）、数据小格、特效切换胶囊、停止充电/设置小钮改玻璃；更多页菜单图标底、退出登录、子页按钮与输入框改玻璃（更多页分组卡原本已是玻璃）。原理：iOS 26 用系统 glassEffect 渲染、按钮带 interactive 按压形变，玻璃透出整页气流/光帘背景；旧系统自动降级普通材质+描边。状态真假口径不变，开/关仍靠染色与文字区分。其他功能未动。待实机确认：三页玻璃质感、深浅色文字可读、按钮按压反馈。"),
         ("v1.1.99", "2026-12-20",
          "充电页照整页预览图对齐。改法：续航改 34pt 大字（充电时一位小数）+右侧「充电剩余X分钟/800V快速充电」两行小字+蓝色电量进度线+停止充电/设置小钮；电量改 64pt 大字（充电深色白字蓝辉光、浅色蓝字，未充电灰字）+下方镜像倒影（翻转+模糊+渐隐，照代码 soc-mirror）；光柱集中到右侧车后、左侧渐隐不压数字；场景车图放大、车尾探到右缘；特效切换改胶囊分段、选中充电时蓝底白字；卡片上方加「充电功率曲线」小标题，卡片圆角 24、底色照代码深 #101926/浅白。停止充电没有核实过的远程指令，按钮点按如实说明不假装停充；设置打开充电上限菜单（真指令）。数据两列小格与避导航栏保留（预览图底部数据被导航栏挡住那部分不照搬）。其他功能未动。待实机确认：四种状态与预览图一致、倒影不压控件、卡片不压导航栏。"),
         ("v1.1.98", "2026-12-20",
@@ -4485,7 +4478,7 @@ struct SettingsPage: View {
                     Image(systemName: "car.fill").font(.system(size: 16))
                         .foregroundColor(Theme.mint)
                         .frame(width: 36, height: 36)
-                        .background(Theme.tile).cornerRadius(10)
+                        .liquidGlass(cornerRadius: 10, tint: Theme.mint.opacity(0.16))
                     Text("车型").font(.body).foregroundColor(Theme.ink)
                     Spacer()
                     Picker("车型", selection: $modelChoice) {
@@ -4502,7 +4495,7 @@ struct SettingsPage: View {
                     Image(systemName: "rotate.3d").font(.system(size: 16))
                         .foregroundColor(Theme.mint)
                         .frame(width: 36, height: 36)
-                        .background(Theme.tile).cornerRadius(10)
+                        .liquidGlass(cornerRadius: 10, tint: Theme.mint.opacity(0.16))
                     VStack(alignment: .leading, spacing: 2) {
                         Text("3D看车").font(.body).foregroundColor(Theme.ink)
                         Text("关闭后隐藏3D入口").font(.caption).foregroundColor(Theme.ink3)
@@ -4516,7 +4509,7 @@ struct SettingsPage: View {
                     Image(systemName: "number").font(.system(size: 16))
                         .foregroundColor(Theme.mint)
                         .frame(width: 36, height: 36)
-                        .background(Theme.tile).cornerRadius(10)
+                        .liquidGlass(cornerRadius: 10, tint: Theme.mint.opacity(0.16))
                     Text("车牌").font(.body).foregroundColor(Theme.ink)
                     Spacer()
                     TextField("点此输入车牌", text: $plateText)
@@ -4552,7 +4545,7 @@ struct SettingsPage: View {
                     TextEditor(text: $newCode)
                         .font(.system(.footnote, design: .monospaced))
                         .frame(minHeight: 72).padding(8)
-                        .background(Theme.tile).cornerRadius(12)
+                        .liquidGlass(cornerRadius: 12, interactive: true)
                         .autocorrectionDisabled(true)
                         .textInputAutocapitalization(.never)
                     if !codeError.isEmpty {
@@ -4664,7 +4657,7 @@ struct RawStatusPage: View {
                             .frame(maxWidth: .infinity).padding(.vertical, 12)
                     }
                     .buttonStyle(.plain).foregroundColor(.white)
-                    .background(Theme.mint).cornerRadius(12)
+                    .liquidGlass(cornerRadius: 12, tint: Theme.mint, interactive: true)
                     .disabled(state.rawProbing)
                 } else {
                     Text("向导完成。").font(.subheadline.weight(.semibold))
@@ -4687,7 +4680,7 @@ struct RawStatusPage: View {
                             .frame(maxWidth: .infinity).padding(.vertical, 12)
                     }
                     .buttonStyle(.plain).foregroundColor(Theme.mint)
-                    .background(Theme.tile).cornerRadius(12)
+                    .liquidGlass(cornerRadius: 12, interactive: true)
                 }
                 Divider()
                 Button {
@@ -4698,7 +4691,7 @@ struct RawStatusPage: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundColor(.white)
-                .background(Theme.mint).cornerRadius(12)
+                .liquidGlass(cornerRadius: 12, tint: Theme.mint, interactive: true)
                 .disabled(state.rawProbing)
                 if !state.rawProbeText.isEmpty {
                     Text(state.rawProbeText)
@@ -4716,7 +4709,7 @@ struct RawStatusPage: View {
                     }
                     .buttonStyle(.plain)
                     .foregroundColor(Theme.mint)
-                    .background(Theme.tile).cornerRadius(12)
+                    .liquidGlass(cornerRadius: 12, interactive: true)
                 }
             }.card()
         }
@@ -4755,8 +4748,7 @@ struct RawStatusPage: View {
 
 func field(_ placeholder: String, text: Binding<String>, keyboard: UIKeyboardType) -> some View {
     TextField(placeholder, text: text).keyboardType(keyboard).padding(13)
-        .background(Theme.tile).cornerRadius(12)
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.stroke, lineWidth: 1))
+        .liquidGlass(cornerRadius: 12, interactive: true)
 }
 
 struct PrimaryButton: ButtonStyle {
@@ -4771,14 +4763,11 @@ struct PrimaryButton: ButtonStyle {
 }
 
 extension View {
-    /// 实色卡（空调/充电页）：不用液态玻璃，实色底+细描边
+    /// 卡片（空调/充电/更多）：液态玻璃，translucent 保留兼容旧调用
     func solidCard(translucent: Bool = false) -> some View {
         self.frame(maxWidth: .infinity, alignment: .leading)
             .padding(18)
-            .background(translucent ? Theme.cardSolid.opacity(0.72) : Theme.cardSolid)
-            .clipShape(RoundedRectangle(cornerRadius: 20))
-            .overlay(RoundedRectangle(cornerRadius: 20)
-                .stroke(Theme.stroke, lineWidth: 1))
+            .liquidGlass(cornerRadius: 20)
     }
     func card() -> some View {
         // 卡片走系统 Liquid Glass（iOS 26+），低版本回退普通材质；
