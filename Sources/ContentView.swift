@@ -2446,6 +2446,10 @@ struct ChargeBgLight: View {
 
     var body: some View {
         let pal = palette
+        // 光带椭圆宽 520–620pt，若不约束会把父 ZStack 撑宽于屏，
+        // 连带 3D 页底部面板横向溢出。用 GeometryReader 把本层
+        // 锁死在父视图给的尺寸内，光带只在层内裁剪。
+        GeometryReader { geo in
         ZStack {
             // 深空底（浅色保持纯白，只透淡色光晕）
             if scheme == .dark {
@@ -2497,6 +2501,7 @@ struct ChargeBgLight: View {
                 }
             }
         }
+        .frame(width: geo.size.width, height: geo.size.height)
         .clipped()
         // 跨电量段时整套颜色平滑过渡，不硬切
         .animation(.easeInOut(duration: 1.4), value: stage)
@@ -2505,6 +2510,7 @@ struct ChargeBgLight: View {
                             .repeatForever(autoreverses: true)) {
                 drift = true
             }
+        }
         }
     }
     private func auroraBand(_ color: Color, width: CGFloat, height: CGFloat,
@@ -3166,6 +3172,8 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.1.80", "2026-12-20",
+         "问题：3D 光影页点开新增的五段充电光影后，底部面板横向溢出屏幕——页签和说明文字左右被裁、面板贴满屏宽。\n改法：五段背景光带层用 GeometryReader 锁死在屏幕尺寸内裁剪，不再把整页撑宽；底部面板和光影页内容加最大宽度约束，五段开关的长说明文字改为自动换行。\n原理：光带椭圆本身宽 520–620pt 比屏幕宽，之前只裁剪不约束尺寸，父布局按光带宽度排版，面板被居中撑出屏外；长说明文字单行不换行也会撑宽面板。约束后背景只在屏内显示、面板回到屏内留边。其他功能未动。待实机确认。"),
         ("v1.1.79", "2026-12-20",
          "问题：小组件点解锁连按几次触发的都是锁车，解不开；进一次软件再退回桌面点才解锁。查明两处叠加：一是旧安全逻辑把「车辆上报超过 3 分钟」判为状态过期，过期时解锁一律改发锁车——停着的车本来就长时间不上报，等于小组件永远解不开；二是小组件自拉云端车况时漏写车辆上报时间，过期判断永远不恢复，只有进 App 刷新才写进去。改法：小组件点锁钮先拉云端最新锁状态再决定——最新已是目标状态（想解锁而车已解锁/想锁车而车已锁定）就不重复下发、只纠正显示，不是目标才发对应指令；拉不到最新状态则一条都不发并在状态行明示，绝不按旧快照乱发锁车。刚下发过锁/解锁的保护期内以保护值为准，不被云端旧值带偏；任一方向执行中另一方向先忽略。自拉车况补写上报时间，状态行「待确认」只如实标注数据新旧、不再影响指令。原理：指令方向由点按当刻的最新状态决定，不由渲染时烘焙的旧快照决定。待实机确认：停久后小组件一次解锁、已解锁时点锁钮一次锁定、断网点锁钮不乱发且有提示。"),
         ("v1.1.78", "2026-12-20",

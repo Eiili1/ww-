@@ -645,6 +645,7 @@ struct Car3DPage: View {
                     }
                 }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 14).padding(.vertical, 10)
         .liquidGlass(cornerRadius: 22)
         .opacity(0.94)
@@ -815,6 +816,8 @@ struct Car3DPage: View {
                         .foregroundColor(subInk)
                     Text("背景按电量五段变色（与充电页同款），开启后光影环境自动关闭")
                         .font(.caption2).foregroundColor(subInk)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
             .tint(Theme.mint)
@@ -827,6 +830,7 @@ struct Car3DPage: View {
                 bgMode = $0.id
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var wrapRow: some View {
