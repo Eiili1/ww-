@@ -441,10 +441,10 @@ struct Car3DPage: View {
     @State private var demoParts = [Bool](repeating: false, count: 9) // 门4窗4后备箱1 演示
 
     enum ConfirmKind: Identifiable {
-        case lockToggle, window(Bool), trunk
+        case lockToggle(door: Int?), window(Bool), trunk
         var id: String {
             switch self {
-            case .lockToggle: return "lock"
+            case .lockToggle(let d): return "lock\(d ?? -1)"
             case .window(let o): return o ? "winOpen" : "winClose"
             case .trunk: return "trunk"
             }
@@ -542,7 +542,11 @@ struct Car3DPage: View {
             // 原点差叠加后箭头偏到车门下方（v1.1.83/84 实机）。
             GeometryReader { geo in
                 if confirm != nil {
-                    let bw: CGFloat = 236
+                    // 后备箱开/关两选项、车门演示+锁车标题较长，气泡加宽
+                    let bw: CGFloat = {
+                        if case .window = confirm { return 236 }
+                        return 292
+                    }()
                     let bh: CGFloat = 112
                     let cx = min(max(confirmPoint.x, bw / 2 + 10),
                                  geo.size.width - bw / 2 - 10)
@@ -670,7 +674,7 @@ struct Car3DPage: View {
                     default: paintControls
                     }
                     if mode != .draw {
-                        Text("拖动旋转 · 点车门锁/解锁 · 点玻璃升降车窗 · 点车尾开后备箱")
+                        Text("拖动旋转 · 点车门演示开合/锁车 · 点玻璃升降车窗 · 点车尾开/关后备箱")
                             .font(.caption2).foregroundColor(subInk)
                             .frame(maxWidth: .infinity, alignment: .center)
                     }
@@ -752,7 +756,7 @@ struct Car3DPage: View {
             }
             Text(Prefs.isT5
                  ? "T5 模型无独立门窗部件，动画仅 S5；开关为演示。"
-                 : "开关为演示，与真实状态叠加。真实联动已接：四门/四窗/后备箱按云端逐部件状态开合（实车探针确认）；某扇门开着时该窗开没开云端分不清，关门后若窗还开着会再降下来。")
+                 : "开关为演示，与真实状态叠加。真实联动已接：四门/四窗/后备箱按云端逐部件状态开合（实车探针确认）；某扇门开着时该窗开没开云端分不清，关门后若窗还开着会再降下来。点车门也可演示该门开合，实车门开着时以真实状态为准、不演示关门。")
                 .font(.caption2).foregroundColor(subInk)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -1068,9 +1072,26 @@ struct Car3DPage: View {
         }
     }
 
+    /// 点车门：该门立即演示开合动画（无远程开门指令，演示
+    /// 不冒充实车；实车该门真开着时不演示关门，清掉演示位，
+    /// 关门后模型按真实状态自动关），同时弹锁/解锁确认。
+    /// T5 无独立门部件，只弹锁车确认。
+    private func handleDoorTap(_ idx: Int?, at point: CGPoint) {
+        if let idx, !Prefs.isT5 {
+            if car?.doorOpen[idx] == true {
+                demoParts[idx] = false
+            } else {
+                demoParts[idx].toggle()
+            }
+        }
+        showConfirm(.lockToggle(door: idx), at: point)
+    }
+
     private func handlePartTap(_ part: String, at point: CGPoint) {
         switch part {
-        case "door": showConfirm(.lockToggle, at: point)
+        case "door": handleDoorTap(nil, at: point)
+        case "door1", "door2", "door3", "door4":
+            handleDoorTap(Int(part.dropFirst(4)).map { $0 - 1 }, at: point)
         case "window":
             showConfirm(.window(!(car?.windowOpen ?? false)), at: point)
         case "trunk": showConfirm(.trunk, at: point)
@@ -1082,11 +1103,23 @@ struct Car3DPage: View {
 
     private var confirmTitle: String {
         switch confirm {
-        case .lockToggle:
+        case .lockToggle(let door):
             if state.lockStateStale { return "车辆状态待确认，点按锁定" }
-            return (car?.locked ?? true) ? "解锁车辆？" : "锁定车辆？"
+            let lockText = (car?.locked ?? true) ? "解锁车辆？" : "锁定车辆？"
+            guard let door, !Prefs.isT5 else { return lockText }
+            let name = ["主驾门", "副驾门", "左后门", "右后门"][door]
+            if car?.doorOpen[door] == true {
+                return "\(name)实车开着 · \(lockText)"
+            }
+            return "\(name)演示\(demoParts[door] ? "开门" : "关门") · \(lockText)"
         case .window(let open): return open ? "打开车窗？" : "关闭车窗？"
-        case .trunk: return "打开后备箱？"
+        case .trunk:
+            // 按 S39 优先的后备箱状态（无上报时本机下发值）标当前状态
+            switch state.trunkOpen {
+            case true: return "后备箱开着"
+            case false: return "后备箱关着"
+            case nil: return "后备箱状态未知，选开或关"
+            }
         case nil: return ""
         }
     }
@@ -1105,6 +1138,34 @@ struct Car3DPage: View {
     private var confirmPopover: some View {
         VStack(spacing: 12) {
             Text(confirmTitle).font(.subheadline.weight(.semibold))
+            if case .trunk = confirm {
+                // 开/关两选项都在：当前状态那侧禁用，另一侧可点，
+                // 打开了能关、状态未知也不猜方向（旧版只有打开）
+                HStack(spacing: 10) {
+                    Button("取消") { dismissConfirm() }
+                        .font(.subheadline)
+                        .padding(.horizontal, 16).padding(.vertical, 8)
+                        .background(Color.primary.opacity(0.08), in: Capsule())
+                    Button("关闭") { runTrunk(open: false) }
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundColor(state.trunkOpen == false
+                                         ? Color.primary.opacity(0.35) : .white)
+                        .padding(.horizontal, 16).padding(.vertical, 8)
+                        .background(state.trunkOpen == false
+                                    ? Color.primary.opacity(0.08) : Theme.mint,
+                                    in: Capsule())
+                        .disabled(state.trunkOpen == false)
+                    Button("打开") { runTrunk(open: true) }
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundColor(state.trunkOpen == true
+                                         ? Color.primary.opacity(0.35) : .white)
+                        .padding(.horizontal, 16).padding(.vertical, 8)
+                        .background(state.trunkOpen == true
+                                    ? Color.primary.opacity(0.08) : Theme.mint,
+                                    in: Capsule())
+                        .disabled(state.trunkOpen == true)
+                }
+            } else {
             HStack(spacing: 10) {
                 Button("取消") { dismissConfirm() }
                     .font(.subheadline)
@@ -1116,8 +1177,14 @@ struct Car3DPage: View {
                     .padding(.horizontal, 16).padding(.vertical, 8)
                     .background(Theme.mint, in: Capsule())
             }
+            }
         }
         .padding(16)
+    }
+
+    private func runTrunk(open: Bool) {
+        dismissConfirm()
+        Task { _ = await state.operate(.trunk(open: open)) }
     }
 
     private func runConfirm() {
@@ -2025,8 +2092,12 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         }
         // 车头 +X：两侧车门/玻璃、车尾、车头灯
         for side: Float in [1, -1] {
-            box("door", SCNVector3(1.9, 0.75, 0.12),
-                SCNVector3(0.05, 0.62, side * 0.94))
+            // 四门分开热区（左=-Z：1主驾/3左后，右：2副驾/4右后），
+            // 点哪扇动画哪扇；前门 x -0.2~1.0，后门 x -1.1~-0.2
+            box(side < 0 ? "door1" : "door2", SCNVector3(1.2, 0.75, 0.12),
+                SCNVector3(0.4, 0.62, side * 0.94))
+            box(side < 0 ? "door3" : "door4", SCNVector3(0.9, 0.75, 0.12),
+                SCNVector3(-0.65, 0.62, side * 0.94))
             box("window", SCNVector3(1.7, 0.5, 0.12),
                 SCNVector3(-0.05, 1.18, side * 0.88))
         }
@@ -2042,9 +2113,20 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         for hit in hits {
             var node: SCNNode? = hit.node
             while let n = node {
-                if let name = n.name,
-                   ["door", "window", "trunk", "headlight"].contains(name) {
-                    return name
+                if let name = n.name {
+                    // 热区名直达；部件几何名 part1-9 映射到对应部位
+                    let mapped: String? = switch name {
+                    case "door", "window", "trunk", "headlight",
+                         "door1", "door2", "door3", "door4": name
+                    case "part1": "door1"
+                    case "part2": "door2"
+                    case "part3": "door3"
+                    case "part4": "door4"
+                    case "part5", "part6", "part7", "part8": "window"
+                    case "part9": "trunk"
+                    default: nil
+                    }
+                    if let mapped { return mapped }
                 }
                 if n.name == "body" { return nil }
                 node = n.parent
