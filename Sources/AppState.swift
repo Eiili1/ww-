@@ -103,6 +103,11 @@ final class AppState: ObservableObject {
     private var comfortInFlight = 0
     @Published var trunkOpen: Bool? = CarSnapshot.load().trunkOpen   // 后备箱状态（车况无此字段，靠下发/快照）
     @Published var immersive3D = false   // 3D看车整页沉浸时藏顶部状态行
+    /// 反馈改在页面底部显示的页面计数（主页/空调页，Yard 2026-12-20）：
+    /// 这两页藏顶部反馈条，避免空调页上下重复、主页顶部遮标题；
+    /// 计数而非布尔，进子页时新旧页 appear/disappear 顺序不定也不误藏。
+    @Published var bottomFeedbackCount = 0
+    var feedbackAtBottom: Bool { bottomFeedbackCount > 0 }
     @Published var acLiveError = ""      // 空调页实时刷新失败小字提示
     /// 行车数据本地推算（估算）：本次行程 / 自充电后，云端不下发
     @Published var tripCurrent: TripEstimate?
@@ -827,6 +832,11 @@ final class AppState: ObservableObject {
         }()
         if isComfort {
             comfortStatusText = "\(control.name)：已发送，执行中…"
+            comfortStatusIsError = false
+        } else {
+            // 空调页底部统一显示最新一条反馈：非舒适指令清掉旧舒适
+            // 文案，底部改显 statusText，不让旧结果冒充新指令反馈
+            comfortStatusText = ""
             comfortStatusIsError = false
         }
 

@@ -413,8 +413,10 @@ struct MainTabView: View {
                 .tabItem { Label("更多", systemImage: "ellipsis.circle.fill") }.tag(1)
             }
             .tint(Theme.mint)
-            // 顶部反馈悬浮不占布局, 显示/消失不挤压页面
-            if !state.immersive3D
+            // 顶部反馈悬浮不占布局, 显示/消失不挤压页面；
+            // 主页/空调页反馈在页面底部（位置信息下/舒适卡下），
+            // 这两页藏顶部条免重复遮挡，其余页面照常顶部显示
+            if !state.immersive3D && !state.feedbackAtBottom
                 && (state.busy || !state.errorText.isEmpty || !state.statusText.isEmpty) {
                 statusLine
                     .padding(.horizontal, 14).padding(.vertical, 8)
@@ -711,6 +713,7 @@ struct VehiclePage: View {
     // 主页双风格：0=现行大数字，1=旧版卡片（Yard 2026-12-18 要求加回）
     @AppStorage("homeStyle") private var homeStyle = 0
     @State private var lockChoice = false  // 锁状态过期时明确选锁/解锁
+    @State private var countedBottomFeedback = false  // 本页已计入底部反馈计数（防重复加减）
     var body: some View {
         Group {
             if homeStyle == 1 {
@@ -719,10 +722,36 @@ struct VehiclePage: View {
                 currentPage
             }
         }
-        .onAppear { if isActive { startLiveRefresh() } }
-        .onDisappear { stopLiveRefresh() }
+        .onAppear {
+            if isActive {
+                startLiveRefresh()
+                if !countedBottomFeedback {
+                    countedBottomFeedback = true
+                    state.bottomFeedbackCount += 1
+                }
+            }
+        }
+        .onDisappear {
+            stopLiveRefresh()
+            if countedBottomFeedback {
+                countedBottomFeedback = false
+                state.bottomFeedbackCount = max(0, state.bottomFeedbackCount - 1)
+            }
+        }
         .onChange(of: isActive) { active in
-            if active { startLiveRefresh() } else { stopLiveRefresh() }
+            if active {
+                startLiveRefresh()
+                if !countedBottomFeedback {
+                    countedBottomFeedback = true
+                    state.bottomFeedbackCount += 1
+                }
+            } else {
+                stopLiveRefresh()
+                if countedBottomFeedback {
+                    countedBottomFeedback = false
+                    state.bottomFeedbackCount = max(0, state.bottomFeedbackCount - 1)
+                }
+            }
         }
         .onChange(of: autoRefresh) { auto in
             // 切到手动立即停轮询；切回自动且在主页立即恢复
@@ -841,6 +870,25 @@ struct VehiclePage: View {
             }
         }
     }
+    /// 主页控车反馈行：位置信息正下方，执行中/成功绿字、失败红字，
+    /// 与原顶部悬浮条同一份 statusText/errorText，只换位置不换内容。
+    /// 无反馈时不占位（Spacer 吸收），有反馈时页面内容略上挤不遮挡。
+    @ViewBuilder private var homeFeedbackLine: some View {
+        if state.busy || !state.errorText.isEmpty || !state.statusText.isEmpty {
+            HStack(spacing: 8) {
+                if state.busy { ProgressView().tint(Theme.mint) }
+                Text(state.errorText.isEmpty
+                     ? (state.statusText.isEmpty ? "处理中…" : state.statusText)
+                     : state.errorText)
+                    .font(.footnote)
+                    .foregroundColor(state.errorText.isEmpty ? Theme.ok : Theme.socLow)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+            }
+            .padding(.top, 10)
+            .transition(.opacity)
+        }
+    }
     /// 手动刷新结果文案 12 秒内优先显示（成功/上报仍旧/失败都明示）
     private var manualNoteFresh: Bool {
         guard !state.manualRefreshNote.isEmpty,
@@ -905,8 +953,11 @@ struct VehiclePage: View {
                         controlRow(car)
                         Spacer(minLength: 10)
                         locationRow(car)
+                        // 控车反馈挪到位置信息下面（原顶部悬浮条遮标题）
+                        homeFeedbackLine
                     } else {
                         emptyCard
+                        homeFeedbackLine
                         Spacer(minLength: 0)
                     }
                 }
@@ -945,8 +996,11 @@ struct VehiclePage: View {
                     sectionTitle("车况概览")
                     classicOverview(car)
                     classicLocationCard(car)
+                    // 控车反馈在位置信息下面（与大数字主页同口径）
+                    homeFeedbackLine
                 } else {
                     emptyCard
+                    homeFeedbackLine
                 }
             }.padding(.horizontal, 16).padding(.vertical, 12)
         }
@@ -2451,6 +2505,18 @@ struct AcPage: View {
     @State private var frontDefrostOn = false
     @State private var rearDefrostOn = false
     @State private var defrostSending: Set<String> = []
+    @State private var countedBottomFeedback = false  // 本页已计入底部反馈计数
+    /// 底部反馈文案：舒适指令优先（其文案与 statusText 同步写入），
+    /// 非舒适指令下发时已清 comfortStatusText，落到 statusText/errorText
+    private var acFeedbackText: String {
+        if !state.comfortStatusText.isEmpty { return state.comfortStatusText }
+        return state.errorText.isEmpty ? state.statusText : state.errorText
+    }
+    private var acFeedbackIsError: Bool {
+        !state.comfortStatusText.isEmpty
+            ? state.comfortStatusIsError
+            : !state.errorText.isEmpty
+    }
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 14) {
@@ -2476,10 +2542,21 @@ struct AcPage: View {
                 }.disabled(state.busy)
             }
         }
-        .onAppear { startLiveRefresh() }
+        .onAppear {
+            startLiveRefresh()
+            // 空调页反馈只留底部一行，藏顶部悬浮条免上下重复
+            if !countedBottomFeedback {
+                countedBottomFeedback = true
+                state.bottomFeedbackCount += 1
+            }
+        }
         .onDisappear {
             liveTask?.cancel(); liveTask = nil
             tempSendTask?.cancel(); tempSendTask = nil
+            if countedBottomFeedback {
+                countedBottomFeedback = false
+                state.bottomFeedbackCount = max(0, state.bottomFeedbackCount - 1)
+            }
         }
     }
 
@@ -2673,10 +2750,13 @@ struct AcPage: View {
                 .font(.caption2).foregroundColor(Theme.ink3)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, 8)
-            if !state.comfortStatusText.isEmpty {
-                Text(state.comfortStatusText)
+            // 底部唯一反馈行：舒适指令显 comfortStatusText，
+            // 开空调/降窗/除霜等显 statusText/errorText（顶部条已藏，
+            // 不统一的话这些指令在空调页会没反馈）
+            if !acFeedbackText.isEmpty {
+                Text(acFeedbackText)
                     .font(.caption)
-                    .foregroundColor(state.comfortStatusIsError
+                    .foregroundColor(acFeedbackIsError
                                      ? Theme.socLow : Theme.ok)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -3039,6 +3119,8 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.1.65", "2026-12-20",
+         "问题：控车反馈上下重复又遮挡——空调页顶部悬浮条和底部舒适卡各显一条同样的「执行中」，主页顶部反馈条盖住标题。改法：空调页去掉顶部、只留底部一行（开空调/降窗/除霜等非舒适指令的反馈也统一到底部这一行，不丢）；主页反馈从顶部挪到底部位置信息下面（大数字/经典双风格同口径）。原理：主页和空调页在场时计数藏顶部悬浮条、反馈改在页面底部内联显示，其余页面顶部条照常；文案还是同一份执行中/成功/失败，只换位置。待实机确认。"),
         ("v1.1.64", "2026-12-20",
          "问题：v1.1.63 液态液银标准清漆整车纯白过曝、门缝线条消失，日行灯仍灰。改法：只改光照材质——相机曝光 -0.85 并关辉光，环境光 430→110、主光 940→400、辅光 260→110、轮廓光 520→170、环境图 0.65→0.22，车漆反射同步下调，液银/珍珠白底色压暗非纯白，标准清漆粗糙度下限 0.24；灯罩透明度 0.28→0.12，日行灯改常亮材质、关灯自发光 0.9→2.8。原理：四盏灯叠加总量超 2000 把浅色车漆打到纯白、门缝阴影被吃掉；总量降到约三分之一后明暗层次回来。待实机确认。"),
         ("v1.1.63", "2026-12-20",
