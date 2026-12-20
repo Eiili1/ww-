@@ -148,16 +148,25 @@ struct WidgetSizeConfig: Codable, Equatable {
     var dataOffsetY: Double?
     /// 电量字体粗细 0细/1常规/2中等/3半粗/4粗/5特粗，nil=3（原半粗）
     var socWeight: Int?
+    /// 快捷按钮左右偏移、续航相对电量基准的额外偏移/缩放（v1.2.4 元素点选调节）
+    var buttonOffsetX: Double?
+    var rangeOffsetX: Double?
+    var rangeOffsetY: Double?
+    var rangeScale: Double?
 
     func shows(_ key: String) -> Bool { show?[key] ?? true }
-    var carScaleValue: CGFloat { CGFloat(min(max(carScale ?? 1, 0.7), 1.25)) }
-    var buttonScaleValue: CGFloat { CGFloat(min(max(buttonScale ?? 1, 0.8), 1.25)) }
-    var carDX: CGFloat { CGFloat(min(max(carOffsetX ?? 0, -30), 30)) }
-    var carDY: CGFloat { CGFloat(min(max(carOffsetY ?? 0, -30), 30)) }
-    var buttonDY: CGFloat { CGFloat(min(max(buttonOffsetY ?? 0, -20), 20)) }
-    var dataScaleValue: CGFloat { CGFloat(min(max(dataScale ?? 1, 0.8), 1.3)) }
-    var dataDX: CGFloat { CGFloat(min(max(dataOffsetX ?? 0, -20), 20)) }
-    var dataDY: CGFloat { CGFloat(min(max(dataOffsetY ?? 0, -20), 20)) }
+    var carScaleValue: CGFloat { CGFloat(min(max(carScale ?? 1, 0.5), 1.6)) }
+    var buttonScaleValue: CGFloat { CGFloat(min(max(buttonScale ?? 1, 0.6), 1.5)) }
+    var carDX: CGFloat { CGFloat(min(max(carOffsetX ?? 0, -60), 60)) }
+    var carDY: CGFloat { CGFloat(min(max(carOffsetY ?? 0, -60), 60)) }
+    var buttonDY: CGFloat { CGFloat(min(max(buttonOffsetY ?? 0, -40), 40)) }
+    var dataScaleValue: CGFloat { CGFloat(min(max(dataScale ?? 1, 0.6), 1.8)) }
+    var dataDX: CGFloat { CGFloat(min(max(dataOffsetX ?? 0, -50), 50)) }
+    var dataDY: CGFloat { CGFloat(min(max(dataOffsetY ?? 0, -50), 50)) }
+    var buttonDX: CGFloat { CGFloat(min(max(buttonOffsetX ?? 0, -40), 40)) }
+    var rangeDX: CGFloat { CGFloat(min(max(rangeOffsetX ?? 0, -50), 50)) }
+    var rangeDY: CGFloat { CGFloat(min(max(rangeOffsetY ?? 0, -50), 50)) }
+    var rangeScaleValue: CGFloat { CGFloat(min(max(rangeScale ?? 1, 0.6), 1.8)) }
     var socWeightValue: Int { min(max(socWeight ?? 3, 0), 5) }
     var socFontWeight: Font.Weight {
         [.light, .regular, .medium, .semibold, .bold, .heavy][socWeightValue]
@@ -180,6 +189,15 @@ extension CarSnapshot {
     /// 取某尺寸配置：有新配置用新配置；没有则把旧单选样式
     /// （尺寸匹配时）当该尺寸样式，其余默认，保证升级不丢选择。
     func widgetConfig(size: String) -> WidgetSizeConfig {
+        // 独立配置存储优先：车况快照每 5 秒刷新重写，配置混在快照里
+        // 会被刷新覆盖（Yard 实测调节后返回上一级变回默认）。
+        if var c = WidgetConfigStore.load()[size] {
+            if let l = c.layout,
+               !Self.widgetLayouts(forSize: size).contains(l) {
+                c.layout = "classic"
+            }
+            return c
+        }
         if var c = widgetSizeConfigs?[size] {
             if let l = c.layout,
                !Self.widgetLayouts(forSize: size).contains(l) {
@@ -193,5 +211,33 @@ extension CarSnapshot {
             c.layout = l
         }
         return c
+    }
+}
+
+
+/// 小组件自定义配置独立存储（与车况快照分开的 key）：
+/// 快照刷新只写 carSnapshot，永远碰不到这里，调节结果不会被覆盖。
+enum WidgetConfigStore {
+    private static let key = "widgetSizeConfigsV2"
+    static func load() -> [String: WidgetSizeConfig] {
+        for suite in SharedStore.allSuites {
+            if let d = suite.data(forKey: key),
+               let c = try? JSONDecoder().decode(
+                   [String: WidgetSizeConfig].self, from: d) {
+                return c
+            }
+        }
+        if let d = UserDefaults.standard.data(forKey: key),
+           let c = try? JSONDecoder().decode(
+               [String: WidgetSizeConfig].self, from: d) {
+            return c
+        }
+        return [:]
+    }
+    static func save(_ all: [String: WidgetSizeConfig]) {
+        guard let d = try? JSONEncoder().encode(all) else { return }
+        SharedStore.allSuites.forEach { $0.set(d, forKey: key); $0.synchronize() }
+        UserDefaults.standard.set(d, forKey: key)
+        UserDefaults.standard.synchronize()
     }
 }

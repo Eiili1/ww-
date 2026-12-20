@@ -259,7 +259,7 @@ struct WCarWidgetView: View {
             if ready && shows("buttons") {
                 buttonRow
                     .frame(height: (isMedium ? 36 : 40) * btnScale)
-                    .offset(y: btnDY)
+                    .offset(x: cfg.buttonDX, y: btnDY)
             } else if !ready {
                 Text("打开 W控车刷新车况后同步")
                     .font(.caption)
@@ -377,6 +377,8 @@ struct WCarWidgetView: View {
                         .minimumScaleFactor(0.8)
                         .foregroundColor(ink2)
                         .lineLimit(1)
+                        .scaleEffect(cfg.rangeScaleValue, anchor: .leading)
+                        .offset(x: cfg.rangeDX, y: cfg.rangeDY)
                 }
             }
             .scaleEffect(dataScale, anchor: .leading)
@@ -700,7 +702,7 @@ struct WCarWidgetView: View {
                     }.foregroundColor(ink).lineLimit(1)
                     }
                     if shows("range") {
-                        Text(rangeText).font(.system(size: 15, weight: .medium, design: .rounded))
+                        Text(rangeText).font(.system(size: 15, weight: .medium, design: .rounded)).scaleEffect(cfg.rangeScaleValue, anchor: .leading).offset(x: cfg.rangeDX, y: cfg.rangeDY)
                             .foregroundColor(ink2).lineLimit(1)
                     }
                 }
@@ -715,7 +717,7 @@ struct WCarWidgetView: View {
             if ready && shows("buttons") {
                 HStack(spacing: 10) {
                     ForEach(Array(buttonKeys.prefix(3)), id: \.self) { capsuleButton($0).id($0) }
-                }.frame(height: 36 * btnScale).offset(y: btnDY)
+                }.frame(height: 36 * btnScale).offset(x: cfg.buttonDX, y: btnDY)
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 9)
@@ -765,7 +767,7 @@ struct WCarWidgetView: View {
                 HStack(alignment: .bottom, spacing: 4) {
                     if shows("range") {
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(rangeText).font(.system(size: 16, weight: .semibold, design: .rounded))
+                        Text(rangeText).font(.system(size: 16, weight: .semibold, design: .rounded)).scaleEffect(cfg.rangeScaleValue, anchor: .leading).offset(x: cfg.rangeDX, y: cfg.rangeDY)
                             .foregroundColor(ink).lineLimit(1)
                         Text("可续航里程").font(.caption2).foregroundColor(ink2)
                     }
@@ -821,7 +823,7 @@ struct WCarWidgetView: View {
                             .foregroundColor(ink2)
                     }
                     if shows("range") {
-                        Text(rangeText).font(.system(size: 13, weight: .medium, design: .rounded))
+                        Text(rangeText).font(.system(size: 13, weight: .medium, design: .rounded)).scaleEffect(cfg.rangeScaleValue, anchor: .leading).offset(x: cfg.rangeDX, y: cfg.rangeDY)
                             .foregroundColor(ink2)
                     }
                 }.lineLimit(1)
@@ -843,7 +845,7 @@ struct WCarWidgetView: View {
                             Text("更新于 \(t.formatted(.dateTime.hour().minute()))")
                                 .font(.caption2).foregroundColor(ink2).lineLimit(1)
                         }
-                    }.frame(height: 32 * btnScale).offset(y: btnDY)
+                    }.frame(height: 32 * btnScale).offset(x: cfg.buttonDX, y: btnDY)
                 }
             }
             .padding(.leading, 14).padding(.vertical, 9).frame(width: 196, alignment: .leading)
@@ -938,7 +940,7 @@ struct WCarWidgetView: View {
                     }
                     Spacer(minLength: 0)
                     if shows("range") {
-                        Text(rangeText).font(.system(size: 13, weight: .medium, design: .rounded))
+                        Text(rangeText).font(.system(size: 13, weight: .medium, design: .rounded)).scaleEffect(cfg.rangeScaleValue, anchor: .leading).offset(x: cfg.rangeDX, y: cfg.rangeDY)
                             .foregroundColor(ink2)
                     }
                 }.lineLimit(1)
@@ -973,7 +975,7 @@ struct WCarWidgetView: View {
                                 capsuleButton($0, baseHeight: 40).id($0)
                             }
                         }.frame(height: 40 * btnScale)
-                    }.offset(y: btnDY)
+                    }.offset(x: cfg.buttonDX, y: btnDY)
                 }
             }
         }
@@ -1061,7 +1063,7 @@ struct WCarWidgetView: View {
                     HStack(spacing: 8) {
                         button(for: "lock").frame(width: 40 * btnScale)
                         button(for: "ac").frame(width: 40 * btnScale)
-                    }.frame(height: 40 * btnScale).offset(y: btnDY)
+                    }.frame(height: 40 * btnScale).offset(x: cfg.buttonDX, y: btnDY)
                 }
             }
         }

@@ -3478,6 +3478,8 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.2.4", "2026-12-20",
+         "小组件调节重做。问题：调节没有保存按钮、调完返回上一级又变回默认；滑杆一长串太复杂；电量/续航上下左右范围太小，明明还能再移却到顶封死。根源：配置混在车况快照里，快照每 5 秒刷新重写会把配置覆盖掉。改法：配置改独立存储（与快照分开，刷新碰不到）；调节改元素小按钮横排点选（车图/快捷按钮/电量/续航/电量字体），点哪块只调哪块的左右、上下、粗细（车图/按钮/续航第三项为大小）三项，预览里选中元素用虚线框标出像素范围；新增保存按钮，调节先实时预览、点保存才写桌面，未保存会红字提醒；范围放宽一倍（车图位置 ±60、按钮 ±40、电量/续航 ±50，大小车图 50%–160%、电量/续航 60%–180%），续航可相对电量单独移位缩放。原理：草稿与已保存配置分离，保存时整份写入独立存储并刷新桌面小组件。其他功能未动。待实机确认：调完保存、返回再进来数值还在；虚线框对准选中元素；桌面生效。"),
         ("v1.2.3", "2026-12-20",
          "充电动画背景延伸覆盖全页。问题：充电时特效只在上半截——竖线光帘光柱在页面 58% 高度处渐隐成透明、五段光影底色渐到纯黑，底部导航按钮那一块没有颜色覆盖，整页像只做了一半。改法：光帘光柱改铺满全页高（上段亮度不变、与车图融合照旧，向下渐淡但不归零，底部再加一层电蓝辉光）；五段底色不再渐到纯黑、底部保留段色，光带下移并新增一条底部光带覆盖卡片下沿到导航区，光幕细纹与火星/星点范围同步拉满全高，浅色底部同样保留淡段色。原理：背景层本来就忽略安全区铺满屏幕，缺的只是绘制范围——把渐隐终点从半页改到页底、底色终点从纯黑改段色，导航区自然被动画覆盖；3D 页五段背景共用同一层，一并延伸。其他功能未动。待实机确认：两种特效底部导航区都有颜色、光柱透过玻璃卡不抢字、车图接缝不回退。"),
         ("v1.2.2", "2026-12-20",
@@ -3868,22 +3870,18 @@ struct WidgetGlobalSettingsView: View {
     }
 }
 
-/// 单个尺寸小组件的自定义页：该尺寸的全部设置放一起——
-/// 预览下紧跟调节模块（大小/位置/电量粗细），再样式、显示数据、
-/// 快捷按钮与外观（共用配置）。改动即存共享快照并刷新桌面。
+/// 单个尺寸小组件的自定义页（v1.2.4 调节重做）：
+/// 元素小按钮横排点选（车图/快捷按钮/电量/续航/电量字体），
+/// 选中后只调左右、上下、粗细（车图/按钮/续航第三项为大小）三项；
+/// 预览里选中元素虚线框标出。调节先在草稿里预览，点「保存」
+/// 才写入独立配置存储（与车况快照分开，刷新不会覆盖）。
 struct WidgetSizePage: View {
     var size: String
     var title: String
     @State private var cfg: WidgetSizeConfig
-    @State private var carScale: Double
-    @State private var buttonScale: Double
-    @State private var carDX: Double
-    @State private var carDY: Double
-    @State private var buttonDY: Double
-    @State private var dataScale: Double
-    @State private var dataDX: Double
-    @State private var dataDY: Double
-    @State private var socWeight: Double
+    @State private var savedCfg: WidgetSizeConfig
+    @State private var element: String = "car"
+    @State private var justSaved = false
     private let snap = CarSnapshot.load()
 
     init(size: String, title: String) {
@@ -3891,23 +3889,65 @@ struct WidgetSizePage: View {
         self.title = title
         let c = CarSnapshot.load().widgetConfig(size: size)
         _cfg = State(initialValue: c)
-        _carScale = State(initialValue: c.carScale ?? 1)
-        _buttonScale = State(initialValue: c.buttonScale ?? 1)
-        _carDX = State(initialValue: c.carOffsetX ?? 0)
-        _carDY = State(initialValue: c.carOffsetY ?? 0)
-        _buttonDY = State(initialValue: c.buttonOffsetY ?? 0)
-        _dataScale = State(initialValue: c.dataScale ?? 1)
-        _dataDX = State(initialValue: c.dataOffsetX ?? 0)
-        _dataDY = State(initialValue: c.dataOffsetY ?? 0)
-        _socWeight = State(initialValue: Double(c.socWeightValue))
+        _savedCfg = State(initialValue: c)
     }
 
     private var layout: String { cfg.layout ?? "classic" }
+    private var dirty: Bool { cfg != savedCfg }
+
+    private var elements: [(key: String, title: String)] {
+        var e: [(String, String)] = [("car", layout == "tire" ? "俯视车图" : "车图")]
+        if layout != "diagonal" { e.append(("buttons", "快捷按钮")) }
+        e += [("soc", "电量"), ("range", "续航"), ("font", "电量字体")]
+        return e
+    }
+
+    private func ptText(_ v: Double) -> String {
+        v == 0 ? "居中" : "\(v > 0 ? "+" : "")\(Int(v)) pt"
+    }
+
+    /// 三滑杆：左右 / 上下 / 粗细或大小，按选中元素绑定草稿
+    @ViewBuilder private var adjustSliders: some View {
+        switch element {
+        case "buttons":
+            adjSlider("左右", binding(\.buttonOffsetX), -40...40, 2, ptText)
+            adjSlider("上下", binding(\.buttonOffsetY), -40...40, 2, ptText)
+            adjSlider("大小", binding(\.buttonScale, default: 1), 0.6...1.5, 0.05,
+                      { "\(Int(($0 * 100).rounded()))%" })
+        case "soc":
+            adjSlider("左右", binding(\.dataOffsetX), -50...50, 2, ptText)
+            adjSlider("上下", binding(\.dataOffsetY), -50...50, 2, ptText)
+            adjSlider("大小", binding(\.dataScale, default: 1), 0.6...1.8, 0.05,
+                      { "\(Int(($0 * 100).rounded()))%" })
+        case "range":
+            adjSlider("左右", binding(\.rangeOffsetX), -50...50, 2, ptText)
+            adjSlider("上下", binding(\.rangeOffsetY), -50...50, 2, ptText)
+            adjSlider("大小", binding(\.rangeScale, default: 1), 0.6...1.8, 0.05,
+                      { "\(Int(($0 * 100).rounded()))%" })
+        case "font":
+            adjSlider("左右", binding(\.dataOffsetX), -50...50, 2, ptText)
+            adjSlider("上下", binding(\.dataOffsetY), -50...50, 2, ptText)
+            adjSlider("粗细", Binding(
+                get: { Double(cfg.socWeightValue) },
+                set: { cfg.socWeight = Int($0) }), 0...5, 1,
+                      { ["细", "常规", "中等", "半粗", "粗", "特粗"][Int($0)] })
+        default:
+            adjSlider("左右", binding(\.carOffsetX), -60...60, 2, ptText)
+            adjSlider("上下", binding(\.carOffsetY), -60...60, 2, ptText)
+            adjSlider("大小", binding(\.carScale, default: 1), 0.5...1.6, 0.05,
+                      { "\(Int(($0 * 100).rounded()))%" })
+        }
+    }
+
+    private func binding(_ kp: WritableKeyPath<WidgetSizeConfig, Double?>,
+                         default def: Double = 0) -> Binding<Double> {
+        Binding(get: { cfg[keyPath: kp] ?? def },
+                set: { cfg[keyPath: kp] = $0 })
+    }
 
     private func adjSlider(_ title: String, _ value: Binding<Double>,
                            _ range: ClosedRange<Double>, _ step: Double,
-                           _ fmt: (Double) -> String,
-                           _ apply: @escaping (Double) -> Void) -> some View {
+                           _ fmt: (Double) -> String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
                 Text(title)
@@ -3916,18 +3956,11 @@ struct WidgetSizePage: View {
                     .foregroundColor(Theme.ink2)
                     .font(.system(.body, design: .rounded))
             }
-            Slider(value: value, in: range, step: step)
-                .tint(Theme.mint)
-                .onChange(of: value.wrappedValue) { v in apply(v); save() }
+            Slider(value: value, in: range, step: step).tint(Theme.mint)
         }
     }
-    private func ptText(_ v: Double) -> String {
-        v == 0 ? "居中" : "\(v > 0 ? "+" : "")\(Int(v)) pt"
-    }
 
-    /// 本尺寸可开关的数据（与小组件实际渲染对应，不摆假开关）
     private var dataOptions: [(key: String, title: String)] {
-        // 只给当前样式实际会渲染的数据开关，不摆假开关
         var opts: [(String, String)] = [
             ("soc", "电量百分比"), ("range", "续航里程"),
         ]
@@ -3955,59 +3988,64 @@ struct WidgetSizePage: View {
         DetailPage(title: title) {
             VStack(alignment: .leading, spacing: 10) {
                 Text("预览").font(.headline)
-                WidgetPreview(size: size, cfg: cfg, snap: snap)
+                WidgetPreview(size: size, cfg: cfg, snap: snap,
+                              selected: element)
                     .frame(maxWidth: .infinity)
-                Text("预览用当前车况数据示意排版，桌面上以小组件实际渲染为准。")
+                Text("虚线框是当前选中的元素；调节实时预览，点下方「保存」后桌面小组件生效。")
                     .font(.footnote).foregroundColor(Theme.ink3)
                     .fixedSize(horizontal: false, vertical: true)
             }.card()
             VStack(alignment: .leading, spacing: 12) {
                 Text("调节").font(.headline)
-                HStack {
-                    Text("车图大小")
-                    Spacer()
-                    Text("\(Int((carScale * 100).rounded()))%")
-                        .foregroundColor(Theme.ink2)
-                        .font(.system(.body, design: .rounded))
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(elements, id: \.key) { e in
+                            Button {
+                                element = e.key
+                            } label: {
+                                Text(e.title)
+                                    .font(.subheadline.weight(
+                                        element == e.key ? .bold : .regular))
+                                    .foregroundColor(element == e.key
+                                                     ? .white : Theme.ink)
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 8)
+                                    .background(element == e.key
+                                                ? Theme.mint
+                                                : Theme.ink.opacity(0.08))
+                                    .clipShape(Capsule())
+                            }.buttonStyle(.plain)
+                        }
+                    }
                 }
-                Slider(value: $carScale, in: 0.7...1.25, step: 0.05)
-                    .tint(Theme.mint)
-                    .onChange(of: carScale) { v in cfg.carScale = v; save() }
-                HStack {
-                    Text("按钮大小")
-                    Spacer()
-                    Text("\(Int((buttonScale * 100).rounded()))%")
-                        .foregroundColor(Theme.ink2)
-                        .font(.system(.body, design: .rounded))
+                adjustSliders
+                Button {
+                    save()
+                } label: {
+                    Text(justSaved && !dirty ? "已保存 ✓"
+                         : (dirty ? "保存" : "保存（无改动）"))
+                        .font(.headline)
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(dirty ? Theme.mint
+                                    : Theme.ink.opacity(0.25))
+                        .clipShape(RoundedRectangle(cornerRadius: 14,
+                                                    style: .continuous))
+                }.buttonStyle(.plain)
+                if dirty {
+                    Text("有未保存的改动，返回上一级前记得点保存。")
+                        .font(.footnote).foregroundColor(Theme.socLow)
                 }
-                Slider(value: $buttonScale, in: 0.8...1.25, step: 0.05)
-                    .tint(Theme.mint)
-                    .onChange(of: buttonScale) { v in cfg.buttonScale = v; save() }
-                Text("车图等比缩放、整车完整不裁剪；调太大时小组件内其它内容会自动让位。")
-                    .font(.footnote).foregroundColor(Theme.ink3)
-                    .fixedSize(horizontal: false, vertical: true)
-                adjSlider("车图左右", $carDX, -30...30, 2, ptText) { cfg.carOffsetX = $0 }
-                adjSlider("车图上下", $carDY, -30...30, 2, ptText) { cfg.carOffsetY = $0 }
-                if layout != "diagonal" {
-                    adjSlider("快捷按钮上下", $buttonDY, -20...20, 2, ptText) { cfg.buttonOffsetY = $0 }
-                }
-                adjSlider("电量/续航大小", $dataScale, 0.8...1.3, 0.05,
-                          { "\(Int(($0 * 100).rounded()))%" }) { cfg.dataScale = $0 }
-                adjSlider("电量字体粗细", $socWeight, 0...5, 1,
-                          { ["细", "常规", "中等", "半粗", "粗", "特粗"][Int($0)] })
-                    { cfg.socWeight = Int($0) }
-                adjSlider("电量/续航左右", $dataDX, -20...20, 2, ptText) { cfg.dataOffsetX = $0 }
-                adjSlider("电量/续航上下", $dataDY, -20...20, 2, ptText) { cfg.dataOffsetY = $0 }
-                Text("位置是相对默认排版的偏移，预览里实时可见；偏移太大可能压住相邻内容，桌面以实际渲染为准。")
-                    .font(.footnote).foregroundColor(Theme.ink3)
-                    .fixedSize(horizontal: false, vertical: true)
             }.card()
             VStack(alignment: .leading, spacing: 4) {
                 Text("样式").font(.headline).padding(.bottom, 4)
                 ForEach(CarSnapshot.widgetLayouts(forSize: size), id: \.self) { l in
                     Button {
                         cfg.layout = l
-                        save()
+                        if l == "diagonal" && element == "buttons" {
+                            element = "car"
+                        }
                     } label: {
                         HStack(spacing: 12) {
                             WidgetPreview(size: size,
@@ -4043,14 +4081,13 @@ struct WidgetSizePage: View {
                                 var show = cfg.show ?? [:]
                                 show[opt.key] = on
                                 cfg.show = show
-                                save()
                             }))
                             .labelsHidden().tint(Theme.mint)
                     }
                     .padding(.vertical, 5)
                     if opt.key != dataOptions.last?.key { Divider() }
                 }
-                Text("关掉的数据在桌面小组件上不显示；回执提示不受状态行开关影响，操作后仍会短暂显示。快捷按钮的种类和顺序在本页下方「快捷按钮」里改。")
+                Text("样式与显示开关同样点上方「保存」后生效。快捷按钮种类顺序在下方「快捷按钮」里改（三种尺寸共用、即时保存）。")
                     .font(.footnote).foregroundColor(Theme.ink3)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 6)
@@ -4058,11 +4095,6 @@ struct WidgetSizePage: View {
             WidgetGlobalSettingsView()
             Button("恢复本尺寸默认") {
                 cfg = WidgetSizeConfig()
-                carScale = 1
-                buttonScale = 1
-                carDX = 0; carDY = 0; buttonDY = 0
-                dataScale = 1; dataDX = 0; dataDY = 0; socWeight = 3
-                save()
             }
             .font(.subheadline).foregroundColor(Theme.mint)
             .frame(maxWidth: .infinity)
@@ -4076,13 +4108,18 @@ struct WidgetSizePage: View {
     }
 
     private func save() {
-        var s = CarSnapshot.load()
-        var all = s.widgetSizeConfigs ?? [:]
+        var all = WidgetConfigStore.load()
         all[size] = cfg
-        s.widgetSizeConfigs = all
-        // 旧单选字段同步最近改的样式，降级/旧版读取不丢选择
+        WidgetConfigStore.save(all)
+        // 同步一份进快照兼容旧读取路径；独立存储为准
+        var s = CarSnapshot.load()
+        var snapAll = s.widgetSizeConfigs ?? [:]
+        snapAll[size] = cfg
+        s.widgetSizeConfigs = snapAll
         s.widgetLayout = cfg.layout
         s.save()
+        savedCfg = cfg
+        justSaved = true
         WidgetCenter.shared.reloadTimelines(ofKind: "WCarWidget")
     }
 }
@@ -4095,6 +4132,7 @@ struct WidgetPreview: View {
     var cfg: WidgetSizeConfig
     var snap: CarSnapshot
     var isMini: Bool = false
+    var selected: String? = nil
     @Environment(\.colorScheme) private var scheme
 
     // 内部一律按全尺寸排版，mini 时整幅等比缩放。
@@ -4137,6 +4175,16 @@ struct WidgetPreview: View {
             }
             content
                 .padding(mini ? 6 : 14)
+            if !isMini, let sel = selected {
+                let r = elementRect(sel)
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .stroke(Theme.mint,
+                            style: StrokeStyle(lineWidth: 1.6,
+                                               dash: [6, 4]))
+                    .frame(width: r.width, height: r.height)
+                    .offset(x: r.minX, y: r.minY)
+                    .allowsHitTesting(false)
+            }
         }
         .frame(width: w, height: h)
         .clipped()
@@ -4146,6 +4194,34 @@ struct WidgetPreview: View {
         .scaleEffect(isMini ? miniScale : 1)
         .frame(width: w * (isMini ? miniScale : 1),
                height: h * (isMini ? miniScale : 1))
+    }
+
+    /// 选中元素在预览中的大致像素框（虚线标出，含当前偏移）
+    private func elementRect(_ sel: String) -> CGRect {
+        let pad: CGFloat = 14
+        switch sel {
+        case "car":
+            if layout == "tire" {
+                return CGRect(x: pad + cfg.carDX, y: pad + cfg.carDY,
+                              width: 150, height: h - pad * 2)
+            }
+            let cw = (size == "small" ? 92 : 150) * cfg.carScaleValue
+            return CGRect(x: w - pad - cw + cfg.carDX,
+                          y: pad + cfg.carDY,
+                          width: cw, height: 62 * cfg.carScaleValue)
+        case "buttons":
+            return CGRect(x: pad + cfg.buttonDX,
+                          y: h - pad - 40 + cfg.buttonDY,
+                          width: w - pad * 2, height: 40)
+        case "range":
+            return CGRect(x: pad + cfg.dataDX + cfg.rangeDX,
+                          y: pad + 42 + cfg.dataDY + cfg.rangeDY,
+                          width: 92 * cfg.rangeScaleValue, height: 24)
+        default: // soc / font
+            return CGRect(x: pad + cfg.dataDX, y: pad + cfg.dataDY,
+                          width: 96 * cfg.dataScaleValue,
+                          height: 42 * cfg.dataScaleValue)
+        }
     }
 
     @ViewBuilder private var content: some View {
@@ -4186,6 +4262,8 @@ struct WidgetPreview: View {
                                 .font(.system(size: mini ? 8 : 15,
                                               weight: .medium, design: .rounded))
                                 .foregroundColor(ink2).lineLimit(1)
+                                .scaleEffect(cfg.rangeScaleValue, anchor: .leading)
+                                .offset(x: cfg.rangeDX, y: cfg.rangeDY)
                         }
                     }
                     .scaleEffect(cfg.dataScaleValue, anchor: .leading)
@@ -4361,7 +4439,7 @@ struct WidgetPreview: View {
             HStack(spacing: 8) {
                 ForEach(Array(keys.dropFirst(2)), id: \.self) { buttonCell($0) }
             }
-        }.offset(y: cfg.buttonDY)
+        }.offset(x: cfg.buttonDX, y: cfg.buttonDY)
     }
 
     private var buttonRow: some View {
@@ -4369,7 +4447,7 @@ struct WidgetPreview: View {
             .prefix(size == "small" ? 3 : 4))
         return HStack(spacing: 8) {
             ForEach(keys, id: \.self) { key in buttonCell(key) }
-        }.offset(y: cfg.buttonDY)
+        }.offset(x: cfg.buttonDX, y: cfg.buttonDY)
     }
 
     private func buttonCell(_ key: String) -> some View {
