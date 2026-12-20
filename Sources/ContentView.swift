@@ -1816,18 +1816,7 @@ struct ChargePage: View {
         }
         .background {
             // 竖线光帘（默认，照 Gemini 效果图）/ 五段光影（整页按电量变色）
-            if fxStyle == "poster" {
-                // 底图叠字（Gemini 方案一）：静态场景底图缩小靠右打底
-                // （光柱/车/地面倒影都在图里），续航/百分比/倒影
-                // 是上层动态文字，数字切换只重绘文字、不卡顿；
-                // 底图四边羽化进光帘底，整页仍全覆盖
-                ZStack(alignment: .top) {
-                    ChargeCurtainBg(soc: displaySoc, active: fxOn)
-                    ChargePosterBg(charging: state.car?.charging == true,
-                                   plugged: state.car?.plugged == true,
-                                   demo: chargeDemo)
-                }.ignoresSafeArea()
-            } else if (fxStyle == "curtain" || fxStyle == "poster") {
+            if fxStyle == "curtain" {
                 // 光帘款未充电也在（代码 idle 光柱 opacity .45 不呼吸），与场景车图同底
                 ChargeCurtainBg(soc: displaySoc, active: fxOn).ignoresSafeArea()
             } else if fxOn {
@@ -1887,15 +1876,15 @@ struct ChargeContentView: View {
             // 功率曲线+充电数据合并一张卡：一页看完，不用上下滑动找
             chargeMergedCard(car, fx: fxOn)
         }
-        // 百分比行右侧车图（覆盖层，不占布局），v1.2.6 舞台
-        // 218×122 靠右、与百分比同行，不再放大压百分号；
-        // 车图下方不叠黑色地面阴影，图内倒影保留、边缘羽化
-        if !(fxStyle == "poster" && !Prefs.isT5) {
+        // 百分比行右侧车图（覆盖层，不占布局）：S5 竖线光帘用
+        // Yard 新图放大到 244×125 靠右、轮底对齐百分比基线；
+        // 五段/T5 保持 218×122 舞台不动。车图下方不叠黑色
+        // 地面阴影，图内倒影保留、边缘羽化
         ChargeCarAnim(charging: car.charging == true, plugged: car.plugged == true,
                           soc: displaySoc, fxOn: fxOn, fxStyle: fxStyle, demo: demo)
-            .padding(.top, fxOn ? 58 : 48)
+            .padding(.top, (fxStyle == "curtain" && !Prefs.isT5)
+                     ? (fxOn ? 63 : 68) : (fxOn ? 58 : 48))
             .offset(x: 10)
-        }
         }
         .onAppear { startLiveRefresh(); syncDemoTask() }
         .onDisappear { liveTask?.cancel(); liveTask = nil
@@ -1943,7 +1932,7 @@ struct ChargeContentView: View {
         let charging = car.charging == true
         let stageAccent = ChargeStage.accent(soc: displaySoc, scheme: scheme)
         let socColor: Color = !fxOn ? Theme.ink
-            : (fxStyle == "curtain" || fxStyle == "poster")
+            : fxStyle == "curtain"
                 ? (scheme == .dark ? .white : Color(red: 0.02, green: 0.52, blue: 1.0))
                 : stageAccent
         return VStack(alignment: .leading, spacing: 8) {
@@ -1972,7 +1961,7 @@ struct ChargeContentView: View {
                 ZStack(alignment: .leading) {
                     Capsule().fill(Theme.ink3.opacity(0.18)).frame(width: 168, height: 3)
                     Capsule().fill(LinearGradient(
-                        colors: (fxStyle == "curtain" || fxStyle == "poster")
+                        colors: fxStyle == "curtain"
                             ? [Color(red: 0.05, green: 0.55, blue: 1.0),
                                Color(red: 0.35, green: 0.85, blue: 1.0)]
                             : [stageAccent, stageAccent.opacity(0.55)],
@@ -2025,7 +2014,7 @@ struct ChargeContentView: View {
                 }
                 .foregroundColor(socColor)
                 .shadow(color: scheme == .dark
-                        ? ((fxStyle == "curtain" || fxStyle == "poster")
+                        ? (fxStyle == "curtain"
                            ? Color(red: 0.35, green: 0.75, blue: 1.0)
                            : stageAccent).opacity(fxOn ? 0.45 : 0.22) : .clear,
                         radius: 12)
@@ -2076,7 +2065,7 @@ struct ChargeContentView: View {
         HStack(spacing: 10) {
             Text("充电特效").font(.subheadline).foregroundColor(Theme.ink3)
             HStack(spacing: 3) {
-                ForEach([("poster", "底图叠字"), ("curtain", "竖线光帘"), ("aurora", "五段光影")], id: \.0) { tag, label in
+                ForEach([("curtain", "竖线光帘"), ("aurora", "五段光影")], id: \.0) { tag, label in
                     Button(label) {
                         fxStyle = tag; Prefs.chargeFxStyle = tag
                     }
@@ -2107,7 +2096,7 @@ struct ChargeContentView: View {
         // v1.2.6 配色：光帘款强调色与光柱同色电蓝（曲线/端点/
         // 图标/小格一起），未充电也电蓝不跟绿打架；五段款跟
         // 电量段色，未充电薄荷绿
-        let accent = (fxStyle == "curtain" || fxStyle == "poster")
+        let accent = fxStyle == "curtain"
             ? ChargeCurtainBg.accent(scheme: scheme)
             : !charging ? Theme.mint
             : ChargeStage.accent(soc: displaySoc, scheme: scheme)
@@ -2395,51 +2384,27 @@ struct ChargeCarAnim: View {
         if isNewSide { return Prefs.isT5 ? "t5side" : "side" }
         return Prefs.isT5 ? "t5plugged" : "plugged"
     }
-    /// 光帘款 S5 场景图（充电/未充电 × 深浅 4 张，带光柱背景与地面倒影）；
-    /// 已插枪未充电也用充电图（枪已插上），演示用充电图。
-    /// T5 没有场景图，不硬凑：透明 T5 车图直接压在同一套整页光帘上
-    /// （ChargeCurtainBg 两车型共用、全页覆盖），同舞台 218×122、
-    /// 同倒影口径，无矩形底、无黑色阴影块，深浅色自动跟随页面。
+    /// 光帘款 S5 车图：Yard 提供的两张（充电中带枪/未充电），
+    /// 已去白底、保留车底倒影，两张对齐同一画布同一大小位置，
+    /// 深浅色共用透明图直接压整页光帘。已插枪未充电也用充电图
+    /// （枪已插上），演示用充电图。T5 先不动（等 Yard 发 T5
+    /// 充电车图再改），仍走下方透明 T5 车图 218×122 舞台。
     private var sceneImg: UIImage? {
-        guard (fxStyle == "curtain" || fxStyle == "poster"), !Prefs.isT5 else { return nil }
-        let on = fxOn || plugged
-        if on { return scheme == .dark ? CarCurtainImages.chargingDark
-                                       : CarCurtainImages.chargingLight }
-        return scheme == .dark ? CarCurtainImages.idleDark
-                               : CarCurtainImages.idleLight
+        guard fxStyle == "curtain", !Prefs.isT5 else { return nil }
+        return (fxOn || plugged) ? CarCurtainImages.s5Charging
+                                 : CarCurtainImages.s5Idle
     }
     var body: some View {
         Group {
             if let scene = sceneImg {
-                // 场景图自带光柱背景，与页面光柱同密度同亮度绘制（见
-                // ChargeCurtainBg 实测参数），再四向羽化边缘：顶部/左侧
-                // 大羽化让图内光柱渐隐进页面光柱；底部只羽化最后
-                // 一小截，图内地面倒影完整保留，不再留矩形边
-                let w: CGFloat = 218
-                Image(uiImage: scene).resizable().aspectRatio(contentMode: .fill)
-                    .frame(width: w, height: 122)
-                    .clipped()
-                    // 充电图本身比未充图亮一截，压到未充档，
-                    // 切换时整页不突然变亮、图内背景也不跳方块
-                    // 与底图叠字同口径压暗降饱和，图内宽光柱向
-                    // 页面底色靠、与页面细光柱融合不跳方块
-                    .brightness(scheme == .dark ? -0.10 : -0.04)
-                    .saturation(0.82)
-                    // 四向羽化：顶/左长羽化融进页面光柱，右/底短羽化，
-                    // 图内地面倒影保留、边缘渐隐，不留黑色长方形阴影
-                    .mask(LinearGradient(stops: [
-                                .init(color: .clear, location: 0),
-                                .init(color: .black, location: 0.40),
-                                .init(color: .black, location: 0.88),
-                                .init(color: .clear, location: 1)],
-                                startPoint: .top, endPoint: .bottom))
-                    .mask(LinearGradient(stops: [
-                                .init(color: .clear, location: 0),
-                                .init(color: .black, location: 0.38),
-                                .init(color: .black, location: 0.92),
-                                .init(color: .clear, location: 1)],
-                                startPoint: .leading, endPoint: .trailing))
-                    .id("scene-\(fxOn || plugged)-\(scheme == .dark)")
+                // 透明车图放大到 244×125（原场景图舞台 218×122 里
+                // 车只占一部分、偏小，与左侧大字比例不协调）；车尾
+                // 靠右、轮底对齐百分比基线（顶距在 ChargeContentView
+                // 按充电/未充电分别给）。两张图同一画布同一框，
+                // 切换只换图、车身位置大小完全一致
+                Image(uiImage: scene).resizable().aspectRatio(contentMode: .fit)
+                    .frame(width: 244, height: 125)
+                    .id("s5curtain-\(fxOn || plugged)")
                     .transition(.opacity)
             } else if let img {
                 // 五段/T5 透明侧面图放进与场景图同一舞台（218×122），
@@ -2467,86 +2432,6 @@ struct ChargeCarAnim: View {
             }
         }
         .animation(.easeInOut(duration: 0.35), value: variantKey)
-        .allowsHitTesting(false)
-    }
-}
-
-/// 底图叠字底图层：S5 用 4 张场景图（充电/未充电 × 深浅）
-/// 缩小靠右打底，车/光柱/地面倒影都在图里，上层只叠
-/// 动态文字；四边羽化渐隐进光帘底，不留矩形边/黑长方形。
-/// T5 无场景图，底图层为空（透明 T5 车图仍走 ChargeCarAnim
-/// 压光帘底，口径不变、不串 S5 图）。
-/// 尺寸口径（Yard 实机反馈车太大压文字后定）：场景图里车身
-/// 约占图宽 12%–87%、车顶约 33% 高、轮底约 84% 高。底图取
-/// 页宽 68%（393pt 屏约 267×150）、右缘探出 10pt、顶 y=148，
-/// 车身实际约 x168–368（左侧续航/100% 文字区在 x≤~160，
-/// 不压字）、车顶约 y198（续航行下方）、轮底约 y274
-/// （与百分比基线同线），底边约 y298 在特效控制行上方。
-struct ChargePosterBg: View {
-    @Environment(\.colorScheme) private var scheme
-    var charging: Bool
-    var plugged: Bool
-    var demo: Bool
-    private var img: UIImage? {
-        guard !Prefs.isT5 else { return nil }
-        let on = charging || plugged || demo
-        if on { return scheme == .dark ? CarCurtainImages.chargingDark
-                                       : CarCurtainImages.chargingLight }
-        return scheme == .dark ? CarCurtainImages.idleDark
-                               : CarCurtainImages.idleLight
-    }
-    var body: some View {
-        GeometryReader { geo in
-            if let img {
-                // 缩小右移：不再整幅铺满页宽（车会放大到压住左侧
-                // 续航/百分比文字），取页宽 68% 等比缩小、靠右对齐，
-                // 车身落在右侧文字区之外；fit 不裁切，车头车尾完整
-                let w = geo.size.width * 0.68
-                // 背景融合补齐（Yard 实机反馈页面背景与车图背景
-                // 没融合）：图内是宽距亮光柱、页面是 7.5pt 细光柱，
-                // 两套图案在底图矩形边上硬接缝。改三件：①图内
-                // 光柱再压暗降饱和向页面底色靠（充电/未充电都压，
-                // 切换不跳）；②四边羽化加宽（顶 0.34/底 0.78 起
-                // 淡、左 0.20/右 0.90 起淡），接缝拉长渐隐；
-                // ③底图上叠一层页面底色径向渐晕，中心透明保车身、
-                // 四周渐入底色，把图内光柱边缘溶进页面光帘
-                ZStack {
-                    Image(uiImage: img).resizable()
-                        .aspectRatio(contentMode: .fit)
-                        .brightness(scheme == .dark ? -0.10 : -0.04)
-                        .saturation(0.82)
-                    Rectangle().fill(RadialGradient(
-                        colors: [.clear,
-                                 (scheme == .dark
-                                  ? Color(red: 0x07/255, green: 0x0d/255, blue: 0x16/255)
-                                  : Color(red: 0xf4/255, green: 0xf7/255, blue: 0xfb/255))
-                                    .opacity(0.62)],
-                        center: .center,
-                        startRadius: w * 0.30, endRadius: w * 0.62))
-                }
-                .frame(width: w, height: w * 405 / 720)
-                // 四边羽化融进整页光帘：左缘在车头前渐隐、
-                // 顶在车顶前渐隐、底在轮底下渐隐（地面倒影
-                // 保留一段再淡出），不留矩形边/黑长方形
-                .mask(LinearGradient(stops: [
-                            .init(color: .clear, location: 0),
-                            .init(color: .black, location: 0.34),
-                            .init(color: .black, location: 0.78),
-                            .init(color: .clear, location: 1)],
-                            startPoint: .top, endPoint: .bottom))
-                .mask(LinearGradient(stops: [
-                            .init(color: .clear, location: 0),
-                            .init(color: .black, location: 0.20),
-                            .init(color: .black, location: 0.90),
-                            .init(color: .clear, location: 1)],
-                            startPoint: .leading, endPoint: .trailing))
-                .frame(width: geo.size.width, alignment: .trailing)
-                .offset(x: 10, y: 148)
-                    .id("poster-\(charging || plugged || demo)-\(scheme == .dark)")
-                    .transition(.opacity)
-            }
-        }
-        .animation(.easeInOut(duration: 0.35), value: charging || plugged || demo)
         .allowsHitTesting(false)
     }
 }
@@ -2625,10 +2510,16 @@ struct ChargeCurtainBg: View {
                     // 微呼吸：充电 0.45→0.53，未充电 0.45 静止（同档不跳亮）
                     let breath = active
                         ? 0.49 + 0.04 * sin(t * 2.0) : 0.45
+                    // 底色左暗右亮横向过渡，右侧车图区最亮与车身衔接
                     gc.fill(Path(CGRect(origin: .zero, size: size)),
-                            with: .color(scheme == .dark
-                                ? Color(red: 0x07/255, green: 0x0d/255, blue: 0x16/255)
-                                : Color(red: 0xf4/255, green: 0xf7/255, blue: 0xfb/255)))
+                            with: .linearGradient(
+                                Gradient(colors: scheme == .dark
+                                    ? [Color(red: 0x03/255, green: 0x06/255, blue: 0x0c/255),
+                                       Color(red: 0x0a/255, green: 0x17/255, blue: 0x28/255)]
+                                    : [Color(red: 0xe9/255, green: 0xef/255, blue: 0xf6/255),
+                                       Color(red: 0xf8/255, green: 0xfb/255, blue: 0xfd/255)]),
+                                startPoint: .zero,
+                                endPoint: CGPoint(x: size.width, y: 0)))
                     let core = scheme == .dark
                         ? Color(red: 64/255, green: 178/255, blue: 1.0)
                         : Color(red: 34/255, green: 158/255, blue: 1.0)
@@ -2646,13 +2537,14 @@ struct ChargeCurtainBg: View {
                             startPoint: .zero,
                             endPoint: CGPoint(x: 0, y: size.height))
                     }
-                    // 光柱铺满全宽：周期 7.5pt（2pt 亮线+5.5pt 间隙微光），
-                    // 左侧数字区包络略淡（0.55→1，车图左缘前全亮）
+                    // 光柱铺满全宽：周期 7.5pt（2pt 亮线+5.5pt 间隙微光）。
+                    // 明暗从左到右过渡（Yard 定）：左侧数字区最暗
+                    // （0.32），往右平滑变亮，右侧车图区最亮（1.12），
+                    // 整页竖线有明暗层次、不再一个亮度
                     var x: CGFloat = 0
                     while x < size.width {
                         let rel = Double(x / max(size.width, 1))
-                        let hFade = rel < 0.45
-                            ? 0.55 + 0.45 * rel / 0.45 : 1.0
+                        let hFade = 0.32 + 0.80 * pow(rel, 1.35)
                         gc.fill(Path(CGRect(x: x + 2, y: 0, width: 5.5,
                                             height: size.height)),
                                 with: vGrad(edge, edgeA * hFade))
@@ -3608,6 +3500,8 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.3.7", "2026-12-21",
+         "充电页删底图叠字、S5 车图换新图、竖线左暗右亮（Yard 定）。问题：底图叠字效果不好；竖线款右侧车图偏小、和左侧续航/百分比比例不协调看着怪；整页竖线一个亮度没层次。改法：一、删掉「底图叠字」特效，只保留竖线光帘和五段光影，以前选了底图叠字的自动切到竖线光帘。二、竖线款 S5 车图换 Yard 新发的两张（充电中带枪/未充电）：去白底、保留车底倒影并向下渐隐、边缘羽化融进光帘，无白框无黑长方形，深浅色共用；两张按车头/车尾/车顶/轮底对齐同一画布，显示大小位置完全一样，切换充电状态车身不跳不缩放；车图放大到 244×125、车尾靠右、轮底对齐百分比基线，和左侧大字比例协调。三、竖线背景明暗从左到右过渡：左侧数字区最暗、往右逐渐变亮、右侧车图区最亮，底色同步左暗右亮。原理：透明图压整页光帘背景，背景图案只有一套、不再有图内背景接缝；竖线亮度按横坐标包络渐变。五段光影、小组件、T5 车图未动（T5 等新图再改）。待实机确认：两张车图切换位置大小一致、车图大小比例顺眼、轮底对齐百分比基线、白底去净无白边、倒影自然、竖线左暗右亮过渡自然、深浅色都对。"),
         ("v1.3.6", "2026-12-20",
          "充电页底图叠字缩小右移。问题：v1.3.5 底图整幅铺满页宽，场景图里的车被放大到横贯整页，压住左侧续航和电量百分比文字（Yard 实机截图）。改法：底图改页宽 68% 等比缩小（393pt 屏约 267×150）、靠右对齐右缘探出 10pt、顶 y=148，车身落在右侧约 x168–368，左侧文字区不被压，100% 三位数也不压；车顶约在续航行下方、轮底与百分比基线同线，底边在特效控制行上方。四边羽化（左缘车头前、顶车顶前、底轮底下渐隐）融进整页光帘，不留矩形边/黑长方形，地面倒影保留。原理：场景图车身约占图宽 12%–87%，按这个占比反算底图宽度和位置，车自然落在右侧空区；fit 等比不裁切，车头车尾完整。T5 无场景图口径不变。其他功能未动。待实机确认：车不压续航/百分比、位置对齐、充电/未充电×深浅色四态都对、无矩形边。\n同版补两项（Yard 实机反馈）：一、百分比镜面反射。问题：底图叠字下电量百分比没有镜面反射效果。根源：倒影透明度低、遮罩到 0.68 就淡完，又压在车身地面上被吃掉。改法：倒影提亮（深色充电 0.68/未充电 0.52）、模糊收小保字形、遮罩拉长到 0.92 才淡完、加同光源蓝辉光，贴基线完整镜像、百分号倒影一并露出，不压下方控件。二、页面背景与车图背景融合。问题：图内宽距亮光柱与页面 7.5pt 细光柱两套图案在底图边上硬接缝。改法：图内光柱压暗降饱和向页面底色靠（充电/未充电同口径不跳亮）、四边羽化加宽、底图上叠页面底色径向渐晕（中心透明保车身、四周渐入底色）；竖线光帘款场景图同口径。原理：接缝处亮度色相一致+渐隐拉长，矩形边就溶进整页光帘。待实机确认：百分比倒影完整可见、底图四边无接缝、车身不发灰。\n同版再补小组件车图尺寸（Yard 实机反馈）：问题：车图已改最下层，拖动大小时仍受其他模块影响。根源：滑杆与渲染前修复都是整组模块一起校验，别处一重合/出界，车图就被连带停住或缩小。改法：车图单独校验、只受画布限制（可贴边盖满）；其他模块只看彼此重合/出界、不看车图；修复时谁不合法只收谁。原理：两套校验互不牵连，车图放大到盖满也不挤占别人。待实机确认：车图可放大盖满、其他模块仍完整显示在上方。"),
         ("v1.3.5", "2026-12-20",
