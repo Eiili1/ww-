@@ -25,11 +25,11 @@ struct StudioPaint: Identifiable {
 }
 
 let studioPaints: [StudioPaint] = [
-    StudioPaint(id: 0, name: "液态液银", hex: 0xD0D8E4, metal: 0.94, rough: 0.11, clearCoat: 1, clearCoatRough: 0.04, caliper: 1, wheel: 1),
+    StudioPaint(id: 0, name: "液态液银", hex: 0xA9B4C2, metal: 0.94, rough: 0.11, clearCoat: 1, clearCoatRough: 0.04, caliper: 1, wheel: 1),
     StudioPaint(id: 1, name: "幽灵幻紫", hex: 0x3B1F6E, metal: 0.85, rough: 0.10, clearCoat: 1, clearCoatRough: 0.04, caliper: 3, wheel: 0),
     StudioPaint(id: 2, name: "冰川极光绿", hex: 0x2FA890, metal: 0.72, rough: 0.14, clearCoat: 1, clearCoatRough: 0.05, caliper: 0, wheel: 2),
     StudioPaint(id: 3, name: "曜石黑", hex: 0x121418, metal: 0.88, rough: 0.12, clearCoat: 1, clearCoatRough: 0.04, caliper: 1, wheel: 1),
-    StudioPaint(id: 4, name: "陶瓷珍珠白", hex: 0xECEEF2, metal: 0.20, rough: 0.28, clearCoat: 1, clearCoatRough: 0.06, caliper: 0, wheel: 2),
+    StudioPaint(id: 4, name: "陶瓷珍珠白", hex: 0xD3D8DF, metal: 0.20, rough: 0.28, clearCoat: 1, clearCoatRough: 0.06, caliper: 0, wheel: 2),
     StudioPaint(id: 5, name: "钛空灰", hex: 0x6E7480, metal: 0.88, rough: 0.22, clearCoat: 0.8, clearCoatRough: 0.08, caliper: 2, wheel: 2),
     StudioPaint(id: 6, name: "赛道烈焰红", hex: 0xB3151C, metal: 0.86, rough: 0.11, clearCoat: 1, clearCoatRough: 0.04, caliper: 2, wheel: 2),
     StudioPaint(id: 7, name: "深海电光蓝", hex: 0x1B3A6B, metal: 0.86, rough: 0.10, clearCoat: 1, clearCoatRough: 0.04, caliper: 3, wheel: 1),
@@ -1198,7 +1198,8 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         camera.zNear = 0.1
         camera.zFar = 120
         camera.wantsHDR = true
-        camera.bloomIntensity = 0.03
+        camera.exposureOffset = -0.85
+        camera.bloomIntensity = 0.0
         camera.bloomThreshold = 1.0
         camera.bloomBlurRadius = 4
         cameraNode.camera = camera
@@ -1268,13 +1269,13 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         let ambient = SCNLight()
         ambient.type = .ambient
         ambient.color = uiColor(0xFFFFFF)
-        ambient.intensity = 430
+        ambient.intensity = 110
         ambientLight.light = ambient
         scene.rootNode.addChildNode(ambientLight)
 
         let main = SCNLight()
         main.type = .directional
-        main.intensity = 940
+        main.intensity = 400
         mainLight.light = main
         mainLight.position = SCNVector3(5, 8, 4)
         mainLight.look(at: SCNVector3(0, 0, 0))
@@ -1282,14 +1283,14 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
 
         let fill = SCNLight()
         fill.type = .omni
-        fill.intensity = 260
+        fill.intensity = 110
         fillLight.light = fill
         fillLight.position = SCNVector3(-6, 3, -5)
         scene.rootNode.addChildNode(fillLight)
 
         let rim = SCNLight()
         rim.type = .directional
-        rim.intensity = 520
+        rim.intensity = 170
         rim.color = uiColor(0xFFFFFF)
         rimLight.light = rim
         rimLight.position = SCNVector3(-7, 4, -6)
@@ -1302,22 +1303,22 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         switch env {
         case .studio:
             mainLight.light?.color = uiColor(0xFFFFFF)
-            mainLight.light?.intensity = 940
+            mainLight.light?.intensity = 400
             fillLight.light?.color = uiColor(0x98CEFF)
-            fillLight.light?.intensity = 260
-            scene.lightingEnvironment.intensity = 0.65
+            fillLight.light?.intensity = 110
+            scene.lightingEnvironment.intensity = 0.22
         case .sunset:
             mainLight.light?.color = uiColor(0xFFB46B)
-            mainLight.light?.intensity = 1080
+            mainLight.light?.intensity = 460
             fillLight.light?.color = uiColor(0x88A8FF)
-            fillLight.light?.intensity = 240
-            scene.lightingEnvironment.intensity = 0.70
+            fillLight.light?.intensity = 100
+            scene.lightingEnvironment.intensity = 0.26
         case .cyber:
             mainLight.light?.color = uiColor(0xB8E6FF)
-            mainLight.light?.intensity = 800
+            mainLight.light?.intensity = 340
             fillLight.light?.color = uiColor(0xFF33AA)
-            fillLight.light?.intensity = 380
-            scene.lightingEnvironment.intensity = 0.85
+            fillLight.light?.intensity = 160
+            scene.lightingEnvironment.intensity = 0.34
         }
         scene.lightingEnvironment.contents = envImage(env)
     }
@@ -1562,26 +1563,26 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         var rough = paint.rough
         var clearCoat = paint.clearCoat
         var clearCoatRough = paint.clearCoatRough
-        var env: CGFloat = 0.65
+        var env: CGFloat = 0.22
         metal *= 0.35
         switch cfg.finishIndex {
         case 1: // 超亮镜面
             metal = max(metal, 0.55); rough = 0.09
-            clearCoat = 1; clearCoatRough = 0.03; env = 0.85
+            clearCoat = 1; clearCoatRough = 0.03; env = 0.34
         case 2: // 原厂质感
             metal = 0.25; rough = 0.30
-            clearCoat = 0.60; clearCoatRough = 0.12; env = 0.55
+            clearCoat = 0.60; clearCoatRough = 0.12; env = 0.20
         case 3: // 液态电镀
             metal = 0.96; rough = 0.07
-            clearCoat = 1; clearCoatRough = 0.02; env = 1.0
+            clearCoat = 1; clearCoatRough = 0.02; env = 0.42
         case 4: // 彩虹变色（无虹彩，近似）
             metal = 0.82; rough = 0.10
-            clearCoat = 1; clearCoatRough = 0.04; env = 0.80
+            clearCoat = 1; clearCoatRough = 0.04; env = 0.30
         case 5: // 磨砂质感（原软件默认档）
             metal = min(metal, 0.12); rough = 0.48
-            clearCoat = 0.35; clearCoatRough = 0.25; env = 0.50
+            clearCoat = 0.35; clearCoatRough = 0.25; env = 0.16
         default: // 标准清漆
-            break
+            rough = max(rough, 0.24)
         }
         m.metalness.contents = metal
         m.roughness.contents = rough
@@ -1612,18 +1613,18 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     private func applyLights(_ cfg: CarSceneConfig,
                              mats: CarModelData.StudioMaterials) {
         if cfg.lightsOn {
-            mats.lightWhite.diffuse.contents = uiColor(0xEBF5FF)
+            mats.lightWhite.diffuse.contents = uiColor(0xFFFFFF)
             mats.lightWhite.emission.contents = uiColor(0xE0EDFF)
-            mats.lightWhite.emission.intensity = 2.6
+            mats.lightWhite.emission.intensity = 3.6
             mats.lightRed.diffuse.contents = uiColor(0x8C0808)
             mats.lightRed.emission.contents = uiColor(0xE60D0A)
             mats.lightRed.emission.intensity = 1.9
         } else {
             // 关灯保留日行灯（图一效果）：光导仍亮、只是弱于开灯，
             // 不再整片黑灰；地面光池仍随开关隐藏
-            mats.lightWhite.diffuse.contents = uiColor(0xD6DEE8)
-            mats.lightWhite.emission.contents = uiColor(0xB8C8DC)
-            mats.lightWhite.emission.intensity = 0.9
+            mats.lightWhite.diffuse.contents = uiColor(0xF2F8FF)
+            mats.lightWhite.emission.contents = uiColor(0xE8F2FF)
+            mats.lightWhite.emission.intensity = 2.8
             mats.lightRed.diffuse.contents = uiColor(0x660A0A)
             mats.lightRed.emission.contents = uiColor(0x99100D)
             mats.lightRed.emission.intensity = 0.5

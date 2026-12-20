@@ -127,7 +127,8 @@ enum CarModelData {
                              clearCoat: 1)
         lightWhite.emission.contents = UIColor(red: 0.88, green: 0.93,
                                                blue: 1, alpha: 1)
-        lightWhite.emission.intensity = 2.6
+        lightWhite.emission.intensity = 3.6
+        lightWhite.lightingModel = .constant
         lightWhite.writesToDepthBuffer = false
         // 尾灯 §8：rough.15
         let lightRed = pbr(0x8C0808, rough: 0.20, metal: 0.1)
@@ -143,7 +144,7 @@ enum CarModelData {
         glass.transparencyMode = .dualLayer
         // 灯罩 §9：lamp_glass_smoke #353b44 透明.42 / 灯玻璃 #dde8f5 透明.24
         // 两类并入一类取中间值
-        let lampGlass = pbr(0x4D5766, rough: 0.06, metal: 0.15, alpha: 0.28,
+        let lampGlass = pbr(0x20262E, rough: 0.06, metal: 0.15, alpha: 0.12,
                             clearCoat: 1, clearCoatRough: 0.04)
         lampGlass.isDoubleSided = false
         lampGlass.writesToDepthBuffer = false
