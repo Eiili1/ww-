@@ -1784,18 +1784,20 @@ struct ChargePage: View {
             VStack(alignment: .leading, spacing: 16) {
                 if let car = state.car {
                     ChargeContentView(car: car, demo: $chargeDemo, fxStyle: $fxStyle, demoSoc: $demoSoc,
-                                      bigFont: geo.size.height < 640 ? 36 : 42,
-                                      chartHeight: geo.size.height < 640 ? 84 : 112)
+                                      bigFont: geo.size.height < 640 ? 34 : 40,
+                                      chartHeight: geo.size.height < 640 ? 76 : 96)
                 } else {
                     Text("暂无数据，点右上角刷新。").foregroundColor(Theme.ink3).padding(.top, 40)
                 }
                 Spacer(minLength: 0)
-            }.padding(.horizontal, 16).padding(.vertical, 10)
+            }.padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 72)
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
         }
         .background {
-            // 两款都用原五段背景光影动画（五段光影就是最开始那种整页按电量变色；点阵在其上加车底点阵）
-            if fxOn {
+            // 竖线光帘（默认，照 Gemini 效果图）/ 五段光影（整页按电量变色）
+            if fxOn && fxStyle == "curtain" {
+                ChargeCurtainBg(soc: displaySoc).ignoresSafeArea()
+            } else if fxOn {
                 ChargeBgLight(soc: displaySoc).ignoresSafeArea()
             } else {
                 Theme.bg.ignoresSafeArea()
@@ -1822,10 +1824,10 @@ struct ChargeContentView: View {
     @State private var settingChargeLimit = false
     var car: CarState
     @Binding var demo: Bool
-    @Binding var fxStyle: String  // dots=点阵地面 / aurora=五段光影（旧存的 silhouette 已在 Prefs 迁移）
+    @Binding var fxStyle: String  // curtain=竖线光帘（默认）/ aurora=五段光影（旧 dots/silhouette 已在 Prefs 迁移）
     @Binding var demoSoc: Double  // 演示电量 10→100（仅演示且未真充电时用）
-    var bigFont: CGFloat = 42     // 一页放下：大数字压缩（原 56）
-    var chartHeight: CGFloat = 112
+    var bigFont: CGFloat = 40     // 一页放下：大数字压缩（原 56）
+    var chartHeight: CGFloat = 96
     @State private var demoTask: Task<Void, Never>?
     /// 特效是否开启：真充电，或手动开演示（演示只演动画，状态文案仍如实显示未充电）
     private var fxOn: Bool { car.charging == true || demo }
@@ -1841,7 +1843,7 @@ struct ChargeContentView: View {
     }
     var body: some View {
         ZStack(alignment: .topTrailing) {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             // 原布局：续航上、百分比+侧面车图下，B/C 都不换舞台
             chargeBig(icon: "gauge.medium", value: intText(displayRange), unit: "km",
                       caption: "续航里程 · 总里程 \(intText(car.odoKm)) km")
@@ -1944,13 +1946,13 @@ struct ChargeContentView: View {
             Spacer(minLength: 0)
         }
     }
-    /// 充电特效控制行：点阵地面 / 五段光影两款可切换（记住选择），
+    /// 充电特效控制行：竖线光帘（默认）/ 五段光影两款可切换（记住选择），
     /// 演示开关不充电也能看动画；演示时状态文案仍显示未充电·演示中，不冒充真充电。
     private var chargeFxControls: some View {
         HStack(spacing: 10) {
             Text("充电特效").font(.subheadline).foregroundColor(Theme.ink3)
             Picker("充电特效", selection: $fxStyle) {
-                Text("点阵地面").tag("dots")
+                Text("竖线光帘").tag("curtain")
                 Text("五段光影").tag("aurora")
             }
             .pickerStyle(.segmented).frame(width: 168)
@@ -1968,7 +1970,10 @@ struct ChargeContentView: View {
     private func chargeMergedCard(_ car: CarState, fx: Bool) -> some View {
         let samples = state.chargeSamples
         let charging = fx
-        let accent = charging ? ChargeStage.accent(soc: displaySoc, scheme: scheme) : Theme.mint
+        // 光帘款整卡跟光帘同色（电蓝），五段款跟电量段色，未充电薄荷绿
+        let accent = !charging ? Theme.mint
+            : fxStyle == "curtain" ? ChargeCurtainBg.accent(scheme: scheme)
+            : ChargeStage.accent(soc: displaySoc, scheme: scheme)
         let rowAccent: Color? = charging ? accent : nil
         return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
@@ -2040,26 +2045,28 @@ struct ChargeContentView: View {
                     .frame(height: chartHeight, alignment: .topLeading)
             }
             chargeDivider(rowAccent)
-            chargeRow(icon: "bolt", title: car.powerEstimated ? "充电功率（估算）" : "充电功率",
-                      value: car.effectivePowerKw.map { String(format: "%.1f kW", $0) } ?? "- kW",
-                      accent: rowAccent)
-            chargeDivider(rowAccent)
-            chargeRow(icon: "clock", title: "剩余时间",
-                      value: car.chargeLeftMin.map { $0 > 0 ? "\(Int($0.rounded())) 分钟" : "-" } ?? "-",
-                      accent: rowAccent)
-            chargeDivider(rowAccent)
-            chargeRow(icon: "thermometer.medium", title: "电池温度",
-                      value: car.batteryTemp.map { "\(Int($0.rounded()))℃" } ?? "-",
-                      accent: rowAccent)
-            chargeDivider(rowAccent)
-            chargeRow(icon: "waveform.path", title: "充电电流",
-                      value: car.chargeCurrent.map { String(format: "%.1f A", abs($0)) } ?? "- A",
-                      accent: rowAccent)
+            // 数据改两列小格（原五整行太高，卡片底部压到导航栏）：
+            // 功率/剩余/温度/电流 2×2，充电上限整行在下（菜单设置不变）
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10),
+                                GridItem(.flexible(), spacing: 10)], spacing: 8) {
+                chargeTile(icon: "bolt", title: car.powerEstimated ? "充电功率（估算）" : "充电功率",
+                           value: car.effectivePowerKw.map { String(format: "%.1f kW", $0) } ?? "- kW",
+                           accent: rowAccent)
+                chargeTile(icon: "clock", title: "剩余时间",
+                           value: car.chargeLeftMin.map { $0 > 0 ? "\(Int($0.rounded())) 分钟" : "-" } ?? "-",
+                           accent: rowAccent)
+                chargeTile(icon: "thermometer.medium", title: "电池温度",
+                           value: car.batteryTemp.map { "\(Int($0.rounded()))℃" } ?? "-",
+                           accent: rowAccent)
+                chargeTile(icon: "waveform.path", title: "充电电流",
+                           value: car.chargeCurrent.map { String(format: "%.1f A", abs($0)) } ?? "- A",
+                           accent: rowAccent)
+            }
             chargeDivider(rowAccent)
             chargeLimitRow(car, accent: rowAccent)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
+        .padding(12)
         .background {
             RoundedRectangle(cornerRadius: 20)
                 .fill(Theme.cardSolid.opacity(charging ? 0.55 : 1))
@@ -2124,15 +2131,21 @@ struct ChargeContentView: View {
             .frame(height: 0.5)
             .padding(.leading, 42)
     }
-    private func chargeRow(icon: String, title: String, value: String,
-                           accent: Color? = nil) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: icon).font(.system(size: 15, weight: .light))
-                .foregroundColor(accent ?? Theme.ink2).frame(width: 30, height: 30)
-            Text(title).foregroundColor(Theme.ink)
-            Spacer()
-            Text(value).font(.system(size: 17, weight: .bold))
-        }.padding(.vertical, 5)
+    /// 数据小格：图标+名称小字在上、数值大字在下，浅底圆角，两列排布省高度
+    private func chargeTile(icon: String, title: String, value: String,
+                            accent: Color? = nil) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 5) {
+                Image(systemName: icon).font(.system(size: 12, weight: .light))
+                    .foregroundColor(accent ?? Theme.ink2)
+                Text(title).font(.caption).foregroundColor(Theme.ink3).lineLimit(1)
+            }
+            Text(value).font(.system(size: 19, weight: .bold)).lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 10).padding(.vertical, 8)
+        .background((accent ?? Theme.ink2).opacity(0.08))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
     }
 
 }
@@ -2227,9 +2240,9 @@ struct ChargeCarAnim: View {
     var plugged: Bool
     var soc: Double = 0
     var fxOn: Bool = false       // 真充电或演示
-    var fxStyle: String = "dots" // dots=点阵地面 / aurora=五段光影
+    var fxStyle: String = "curtain" // curtain=竖线光帘 / aurora=五段光影
     var demo: Bool = false
-    private var isDots: Bool { fxOn && fxStyle == "dots" && !Prefs.isT5 }
+    private var isDots: Bool { false }  // 点阵地面已由竖线光帘替换，不再用 45° 点阵图
     /// 未插枪未演示时 S5/T5 各用自家侧面图（无桩）；插枪/演示各用带桩图
     private var isNewSide: Bool { !plugged && !charging && !demo && !isDots }
     private var isPluggedImg: Bool { !isDots && !isNewSide }
@@ -2278,15 +2291,6 @@ struct ChargeCarAnim: View {
         Group {
             if let img {
                 ZStack(alignment: .topLeading) {
-                    if fxOn && fxStyle == "dots" {
-                        // 点阵只铺车模正下方、胎底线以下（倒影区），不压控件
-                        Ellipse().fill(dotAccent.opacity(scheme == .dark ? 0.18 : 0.10))
-                            .frame(width: carWidth * 0.84, height: 30 * unit).blur(radius: 16)
-                            .offset(x: carWidth * 0.10, y: groundY - 4 * unit)
-                        ChargeDotMatrix(accent: dotAccent)
-                            .frame(width: carWidth * 0.88, height: 34 * unit)
-                            .offset(x: carWidth * 0.08, y: groundY - 2 * unit)
-                    }
                     carLayer(img)
                         .offset(x: imgX, y: imgY)
                     // 倒影：垂直翻转+渐隐+轻微模糊（点阵款不叠倒影，点阵替代；
@@ -2324,48 +2328,6 @@ struct ChargeCarAnim: View {
                                    startPoint: .top, endPoint: .bottom))
         // 五段光影：车保持原图白色光泽，不压黑、不扫光，整页背景按电量五段变色
         base
-    }
-}
-
-/// 车正下方点阵：纵深行距压缩、横向间距随纵深收拢，点小而软融进辉光，
-/// 径向长衰减无硬边；亮度只微呼吸，不扩散波纹（视频几乎静止）。
-struct ChargeDotMatrix: View {
-    var accent: Color
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30)) { ctx in
-            Canvas { gc, size in
-                let t = ctx.date.timeIntervalSinceReferenceDate
-                let breathe = 0.97 + 0.03 * sin(t * 2 * .pi / 6.5)
-                let rows = 14
-                for r in 0..<rows {
-                    let v = Double(r) / Double(rows - 1)       // 0远→1近
-                    let y = size.height * (0.03 + 0.94 * pow(v, 1.7))
-                    let half = size.width * 0.5 * (0.46 + 0.54 * v)
-                    let cols = 13 + Int(21 * v)
-                    let dot = 0.8 + 1.3 * v
-                    for c in 0...cols {
-                        let u = Double(c) / Double(cols) * 2 - 1
-                        let x = size.width / 2 + u * half
-                        let dist = sqrt(u * u * 0.8 + pow(v - 0.42, 2) * 2.2)
-                        if dist > 1.12 { continue }
-                        let edge = pow(max(0, 1 - dist / 1.12), 0.9)
-                        // 每点相位错开的微闪（幅度小，不成波纹扩散）
-                        let shimmer = 0.88 + 0.12 * sin(t * 2 * .pi / 3.7
-                                                        + Double(r * 7 + c * 3))
-                        let alpha = 0.42 * edge * breathe * shimmer
-                        if alpha < 0.01 { continue }
-                        // 软点：大而淡的晕+小芯，融进辉光不像珠子排队
-                        let halo = dot * 2.6
-                        gc.fill(Path(ellipseIn: CGRect(x: x - halo / 2, y: y - halo / 2,
-                                                       width: halo, height: halo)),
-                                with: .color(accent.opacity(alpha * 0.28)))
-                        gc.fill(Path(ellipseIn: CGRect(x: x - dot / 2, y: y - dot / 2,
-                                                       width: dot, height: dot)),
-                                with: .color(accent.opacity(alpha)))
-                    }
-                }
-            }
-        }
     }
 }
 
@@ -2416,6 +2378,87 @@ enum ChargeStage {
                          blue: a.2 + (b.2 - a.2) * t)
         }
         return accent(soc: soc, scheme: scheme)
+    }
+}
+
+/// 竖线光帘（默认充电特效，照 Yard 的 Gemini 效果图）：深蓝底上
+/// 一排竖直细光线垂落、车后辉光、地面反光带；浅色为淡蓝底+蓝线。
+/// 线的亮度随电量走（电量越高光帘越亮，演示爬升时同步变亮），
+/// 每列相位错开缓慢呼吸，不闪烁。未充电不显示（ChargePage 控制）。
+struct ChargeCurtainBg: View {
+    @Environment(\.colorScheme) private var scheme
+    var soc: Double?
+    static func accent(scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(red: 0.30, green: 0.70, blue: 1.00)
+                        : Color(red: 0.05, green: 0.45, blue: 0.95)
+    }
+    var body: some View {
+        GeometryReader { geo in
+            TimelineView(.animation(minimumInterval: 1.0 / 30)) { ctx in
+                Canvas { gc, size in
+                    let t = ctx.date.timeIntervalSinceReferenceDate
+                    let level = 0.35 + 0.65 * min(max((soc ?? 0) / 100, 0), 1)
+                    // 底：深色深海军蓝渐变 / 浅色淡天蓝渐变
+                    let base = scheme == .dark
+                        ? [Color(red: 0.015, green: 0.045, blue: 0.11),
+                           Color(red: 0.01, green: 0.02, blue: 0.06), .black]
+                        : [Color(red: 0.88, green: 0.94, blue: 1.0),
+                           Color(red: 0.96, green: 0.98, blue: 1.0), .white]
+                    gc.fill(Path(CGRect(origin: .zero, size: size)),
+                            with: .linearGradient(Gradient(colors: base),
+                                                  startPoint: .zero,
+                                                  endPoint: CGPoint(x: 0, y: size.height)))
+                    // 车后辉光（上半部偏右，衬车图）
+                    let glow = CGRect(x: size.width * 0.18, y: size.height * 0.06,
+                                      width: size.width * 0.78, height: size.height * 0.42)
+                    gc.fill(Path(ellipseIn: glow),
+                            with: .radialGradient(
+                                Gradient(colors: [Self.accent(scheme: scheme)
+                                    .opacity((scheme == .dark ? 0.22 : 0.14) * level), .clear]),
+                                center: CGPoint(x: glow.midX, y: glow.midY),
+                                startRadius: 0, endRadius: glow.width / 2))
+                    // 竖线光帘：等距细线，顶部亮、向下渐隐到约 60% 高度；
+                    // 每列亮度由序号伪随机+慢呼吸决定，整幅不齐闪
+                    let spacing: CGFloat = 9
+                    let cols = Int(size.width / spacing) + 1
+                    let topY = size.height * 0.02
+                    let botY = size.height * 0.60
+                    for i in 0...cols {
+                        let x = CGFloat(i) * spacing
+                        let seed = Double((i * 37) % 11) / 10.0
+                        let breathe = 0.75 + 0.25 * sin(t * 0.9 + Double(i) * 0.55)
+                        let a = (0.10 + 0.55 * seed) * breathe * level
+                            * (scheme == .dark ? 1.0 : 0.55)
+                        if a < 0.015 { continue }
+                        let w: CGFloat = i % 4 == 0 ? 2.2 : 1.3
+                        var line = Path()
+                        line.move(to: CGPoint(x: x, y: topY))
+                        line.addLine(to: CGPoint(x: x, y: botY))
+                        gc.stroke(line,
+                                  with: .linearGradient(
+                                    Gradient(colors: [
+                                        Self.accent(scheme: scheme).opacity(a),
+                                        Color(red: 0.35, green: 0.85, blue: 1.0).opacity(a * 0.55),
+                                        .clear]),
+                                    startPoint: CGPoint(x: x, y: topY),
+                                    endPoint: CGPoint(x: x, y: botY)),
+                                  style: StrokeStyle(lineWidth: w, lineCap: .round))
+                    }
+                    // 地面反光带：光帘落点一条横向柔光，衬车底倒影
+                    let floor = CGRect(x: size.width * 0.05, y: size.height * 0.55,
+                                       width: size.width * 0.9, height: size.height * 0.10)
+                    gc.fill(Path(ellipseIn: floor),
+                            with: .radialGradient(
+                                Gradient(colors: [Self.accent(scheme: scheme)
+                                    .opacity((scheme == .dark ? 0.18 : 0.11) * level), .clear]),
+                                center: CGPoint(x: floor.midX, y: floor.midY),
+                                startRadius: 0, endRadius: floor.width / 2))
+                }
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+            .clipped()
+        }
+        .allowsHitTesting(false)
     }
 }
 
@@ -2639,7 +2682,7 @@ struct AcAirflow: View {
 }
 
 /// 空调整页背景动画：空调真开时整页气流——同色柔光晕缓慢漂移+
-/// 六条气流带横贯全页流动，颜色随设定温度（制冷蓝/适中薄荷/制热橙），
+/// 五条细气流带横贯全页流动，颜色随设定温度（制冷蓝/适中薄荷/制热暖杏），低饱和低透明不糊成棕色，
 /// 与温度数字后的小气流带同色同源。只认云端回读的空调开关：
 /// 关空调整页恢复纯白/纯黑底，不冒充状态；低透明度不抢数字、不挡点按。
 struct AcPageBg: View {
@@ -2651,26 +2694,26 @@ struct AcPageBg: View {
             ZStack {
                 // 底：深色近黑染同色、浅色纯白向同色淡染
                 if scheme == .dark {
-                    LinearGradient(colors: [color.opacity(0.16), .black, .black],
+                    LinearGradient(colors: [color.opacity(0.07), .black, .black],
                                    startPoint: .top, endPoint: .bottom)
                 } else {
-                    LinearGradient(colors: [Theme.bg, color.opacity(0.10), Theme.bg],
+                    LinearGradient(colors: [Theme.bg, color.opacity(0.06), Theme.bg],
                                    startPoint: .top, endPoint: .bottom)
                 }
                 // 柔光晕：大椭圆模糊缓慢漂移（锁在层内裁剪，不撑宽页面）
-                Ellipse().fill(color.opacity(scheme == .dark ? 0.30 : 0.16))
+                Ellipse().fill(color.opacity(scheme == .dark ? 0.13 : 0.09))
                     .frame(width: 520, height: 240).blur(radius: 60)
                     .offset(x: drift ? -50 : -140, y: drift ? -260 : -330)
-                Ellipse().fill(color.opacity(scheme == .dark ? 0.22 : 0.12))
+                Ellipse().fill(color.opacity(scheme == .dark ? 0.10 : 0.07))
                     .frame(width: 560, height: 260).blur(radius: 64)
                     .offset(x: drift ? 110 : 20, y: drift ? 60 : -20)
-                Ellipse().fill(color.opacity(scheme == .dark ? 0.18 : 0.10))
+                Ellipse().fill(color.opacity(scheme == .dark ? 0.08 : 0.06))
                     .frame(width: 520, height: 240).blur(radius: 60)
                     .offset(x: drift ? -70 : 30, y: drift ? 340 : 280)
                 // 整页气流带：横贯全屏六条，缓慢流动
-                AcAirflow(color: color, bands: 6,
-                          opacityScale: scheme == .dark ? 0.85 : 0.6,
-                          lineBase: 30)
+                AcAirflow(color: color, bands: 5,
+                          opacityScale: scheme == .dark ? 0.45 : 0.35,
+                          lineBase: 18)
                     .frame(width: geo.size.width, height: geo.size.height)
             }
             .frame(width: geo.size.width, height: geo.size.height)
@@ -2815,8 +2858,8 @@ struct AcPage: View {
     /// 车内/车外、实时刷新绿点、开空调/一键降窗双钮并排；实色卡不用玻璃
     /// 空调启动动画色：制冷蓝 / 适中薄荷 / 制热橙，随设定温度走
     private var acFlowColor: Color {
-        if state.acTemp <= 22 { return Color(red: 0.16, green: 0.55, blue: 0.95) }
-        if state.acTemp >= 27 { return Color(red: 0.95, green: 0.50, blue: 0.16) }
+        if state.acTemp <= 22 { return Color(red: 0.25, green: 0.62, blue: 0.98) }
+        if state.acTemp >= 27 { return Color(red: 0.98, green: 0.60, blue: 0.34) }
         return Theme.mint
     }
     private func tempCard(_ car: CarState) -> some View {
@@ -3353,6 +3396,8 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.1.96", "2026-12-20",
+         "三项。\n一、充电卡片重设计避导航栏。问题：合并卡太高，底部压到导航栏上。改法：卡内五项数据由五整行改两列小格（功率/剩余时间/电池温度/充电电流 2×2，充电上限整行在下、菜单设置不变），曲线 112→96、大数字 42→40、间距收紧，页面底部再预留导航栏高度。原理：两列排布省下约一行半高度，整页一屏放下且卡片完整落在导航栏上方，不用滑动。\n二、空调整页动画配色优化。问题：28℃ 制热整页糊成棕色、气流带太粗太浓。改法：制热色由橙改暖杏、制冷蓝提亮，整页底色染色和光晕透明度减半，气流带六条粗带改五条细带、透明度近半。原理：深色底上高饱和橙叠加就发棕，降饱和+降透明后只剩淡淡暖意，数字和按钮不被抢。\n三、充电动画换竖线光帘并设默认。照 Gemini 效果图：深蓝底一排竖直细光线垂落、车后辉光、地面反光，浅色淡蓝底蓝线；光帘亮度随电量走（演示 10→100 同步变亮）。原点阵地面下线（45° 点阵图不再用，车图回侧面插枪图+倒影），五段光影保留可切换；以前选点阵的自动切到光帘，选五段的不受影响。原理：光帘是整页背景层逐列绘制、每列相位错开慢呼吸，卡片描边/曲线同色电蓝融合。其他功能未动。待实机确认：充电卡片不压导航栏、空调 28℃ 不再棕、光帘深浅色观感与演示变亮。"),
         ("v1.1.95", "2026-12-20",
          "问题：小组件样式列表左边的预览图贴在一起、尺寸不对；车图和数据位置调不了；大号胎压面板左边只有线框没有车图，右边四个快捷按钮挤成一排。改法：预览改整幅等比缩放（小号 84×82、中号 132×66、大号 132×132，比例与桌面一致、不再溢出贴连）；新增位置调节——车图左右/上下（±30pt）、快捷按钮上下（±20pt）、电量/续航大小（80%–130%）与左右/上下（±20pt），预览实时可见、桌面同步生效；大号胎压面板左边换胎压页同款俯视车图，跟车型（S5/T5）切换、深浅色自适应、居中自适应，右边快捷按钮改 2×2（按自定义顺序取前 4 个）。原理：预览按全尺寸排版后整体缩放，内容不再超过框高；位置/大小存进按尺寸的共享配置，小组件渲染时以偏移和缩放叠加在默认排版上，不改数据与按钮意图。其他功能未动。待实机确认：三尺寸预览不贴连、滑杆偏移桌面生效、大号俯视车图与 2×2 按钮正常。"),
         ("v1.1.94", "2026-12-20",
