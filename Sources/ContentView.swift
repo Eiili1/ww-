@@ -1100,7 +1100,7 @@ struct VehiclePage: View {
             .background(scheme == .dark
                         ? Color(red: 0.110, green: 0.110, blue: 0.118)
                         : Color.white)
-            .clipShape(RoundedRectangle(cornerRadius: 24))
+            .clipShape(RoundedRectangle(cornerRadius: 20))
     }
     private func classicHero(_ car: CarState) -> some View {
         classicCard {
@@ -1823,6 +1823,7 @@ struct ChargeContentView: View {
     @Environment(\.colorScheme) private var scheme
     @State private var liveTask: Task<Void, Never>?  // 充电页实时刷新轮询
     @State private var settingChargeLimit = false
+    @State private var showStopChargeNote = false  // 停止充电无真指令，点按如实说明
     var car: CarState
     @Binding var demo: Bool
     @Binding var fxStyle: String  // curtain=竖线光帘（默认）/ aurora=五段光影（旧 dots/silhouette 已在 Prefs 迁移）
@@ -1845,11 +1846,17 @@ struct ChargeContentView: View {
     var body: some View {
         ZStack(alignment: .topTrailing) {
         VStack(alignment: .leading, spacing: 10) {
-            // 原布局：续航上、百分比+侧面车图下，B/C 都不换舞台
-            chargeBig(icon: "gauge.medium", value: intText(displayRange), unit: "km",
-                      caption: "续航里程 · 总里程 \(intText(car.odoKm)) km")
-            chargeSocBig(car)
+            if fxStyle == "curtain" {
+                curtainHeader(car)   // 照整页预览图：续航+充电信息+进度线+大电量+倒影
+            } else {
+                chargeBig(icon: "gauge.medium", value: intText(displayRange), unit: "km",
+                          caption: "续航里程 · 总里程 \(intText(car.odoKm)) km")
+                chargeSocBig(car)
+            }
             chargeFxControls
+            if fxStyle == "curtain" {
+                Text("充电功率曲线").font(.subheadline).foregroundColor(Theme.ink3)
+            }
             // 功率曲线+充电数据合并一张卡：一页看完，不用上下滑动找
             chargeMergedCard(car, fx: fxOn)
         }
@@ -1859,7 +1866,8 @@ struct ChargeContentView: View {
         ChargeCarAnim(charging: car.charging == true, plugged: car.plugged == true,
                           soc: displaySoc, fxOn: fxOn, fxStyle: fxStyle, demo: demo)
             // 光帘场景图跨续航/电量两行右侧；旧侧面图与百分比同高
-            .padding(.top, fxStyle == "curtain" && !Prefs.isT5 ? 2 : 76)
+            .padding(.top, fxStyle == "curtain" && !Prefs.isT5 ? 64 : 76)
+            .offset(x: fxStyle == "curtain" && !Prefs.isT5 ? 14 : 0)  // 车尾/充电线探到右缘，与预览一致
         }
         .onAppear { startLiveRefresh(); syncDemoTask() }
         .onDisappear { liveTask?.cancel(); liveTask = nil
@@ -1897,6 +1905,113 @@ struct ChargeContentView: View {
                 }
                 demoSoc = 10
             }
+        }
+    }
+    /// 光帘款页眉，照整页预览图 1:1：续航 34pt + 右侧充电信息两行 +
+    /// 蓝色电量进度线 + 停止充电/设置小钮（充电时）；电量 64pt 大字
+    /// （充电深色白字蓝辉光/浅色蓝字，未充电灰字）+ 下方镜像倒影。
+    /// 停止充电没有核实过的远程指令，点按如实说明不假装；设置打开充电上限菜单。
+    private func curtainHeader(_ car: CarState) -> some View {
+        let charging = car.charging == true
+        let socColor: Color = fxOn
+            ? (scheme == .dark ? .white : Color(red: 0.02, green: 0.52, blue: 1.0))
+            : Theme.ink
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 14) {
+                HStack(alignment: .firstTextBaseline, spacing: 3) {
+                    Text(fxOn && displayRange != nil
+                         ? String(format: "%.1f", displayRange!) : intText(displayRange))
+                        .font(.system(size: 34, weight: .bold))
+                        .contentTransition(.numericText())
+                    Text("km").font(.system(size: 15, weight: .medium))
+                        .foregroundColor(Theme.ink3)
+                }
+                if charging {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(car.chargeLeftMin.map { $0 > 0 ? "充电剩余\(Int($0.rounded()))分钟" : "充电中" } ?? "充电中")
+                        Text("800V快速充电")
+                    }.font(.caption).foregroundColor(Theme.ink3).padding(.top, 3)
+                } else if demo {
+                    Text("演示中 · 未充电").font(.caption)
+                        .foregroundColor(Theme.ink3).padding(.top, 6)
+                }
+                Spacer(minLength: 0)
+            }
+            if fxOn {
+                // 电量进度线：蓝填充随电量，尾部渐隐（预览图同款）
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Theme.ink3.opacity(0.18)).frame(width: 168, height: 3)
+                    Capsule().fill(LinearGradient(
+                        colors: [Color(red: 0.05, green: 0.55, blue: 1.0),
+                                 Color(red: 0.35, green: 0.85, blue: 1.0)],
+                        startPoint: .leading, endPoint: .trailing))
+                        .frame(width: 168 * min(max(displaySoc, 0), 100) / 100, height: 3)
+                }
+                HStack(spacing: 10) {
+                    Button("停止充电") { showStopChargeNote = true }
+                        .font(.subheadline).foregroundColor(Theme.ink)
+                        .padding(.horizontal, 14).padding(.vertical, 7)
+                        .overlay(RoundedRectangle(cornerRadius: 9)
+                            .stroke(Theme.stroke, lineWidth: 1))
+                    Menu {
+                        ForEach(Array(stride(from: 60, through: 100, by: 5)), id: \.self) { pct in
+                            Button("充电上限 \(pct)%") {
+                                guard !settingChargeLimit else { return }
+                                settingChargeLimit = true
+                                Task {
+                                    _ = await state.operate(.chargeLimit(percent: pct))
+                                    settingChargeLimit = false
+                                }
+                            }
+                        }
+                    } label: {
+                        Text("设置").font(.subheadline).foregroundColor(Theme.ink)
+                            .padding(.horizontal, 14).padding(.vertical, 7)
+                            .overlay(RoundedRectangle(cornerRadius: 9)
+                                .stroke(Theme.stroke, lineWidth: 1))
+                    }
+                }
+            } else {
+                Text("续航里程 · 总里程 \(intText(car.odoKm)) km")
+                    .font(.subheadline).foregroundColor(Theme.ink3)
+            }
+            // 大电量 + 镜像倒影（代码 soc-mirror：翻转+模糊2.2+遮罩渐隐）
+            ZStack(alignment: .topLeading) {
+                HStack(alignment: .firstTextBaseline, spacing: 2) {
+                    Text(intText(displaySoc))
+                        .font(.system(size: 64, weight: .bold))
+                        .contentTransition(.numericText())
+                    Text("%").font(.system(size: 24, weight: .semibold))
+                }
+                .foregroundColor(socColor)
+                .shadow(color: fxOn && scheme == .dark
+                        ? Color(red: 0.25, green: 0.65, blue: 1.0).opacity(0.75) : .clear,
+                        radius: 14)
+                HStack(alignment: .firstTextBaseline, spacing: 2) {
+                    Text(intText(displaySoc))
+                        .font(.system(size: 64, weight: .bold))
+                    Text("%").font(.system(size: 24, weight: .semibold))
+                }
+                .foregroundColor(socColor)
+                .scaleEffect(x: 1, y: -1)
+                .blur(radius: 2.2)
+                .opacity(scheme == .dark ? 0.36 : 0.18)
+                .mask(LinearGradient(colors: [.black.opacity(0.85), .clear],
+                                     startPoint: .top, endPoint: .bottom))
+                .frame(height: 34, alignment: .top).clipped()
+                .offset(y: 66)
+                .allowsHitTesting(false)
+            }
+            .padding(.top, 2)
+            if !fxOn {
+                Text("电量 · \(car.plugged == true ? "已插枪未充电" : "未充电")")
+                    .font(.subheadline).foregroundColor(Theme.ink3)
+            }
+        }
+        .alert("暂无远程停止充电", isPresented: $showStopChargeNote) {
+            Button("知道了", role: .cancel) {}
+        } message: {
+            Text("云端没有核实过的停止充电指令，软件不下发猜测编码。需要停充请在车机或充电桩上操作。")
         }
     }
     private func chargeBig(icon: String, value: String, unit: String,
@@ -1953,12 +2068,24 @@ struct ChargeContentView: View {
     private var chargeFxControls: some View {
         HStack(spacing: 10) {
             Text("充电特效").font(.subheadline).foregroundColor(Theme.ink3)
-            Picker("充电特效", selection: $fxStyle) {
-                Text("竖线光帘").tag("curtain")
-                Text("五段光影").tag("aurora")
+            HStack(spacing: 3) {
+                ForEach([("curtain", "竖线光帘"), ("aurora", "五段光影")], id: \.0) { tag, label in
+                    Button(label) {
+                        fxStyle = tag; Prefs.chargeFxStyle = tag
+                    }
+                    .font(.subheadline.weight(fxStyle == tag ? .semibold : .regular))
+                    .foregroundColor(fxStyle == tag
+                        ? (fxOn ? .white : Theme.ink) : Theme.ink3)
+                    .padding(.horizontal, 14).padding(.vertical, 7)
+                    .background(fxStyle == tag
+                        ? (fxOn ? Color(red: 0.05, green: 0.55, blue: 1.0)
+                                : Theme.tile) : .clear)
+                    .clipShape(Capsule())
+                }
             }
-            .pickerStyle(.segmented).frame(width: 168)
-            .onChange(of: fxStyle) { v in Prefs.chargeFxStyle = v }
+            .padding(3)
+            .background(Theme.tile.opacity(0.7))
+            .clipShape(Capsule())
             Spacer(minLength: 0)
             Text("演示").font(.subheadline).foregroundColor(Theme.ink3)
             Toggle("充电演示", isOn: $demo).labelsHidden()
@@ -2070,17 +2197,20 @@ struct ChargeContentView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
         .background {
-            RoundedRectangle(cornerRadius: 20)
-                .fill(Theme.cardSolid.opacity(charging ? 0.55 : 1))
+            RoundedRectangle(cornerRadius: 24)
+                .fill(fxStyle == "curtain"
+                      ? (scheme == .dark ? Color(red: 0x10/255, green: 0x19/255, blue: 0x26/255).opacity(0.92)
+                                         : Color.white.opacity(0.95))
+                      : Theme.cardSolid.opacity(charging ? 0.55 : 1))
                 .overlay {
                     if charging {
-                        RoundedRectangle(cornerRadius: 20)
+                        RoundedRectangle(cornerRadius: 24)
                             .fill(accent.opacity(scheme == .dark ? 0.10 : 0.07))
                     }
                 }
         }
-        .clipShape(RoundedRectangle(cornerRadius: 20))
-        .overlay(RoundedRectangle(cornerRadius: 20)
+        .clipShape(RoundedRectangle(cornerRadius: 24))
+        .overlay(RoundedRectangle(cornerRadius: 24)
             .stroke(charging ? accent.opacity(0.45) : Theme.stroke, lineWidth: 1))
         .animation(.easeInOut(duration: 1.4), value: ChargeStage.index(soc: displaySoc))
         .animation(.easeInOut(duration: 0.6), value: charging)
@@ -2304,7 +2434,7 @@ struct ChargeCarAnim: View {
             if let scene = sceneImg {
                 // 照 Gemini 代码 car-box：椭圆羽化遮罩（86%×82%、68% 实心→边缘透明）
                 // 把场景图边缘融进页面光帘底，不留矩形边
-                let w: CGFloat = soc >= 99.5 ? 178 : 204
+                let w: CGFloat = soc >= 99.5 ? 192 : 218
                 Image(uiImage: scene).resizable().aspectRatio(contentMode: .fill)
                     .frame(width: w, height: w * 405 / 720)
                     .clipped()
@@ -2459,11 +2589,13 @@ struct ChargeCurtainBg: View {
                     // 2pt 亮线、16pt 一组（代码 repeating-linear-gradient）
                     var x: CGFloat = 0
                     while x < size.width {
+                        // 预览图光柱集中在右侧车后，左侧渐隐不压数字
+                        let hFade = min(max((Double(x / size.width) - 0.30) / 0.35, 0), 1)
                         gc.fill(Path(CGRect(x: x, y: 0, width: 2, height: stageH)),
                                 with: .linearGradient(
                                     Gradient(stops: [
-                                        .init(color: pillarA.opacity(aA * 0.95), location: 0),
-                                        .init(color: pillarA.opacity(aA * 0.35), location: 0.75),
+                                        .init(color: pillarA.opacity(aA * 0.95 * hFade), location: 0),
+                                        .init(color: pillarA.opacity(aA * 0.35 * hFade), location: 0.75),
                                         .init(color: .clear, location: 1)]),
                                     startPoint: CGPoint(x: x, y: 0),
                                     endPoint: CGPoint(x: x, y: stageH)))
@@ -3412,6 +3544,8 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.1.99", "2026-12-20",
+         "充电页照整页预览图对齐。改法：续航改 34pt 大字（充电时一位小数）+右侧「充电剩余X分钟/800V快速充电」两行小字+蓝色电量进度线+停止充电/设置小钮；电量改 64pt 大字（充电深色白字蓝辉光、浅色蓝字，未充电灰字）+下方镜像倒影（翻转+模糊+渐隐，照代码 soc-mirror）；光柱集中到右侧车后、左侧渐隐不压数字；场景车图放大、车尾探到右缘；特效切换改胶囊分段、选中充电时蓝底白字；卡片上方加「充电功率曲线」小标题，卡片圆角 24、底色照代码深 #101926/浅白。停止充电没有核实过的远程指令，按钮点按如实说明不假装停充；设置打开充电上限菜单（真指令）。数据两列小格与避导航栏保留（预览图底部数据被导航栏挡住那部分不照搬）。其他功能未动。待实机确认：四种状态与预览图一致、倒影不压控件、卡片不压导航栏。"),
         ("v1.1.98", "2026-12-20",
          "充电页用上 4 张场景车图（充电中/未充电 × 深色/浅色）。改法：光帘款（默认）S5 车图换这 4 张——真充电/演示/已插枪用充电图（插枪带线、光柱亮），未充电用未充图（无枪、光柱淡），深浅色自动跟随；照 Gemini 代码 car-box 用椭圆羽化遮罩把图边缘融进页面光帘底，不留矩形边，图内地面倒影保留不再叠加旧倒影。未充电时页面光帘照代码保留（opacity .45 静止不呼吸），与未充图同底。T5 没有这套图，仍用原侧面图；五段光影款也不变。原理：4 张原图等比例缩到 720 宽嵌入包内，按充电状态与深浅色四选一，切换淡入淡出。其他功能未动。待实机确认：四种组合图对、边缘融合无硬边、车图不压百分比与控件。"),
         ("v1.1.97", "2026-12-20",
