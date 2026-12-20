@@ -429,6 +429,7 @@ struct Car3DPage: View {
     @State private var customExists = false
     @State private var confirm: ConfirmKind?
     @State private var confirmPoint: CGPoint = .zero
+    @State private var sceneGlobalFrame: CGRect = .zero
     @State private var brushIndex = 0
     @State private var brushSize: Double = 8
     @State private var sticker: String?
@@ -473,6 +474,17 @@ struct Car3DPage: View {
                          })
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .ignoresSafeArea()
+                .background {
+                    GeometryReader { geo in
+                        Color.clear
+                            .onAppear {
+                                sceneGlobalFrame = geo.frame(in: .global)
+                            }
+                            .onChange(of: geo.frame(in: .global)) { _, f in
+                                sceneGlobalFrame = f
+                            }
+                    }
+                }
             VStack(spacing: 10) {
                 topBar
                 Spacer().allowsHitTesting(false)
@@ -517,10 +529,17 @@ struct Car3DPage: View {
         }
         .onDisappear { state.immersive3D = false }
         .overlay {
-            GeometryReader { _ in
+            GeometryReader { geo in
+                // confirmPoint 是 SCNView 坐标（全屏含安全区），弹窗层
+                // 在安全区内、原点下移了一个安全区高度，直接用会让
+                // 箭头低一截落到车门。统一换算到全局坐标再减弹窗层
+                // 原点，箭头尖正对实际点击处。
+                let origin = geo.frame(in: .global).origin
                 Color.clear
                     .frame(width: 1, height: 1)
-                    .position(x: confirmPoint.x, y: confirmPoint.y)
+                    .position(
+                        x: sceneGlobalFrame.minX + confirmPoint.x - origin.x,
+                        y: sceneGlobalFrame.minY + confirmPoint.y - origin.y)
                     .popover(isPresented: Binding(
                         get: { confirm != nil },
                         set: { if !$0 { confirm = nil } }),
@@ -1835,11 +1854,14 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         let isT5 = Prefs.isT5
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
-            view.backgroundColor = .black
+            // 快照只渲染场景，view.backgroundColor 不进快照（视图
+            // 不透明=false 时两张都是透明底，差分算出整幅不透明
+            // 黑图）。底色必须设到 scene.background 才进快照。
+            self.scene.background.contents = UIColor.black
             let onBlack = view.snapshot()
-            view.backgroundColor = .white
+            self.scene.background.contents = UIColor.white
             let onWhite = view.snapshot()
-            view.backgroundColor = .clear
+            self.scene.background.contents = nil
             self.shadowNode.isHidden = false
             self.chargeLightNode.isHidden = !(self.config?.charging ?? false)
             if let cfg = self.config, let mats = self.mats {
@@ -1901,7 +1923,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         guard let bp = pixels(blackCG), let wp = pixels(whiteCG)
         else { return nil }
         var out = [UInt8](repeating: 0, count: w * h * 4)
-        var minX = w, minY = h, maxX = 0, maxY = 0
+        var minX = w, minY = h, maxX = 0, maxY = 0, opaqueCount = 0
         for y in 0..<h {
             for x in 0..<w {
                 let i = (y * w + x) * 4
@@ -1911,6 +1933,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
                             Int(wp[i + 2]) - Int(bp[i + 2]))
                 let alpha = max(0, min(255, 255 - d))
                 if alpha > 8 {
+                    opaqueCount += 1
                     minX = min(minX, x); maxX = max(maxX, x)
                     minY = min(minY, y); maxY = max(maxY, y)
                 }
@@ -1922,7 +1945,10 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
                 }
             }
         }
-        guard maxX > minX, maxY > minY,
+        // 抠图失效兜底：不透明像素占满整幅说明双底没生效，
+        // 宁可保存失败提示重试，也不把整张黑图存成车图
+        guard opaqueCount < w * h * 85 / 100,
+              maxX > minX, maxY > minY,
               let ctx = CGContext(
                   data: &out, width: w, height: h, bitsPerComponent: 8,
                   bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),

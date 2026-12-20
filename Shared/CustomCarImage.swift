@@ -27,7 +27,10 @@ enum CustomCarImage {
         for dir in groupDirs + [documentsDir].compactMap({ $0 }) {
             let url = dir.appendingPathComponent(name)
             if let data = try? Data(contentsOf: url),
-               let img = UIImage(data: data) {
+               let img = UIImage(data: data),
+               // 合法车图恒为横向透明画布；旧版抠图失效存下的
+               // 竖屏整幅黑图直接作废，主页回默认图等重新保存
+               img.size.width > img.size.height {
                 return img
             }
         }
