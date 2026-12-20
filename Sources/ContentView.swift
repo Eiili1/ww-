@@ -2357,7 +2357,13 @@ struct ChargeCarAnim: View {
     private var isNewSide: Bool { !plugged && !charging && !demo && !isDots }
     private var isPluggedImg: Bool { !isDots && !isNewSide }
     private var img: UIImage? {
-        if Prefs.isT5 { return isNewSide ? (CarSideImage.t5Side ?? CarImages.side) : CarT5Image.side }
+        // T5 同步（Yard 2026-12-20 定）：充电页与 S5 同版式同特效，
+        // 只换 T5 自家车图——未插枪用 T5 侧面图，充电/已插枪/演示
+        // 用 T5 带桩图；任一图缺失只在 T5 两图间回退，绝不回退 S5 图
+        if Prefs.isT5 {
+            return isNewSide ? CarSideImage.t5Side
+                             : (CarT5Image.side ?? CarSideImage.t5Side)
+        }
         // 点阵款用 Yard 新图（左前45°插枪+充电桩，车底阴影已去掉、点阵替代）；
         // 五段光影/未开特效用原来那张侧面插枪图（白色光泽+车底倒影）
         if isDots { return CarChargeImage.dots45 ?? CarChargeImage.plugged ?? CarImages.side }
@@ -2369,7 +2375,10 @@ struct ChargeCarAnim: View {
         return Prefs.isT5 ? "t5plugged" : "plugged"
     }
     /// 光帘款 S5 场景图（充电/未充电 × 深浅 4 张，带光柱背景与地面倒影）；
-    /// 已插枪未充电也用充电图（枪已插上），演示用充电图。T5 无此图走旧侧面图。
+    /// 已插枪未充电也用充电图（枪已插上），演示用充电图。
+    /// T5 没有场景图，不硬凑：透明 T5 车图直接压在同一套整页光帘上
+    /// （ChargeCurtainBg 两车型共用、全页覆盖），同舞台 218×122、
+    /// 同倒影口径，无矩形底、无黑色阴影块，深浅色自动跟随页面。
     private var sceneImg: UIImage? {
         guard fxStyle == "curtain", !Prefs.isT5 else { return nil }
         let on = fxOn || plugged
@@ -2412,8 +2421,12 @@ struct ChargeCarAnim: View {
                     .transition(.opacity)
             } else if let img {
                 // 五段/T5 透明侧面图放进与场景图同一舞台（218×122），
-                // 胎底落点与场景图一致，切换特效车不跳
+                // 胎底落点与场景图一致，切换特效/车型车不跳。
+                // T5 光帘款倒影与 S5 场景图同口径：贴胎底翻转渐隐，
+                // 深色略实、浅色略淡，不叠黑色地面阴影
                 let w: CGFloat = 218
+                let reflAlpha: Double = Prefs.isT5
+                    ? (scheme == .dark ? 0.52 : 0.34) : 0.40
                 VStack(spacing: 0) {
                     Image(uiImage: img).resizable().aspectRatio(contentMode: .fit)
                         .frame(width: w, height: 122 * 0.78, alignment: .bottom)
@@ -2422,9 +2435,9 @@ struct ChargeCarAnim: View {
                         .scaleEffect(x: 1, y: -1)
                         .frame(height: 122 * 0.22, alignment: .top)
                         .clipped()
-                        .mask(LinearGradient(colors: [.black.opacity(0.40), .clear],
+                        .mask(LinearGradient(colors: [.black.opacity(reflAlpha), .clear],
                                              startPoint: .top, endPoint: .bottom))
-                        .blur(radius: 1)
+                        .blur(radius: Prefs.isT5 ? 1.4 : 1)
                 }
                 .frame(width: w, height: 122, alignment: .top)
                 .id(variantKey)
@@ -3493,6 +3506,8 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.3.4", "2026-12-20",
+         "充电页 T5 同步。问题：充电页恢复 v1.2.6 时只核了 S5，T5 车友打开怕还是旧样子/串 S5 图。改法：T5 与 S5 同版式同特效——整页光帘全覆盖、百分比倒影、功率卡完全共用，只换 T5 自家车图（未插枪 T5 侧面图，充电/已插枪/演示 T5 带桩图，深浅色跟随页面）；T5 没有 S5 那套场景图，改透明车图直接压整页光帘，同舞台 218×122、贴胎底翻转倒影渐隐，无矩形底、无黑色阴影；任一 T5 图缺失只在 T5 两图间回退，绝不回退 S5 图。原理：背景/页眉/卡片本就是两车型共用代码，车型差异只在车图取图一处，收口后不会串图。其他功能未动。待实机确认：T5 充电/未充电/演示、深浅色、光帘/五段车图都是 T5 且倒影正常，充电整页光帘全覆盖、无黑阴影。"),
         ("v1.3.3", "2026-12-20",
          "三项一起改（含 v1.3.2 字体大小，旧包不用单独装）。\n一、小组件车图改底层。问题：车图和其他模块同一层级、互相挤占小组件里有限的位置，调大就盖住电量续航。改法照 Yard 定：车图放在所有模块最下方当底图，其他模块都能在车图上方显示，车图不能盖住其他模块；车图尺寸上限放宽到 240%，可以放大盖满小组件，只受画布边界限制。原理：渲染顺序车图先画、其余模块后画永远压在上方；重合校验把车图排除在外（只查不出界），其他模块之间仍不能重合。\n二、快捷按钮改小模块格子。问题：以前快捷按钮靠下方全局设置勾选排序，小/中/大共用一份、位置不好调。改法：有快捷按钮的小组件在「调节→快捷按钮」里多一个格子设置，有几个按钮就显示几个框（小号/胶囊 3 格，中号/大号/胎压 4 格，贴纸/票据 2 格），每个按钮是一个小模块——点一个格子，再点下方功能（锁车/空调/后备箱/寻车/车窗）就把功能放进格子，需要哪个添加哪个；功能已在别的格子里时两格自动交换位置；可清空留空格、位置保留。每个尺寸各自一份格子，旧全局顺序自动迁移不丢。原理：格子数组按尺寸存进模块配置，预览与桌面共用同一套解析，空格占位不画钮。\n三、充电页恢复 v1.2.6。问题：后面照参考图/Gemini 改的几版（光柱只右上、百分比细体放大与车重叠、深色实卡绿曲线、地面黑阴影）效果一言难尽。改法：整页恢复 v1.2.6 版式——续航 34pt、电量 64pt 粗体、车图 218×122 靠右、功率卡电蓝液态玻璃；只保留三处优化：充电时光柱铺满整个页面全覆盖（含底部导航栏区域，不再半截消失）、车模区域不叠黑色阴影（图内倒影保留、边缘羽化融进光柱）、左侧电量百分比倒影贴基线完整镜像钢蓝渐隐（百分号倒影一并露出）。原理：光柱全宽全高逐列绘制、底部保留亮度+辉光；倒影起点对齐数字基线、裁剪包含翻转后整段字形。其他功能未动。待实机确认：车图放大后电量/续航/按钮仍完整显示在车图上方；按钮格子添加/交换/清空保存后桌面生效；充电页整页光柱全覆盖、车图无黑阴影、百分比倒影完整。"),
         ("v1.3.2", "2026-12-20",
