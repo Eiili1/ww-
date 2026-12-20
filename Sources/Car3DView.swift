@@ -439,6 +439,8 @@ struct Car3DPage: View {
     @State private var graffitiNote = ""
     @State private var clearToken = 0
     @State private var demoParts = [Bool](repeating: false, count: 9) // 门4窗4后备箱1 演示
+    @State private var liveTask: Task<Void, Never>? // 本页实时刷新轮询
+    @Environment(\.scenePhase) private var scenePhase
 
     enum ConfirmKind: Identifiable {
         case lockToggle(door: Int?), window(Bool), trunk
@@ -510,6 +512,7 @@ struct Car3DPage: View {
         .navigationBarBackButtonHidden(true)
         .onAppear {
             state.immersive3D = true
+            startLiveRefresh()
             customExists = CustomCarImage.exists(isT5: Prefs.isT5)
             if photoImage == nil { photoImage = PhotoWrapStore.load() }
             if wrapIndex == WrapPattern.photoId && photoImage == nil {
@@ -533,7 +536,15 @@ struct Car3DPage: View {
                 }
             }
         }
-        .onDisappear { state.immersive3D = false }
+        .onDisappear {
+            state.immersive3D = false
+            liveTask?.cancel(); liveTask = nil
+        }
+        .onChange(of: scenePhase) { phase in
+            // 切后台停轮询，回前台恢复（与主页同口径）
+            if phase == .active { startLiveRefresh() }
+            else { liveTask?.cancel(); liveTask = nil }
+        }
         .overlay {
             // 自绘确认气泡：与场景视图同为全屏 ignoresSafeArea，
             // confirmPoint 直接用手势在 SCNView 内的本地坐标，
@@ -592,6 +603,22 @@ struct Car3DPage: View {
                        charging: car?.charging ?? false,
                        clearToken: clearToken, saveToken: saveToken,
                        partsOpen: effectiveParts)
+    }
+
+    /// 本页实时刷新：与空调/充电页同口径，停留在 3D 页时每 5 秒
+    /// 静默回读车况，离开/切后台立即停。此前本页不刷新、主页进
+    /// 子页又停轮询，停在 3D 页开门（S42 已上报为 1）车模永远
+    /// 停在进页那一刻的旧状态——联动数据链是通的，断在没人拉。
+    /// 云端是车辆上报缓存，实车动作后约 30 秒上报才到，车模
+    /// 跟随有这个固有延迟，不是秒级同步。
+    private func startLiveRefresh() {
+        liveTask?.cancel()
+        liveTask = Task {
+            while !Task.isCancelled {
+                await state.refresh(silent: true, quietFail: true)
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+            }
+        }
     }
 
     /// 部件开合真联动(2026-12-20 实车探针确认):四门 S42/S46/S43/S44、
