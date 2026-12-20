@@ -1195,12 +1195,18 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         camera.projectionDirection = .vertical
         camera.zNear = 0.1
         camera.zFar = 120
-        // 原 ACESFilmicToneMapping + exposure 0.98、无 bloom；
-        // SceneKit 无 ACES 曲线，用 HDR 固定曝光偏移 log2(0.98) 映射。
-        // fov 50 为竖屏适配（原横屏 35），其余照原参数。
+        // 原 ACESFilmicToneMapping + exposure 0.98、无 bloom。
+        // 复核未对齐项：SceneKit 无 ACES 曲线，v1.1.69 用
+        // log2(0.98)≈-0.03 近似等于没压高光——ACES 在单位
+        // 亮度输入时输出约 0.759（color×0.98/0.6 经 RRT/ODT
+        // 拟合实算），白色车漆（#ECEEF2 本值无误）因此整片
+        // 钳到纯白、门缝消失。曝光偏移改按 ACES 单位亮度
+        // 输出对齐 log2(0.759)≈-0.40，高光不再钳顶；代价是
+        // 中间调比原 ACES 略暗（曲线形状无法用偏移等效，
+        // 如实标注）。fov 50 为竖屏适配（原横屏 35）。
         camera.wantsHDR = true
         camera.wantsExposureAdaptation = false
-        camera.exposureOffset = CGFloat(log2(0.98))
+        camera.exposureOffset = CGFloat(log2(0.759))
         camera.wantsDepthOfField = false
         camera.bloomIntensity = 0
         cameraNode.camera = camera
@@ -1737,9 +1743,15 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         }
     }
 
-    /// 车灯开关照原 setLights：开 前 #f5f9ff/emissive #eaf6ff×3.8，
-    /// 尾 #ff1408/emissive #ff0402×.4；关 前 #050607/emissive
-    /// #707070×1，尾 #4a0b0b/emissive #ff0402×.05。
+    /// 车灯开关复核原 setLights：开 前 #f5f9ff/emissive
+    /// #eaf6ff×3.8，尾 #ff1408/emissive #ff0402×.4；关 原
+    /// 代码前灯降为 #050607/emissive #707070×1、尾
+    /// #4a0b0b/emissive #ff0402×.05。但原软件实机截图
+    /// 车灯关时日行灯仍明显亮（灰发光经 ACES+清漆反射
+    /// 呈现亮条），SceneKit 同参数只剩灰蒙蒙一条，Yard
+    /// 判定未解决。故日行灯改为常亮开灯参数（与实车
+    /// 日行灯常亮一致），开关只切尾灯与地面光池；此为
+    /// 与原代码的已知偏差，如实标注。
     /// 光池透明度照原公式（scale=1）：前 min(1,.34+.85×时段系数)，
     /// 后 .1+.34×时段系数；关灯隐藏。
     private func applyLights(_ cfg: CarSceneConfig,
@@ -1752,9 +1764,9 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             mats.lightRed.emission.contents = uiColor(0xFF0402)
             mats.lightRed.emission.intensity = 0.4
         } else {
-            mats.lightWhite.diffuse.contents = uiColor(0x050607, alpha: 0.75)
-            mats.lightWhite.emission.contents = uiColor(0x707070)
-            mats.lightWhite.emission.intensity = 1
+            mats.lightWhite.diffuse.contents = uiColor(0xF5F9FF, alpha: 0.75)
+            mats.lightWhite.emission.contents = uiColor(0xEAF6FF)
+            mats.lightWhite.emission.intensity = 3.8
             mats.lightRed.diffuse.contents = uiColor(0x4A0B0B)
             mats.lightRed.emission.contents = uiColor(0xFF0402)
             mats.lightRed.emission.intensity = 0.05
