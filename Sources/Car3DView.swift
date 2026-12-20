@@ -520,7 +520,7 @@ struct Car3DPage: View {
             GeometryReader { _ in
                 Color.clear
                     .frame(width: 1, height: 1)
-                    .position(x: confirmPoint.x, y: confirmPoint.y - 18)
+                    .position(x: confirmPoint.x, y: confirmPoint.y)
                     .popover(isPresented: Binding(
                         get: { confirm != nil },
                         set: { if !$0 { confirm = nil } }),
@@ -1653,7 +1653,9 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             if !windowSwipeFired, abs(dy) > 46, abs(dy) > abs(dx) * 1.6,
                partAt(panStartPoint) == "window" {
                 windowSwipeFired = true
-                callbacks.onWindowSwipe(dy > 0, point)
+                // 弹窗锚点用手势起始点（实际点在玻璃上的位置），
+                // 不能用滑动后的 point，否则箭头落到车门上
+                callbacks.onWindowSwipe(dy > 0, panStartPoint)
                 return
             }
             yaw = panStartYaw - dx * 0.008
