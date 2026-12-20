@@ -151,11 +151,16 @@ enum CarModelData {
         glass.specular.intensity = 0.35
         // 灯罩 §9：lamp_glass_smoke #353b44 透明.42 / 灯玻璃 #dde8f5 透明.24
         // 两类并入一类取中间值
-        let lampGlass = pbr(0x4D5766, rough: 0.06, metal: 0.15, alpha: 0.28,
-                            clearCoat: 1, clearCoatRough: 0.04)
+        // v1.1.68 追加：前灯罩灰蒙蒙不透——深灰 diffuse+金属+
+        // 清漆1+dualLayer 双层把灯组盖住。改浅烟晶、alpha 0.12、
+        // 去金属、清漆减到 0.3、单层、反射压低，日行灯透出来。
+        let lampGlass = pbr(0x8FA3B5, rough: 0.10, metal: 0, alpha: 0.12,
+                            clearCoat: 0.3, clearCoatRough: 0.10)
         lampGlass.isDoubleSided = false
         lampGlass.writesToDepthBuffer = false
-        lampGlass.transparencyMode = .dualLayer
+        lampGlass.transparencyMode = .singleLayer
+        lampGlass.reflective.intensity = 0.20
+        lampGlass.specular.intensity = 0.35
         let blackRoof = pbr(0x08090B, rough: 0.34, metal: 0)
         blackRoof.reflective.intensity = 0.25
         blackRoof.specular.intensity = 0.35
