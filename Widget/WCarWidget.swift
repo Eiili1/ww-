@@ -353,6 +353,7 @@ struct WCarWidgetView: View {
                     .foregroundColor(ink2)
                     .lineLimit(1)
             }
+            .frame(width: isSmall ? 58 : nil, alignment: .leading)
             Spacer(minLength: 0)
             // 用户自制车图（3D 页皮肤/涂鸦保存，App Group）按车型优先
             if let img = CustomCarImage.load(isT5: Prefs.isT5)
@@ -361,11 +362,14 @@ struct WCarWidgetView: View {
                 Image(uiImage: img)
                     .resizable()
                     .scaledToFit()
-                    .frame(width: isSmall ? 66 : (isMedium ? 136 : 148),
-                           height: isSmall ? 42 : (isMedium ? 51 : 59))
-                    // 车图恢复以前默认尺寸位置（scaledToFit 等比不裁切），
-                    // 轮底与电量条留间隙不重合
-                    .offset(y: isSmall ? 3 : (isMedium ? 4 : 5))
+                    // 小号用 v1.1.58 大尺寸（视觉 88×52）但布局框收窄+
+                    // 右移，不挤压左侧电量/续航；中号 184×66 右移贴右；
+                    // scaledToFit 等比，整车完整不裁剪
+                    .frame(width: isSmall ? 76 : (isMedium ? 184 : 148),
+                           height: isSmall ? 52 : (isMedium ? 66 : 59))
+                    .scaleEffect(isSmall ? 88.0 / 76.0 : 1)
+                    .offset(x: isSmall ? 9 : (isMedium ? 16 : 0),
+                            y: isSmall ? 3 : (isMedium ? 4 : 5))
             }
         }
     }

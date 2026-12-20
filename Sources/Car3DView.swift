@@ -1220,6 +1220,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     private var graffitiNode = SCNNode()
     private var photoDecals: [SCNNode] = []
     private var photoDecalVersion = -1
+    private var photoDecalKey = ""
     private var panStartPhotoX: Double = 0
     private var panStartPhotoY: Double = 0
     private var pinchStartPhotoScale: Double = 1
@@ -1655,48 +1656,156 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         updatePhotoDecals(cfg)
     }
 
-    /// 自选图整图贴片：左右侧面各一张完整图，位置/大小可调
+    /// 自选图投影贴合：固定贴合车身侧面轮廓的弯曲网格，
+    /// 图片在轮廓内移动/缩放，不再是悬空方块平面。
     private func buildPhotoDecals() {
         for side: Float in [1, -1] {
-            let plane = SCNPlane(width: 2.6, height: 1.0)
+            let geo = Self.sideDecalGeometry(side: side)
             let mat = SCNMaterial()
             mat.lightingModel = .physicallyBased
-            mat.roughness.contents = 0.45
+            mat.roughness.contents = 0.42
             mat.metalness.contents = 0.0
-            mat.isDoubleSided = false
-            plane.materials = [mat]
-            let node = SCNNode(geometry: plane)
+            mat.isDoubleSided = true
+            mat.diffuse.wrapS = .clamp
+            mat.diffuse.wrapT = .clamp
+            geo.materials = [mat]
+            let node = SCNNode(geometry: geo)
             node.name = "photoDecal"
-            node.position = SCNVector3(-0.1, 0.72, side * 0.98)
-            if side < 0 { node.eulerAngles.y = .pi }
             node.isHidden = true
+            node.renderingOrder = 2
             scene.rootNode.addChildNode(node)
             photoDecals.append(node)
+        }
+    }
+
+    /// 侧面网格：x 车长、y 车高，z 按车身曲面收分（腰线/裙边/两端内收），
+    /// 贴在车漆外 1.2cm，避免悬空与穿模。
+    private static func sideDecalGeometry(side: Float) -> SCNGeometry {
+        let nx = 40, ny = 18
+        let x0: Float = -2.42, x1: Float = 2.42
+        let y0: Float = 0.16, y1: Float = 1.34
+        var pos: [SCNVector3] = []
+        var nor: [SCNVector3] = []
+        var uv: [CGPoint] = []
+        for j in 0...ny {
+            let v = Float(j) / Float(ny)
+            let y = y0 + (y1 - y0) * v
+            for i in 0...nx {
+                let u = Float(i) / Float(nx)
+                let x = x0 + (x1 - x0) * u
+                // 车身半宽轮廓：中段最宽，腰线以上与裙边以下内收，
+                // 车头车尾两端再内收，贴合曲面
+                let heightProfile: Float
+                if y < 0.30 { heightProfile = 0.84 + (y - 0.16) / 0.14 * 0.07 }
+                else if y < 0.78 { heightProfile = 0.91 + (y - 0.30) / 0.48 * 0.045 }
+                else if y < 1.04 { heightProfile = 0.955 - (y - 0.78) / 0.26 * 0.10 }
+                else { heightProfile = 0.855 - (y - 1.04) / 0.30 * 0.16 }
+                let endTaper = min(1, max(0.55, (2.42 - abs(x)) / 0.85))
+                let z = side * (heightProfile * (0.72 + 0.28 * endTaper) + 0.012)
+                pos.append(SCNVector3(x, y, z))
+                nor.append(SCNVector3(0, 0, side))
+                // 另一侧镜像 UV，保证从该侧看图不反
+                uv.append(CGPoint(x: CGFloat(side > 0 ? u : 1 - u),
+                                  y: CGFloat(1 - v)))
+            }
+        }
+        var idx: [Int32] = []
+        for j in 0..<ny {
+            for i in 0..<nx {
+                let a = Int32(j * (nx + 1) + i)
+                let b = a + 1
+                let c = a + Int32(nx + 1)
+                let d = c + 1
+                if side > 0 { idx += [a, c, b, b, c, d] }
+                else { idx += [a, b, c, b, d, c] }
+            }
+        }
+        let sources = [
+            SCNGeometrySource(vertices: pos),
+            SCNGeometrySource(normals: nor),
+            SCNGeometrySource(textureCoordinates: uv),
+        ]
+        let element = SCNGeometryElement(indices: idx, primitiveType: .triangles)
+        return SCNGeometry(sources: sources, elements: [element])
+    }
+
+    /// 把自选图按车身侧面轮廓裁剪合成透明贴图：
+    /// 画布对应 x∈[-2.42,2.42]、y∈[0.16,1.34]，
+    /// 只保留下车身（腰线以下、避开轮拱）内的图，其余透明，
+    /// 图外露出原车漆，不再有方形边框悬在车外。
+    private static func clippedPhotoTexture(_ img: UIImage,
+                                            centerX: Double, centerY: Double,
+                                            scale: Double,
+                                            isT5: Bool) -> UIImage? {
+        let W: CGFloat = 1452, H: CGFloat = 354 // 4.84m × 1.18m，300px/m
+        let fmt = UIGraphicsImageRendererFormat()
+        fmt.scale = 1
+        fmt.opaque = false
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: W, height: H),
+                                               format: fmt)
+        // 米 → 画布像素（y 向上为正，画布 y 向下）
+        func px(_ x: Double) -> CGFloat { CGFloat((x + 2.42) / 4.84) * W }
+        func py(_ y: Double) -> CGFloat { CGFloat((1.34 - y) / 1.18) * H }
+        return renderer.image { ctx in
+            let cg = ctx.cgContext
+            // 车身侧面轮廓（下车身）：腰线、车头车尾、裙边、双轮拱
+            let belt: Double = isT5 ? 1.10 : 1.04
+            let path = CGMutablePath()
+            path.move(to: CGPoint(x: px(2.38), y: py(0.42)))
+            path.addQuadCurve(to: CGPoint(x: px(2.30), y: py(0.76)),
+                              control: CGPoint(x: px(2.42), y: py(0.62)))
+            path.addQuadCurve(to: CGPoint(x: px(1.55), y: py(belt - 0.06)),
+                              control: CGPoint(x: px(2.05), y: py(0.94)))
+            path.addLine(to: CGPoint(x: px(-1.70), y: py(belt)))
+            path.addQuadCurve(to: CGPoint(x: px(-2.36), y: py(0.78)),
+                              control: CGPoint(x: px(-2.18), y: py(belt - 0.02)))
+            path.addQuadCurve(to: CGPoint(x: px(-2.40), y: py(0.44)),
+                              control: CGPoint(x: px(-2.42), y: py(0.60)))
+            path.addLine(to: CGPoint(x: px(-2.22), y: py(0.30)))
+            // 后轮拱（轮心 x≈-1.55，半径 0.40）
+            path.addLine(to: CGPoint(x: px(-1.95), y: py(0.30)))
+            path.addArc(center: CGPoint(x: px(-1.55), y: py(0.30)),
+                        radius: px(-1.15) - px(-1.55),
+                        startAngle: .pi, endAngle: 0, clockwise: true)
+            path.addLine(to: CGPoint(x: px(1.12), y: py(0.28)))
+            // 前轮拱（轮心 x≈1.52，半径 0.40）
+            path.addArc(center: CGPoint(x: px(1.52), y: py(0.30)),
+                        radius: px(1.92) - px(1.52),
+                        startAngle: .pi, endAngle: 0, clockwise: true)
+            path.addLine(to: CGPoint(x: px(2.24), y: py(0.30)))
+            path.closeSubpath()
+            cg.addPath(path)
+            cg.clip()
+            // 整图等比放进 2.7×0.95m 框内（contain），拖动改中心、捏合改大小
+            let aspect = img.size.width / max(1, img.size.height)
+            var wM = 2.7 * scale
+            var hM = wM / Double(aspect)
+            if hM > 0.95 * scale {
+                hM = 0.95 * scale
+                wM = hM * Double(aspect)
+            }
+            let rect = CGRect(x: px(centerX - wM / 2), y: py(centerY + hM / 2),
+                              width: px(centerX + wM / 2) - px(centerX - wM / 2),
+                              height: py(centerY - hM / 2) - py(centerY + hM / 2))
+            img.draw(in: rect)
         }
     }
 
     private func updatePhotoDecals(_ cfg: CarSceneConfig) {
         let show = cfg.wrapIndex == WrapPattern.photoId
         for node in photoDecals { node.isHidden = !show }
-        guard show else { return }
-        if photoDecalVersion != cfg.photoVersion,
-           let img = PhotoWrapStore.load() {
-            photoDecalVersion = cfg.photoVersion
-            let aspect = max(0.3, min(4.0, img.size.width / max(1, img.size.height)))
-            for node in photoDecals {
-                if let plane = node.geometry as? SCNPlane {
-                    plane.width = 2.6
-                    plane.height = min(1.15, 2.6 / aspect)
-                    plane.materials.first?.diffuse.contents = img
-                }
-            }
-        }
-        for (i, node) in photoDecals.enumerated() {
-            let side: Float = i == 0 ? 1 : -1
-            node.position = SCNVector3(Float(cfg.photoX), Float(cfg.photoY),
-                                       side * 0.98)
-            let sc = Float(cfg.photoScale)
-            node.scale = SCNVector3(sc, sc, sc)
+        guard show, let img = PhotoWrapStore.load() else { return }
+        let key = "\(cfg.photoVersion)|\(Prefs.isT5)|"
+            + String(format: "%.3f|%.3f|%.3f",
+                     cfg.photoX, cfg.photoY, cfg.photoScale)
+        guard key != photoDecalKey else { return }
+        photoDecalKey = key
+        photoDecalVersion = cfg.photoVersion
+        guard let tex = Self.clippedPhotoTexture(
+            img, centerX: cfg.photoX, centerY: cfg.photoY,
+            scale: cfg.photoScale, isT5: Prefs.isT5) else { return }
+        for node in photoDecals {
+            node.geometry?.materials.first?.diffuse.contents = tex
         }
     }
 
