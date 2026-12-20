@@ -365,15 +365,15 @@ struct WCarWidgetView: View {
                     // 车图宽高比约 1.89：中号旧框 184×66 里实际车宽
                     // 只有约 124、居中留白显太靠左，右移 16 又有裁右
                     // 风险。改适中尺寸贴右：小号布局框 76、视觉放大
-                    // 到约 82 宽右移 5（右端只进 14 内边距 8，不裁右、
+                    // 到约 82 宽右移 1（v1.1.62 左移一点，右端不裁右、
                     // 左端不压 58 宽数据区）；中号框收至 132×66，
-                    // 实际车宽约 124 由 Spacer 推贴右再右移 5，整车
+                    // 实际车宽约 124 由 Spacer 推贴右再右移 5、下移 8，整车
                     // 完整不裁右。scaledToFit 等比不拉伸。
                     .frame(width: isSmall ? 76 : (isMedium ? 132 : 148),
                            height: isSmall ? 52 : (isMedium ? 66 : 59))
                     .scaleEffect(isSmall ? 82.0 / 76.0 : 1)
-                    .offset(x: isSmall ? 5 : (isMedium ? 5 : 0),
-                            y: isSmall ? 3 : (isMedium ? 4 : 5))
+                    .offset(x: isSmall ? 1 : (isMedium ? 5 : 0),
+                            y: isSmall ? 3 : (isMedium ? 8 : 5))
             }
         }
     }
