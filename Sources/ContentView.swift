@@ -706,6 +706,7 @@ struct VehiclePage: View {
     // 主页双风格：0=现行大数字，1=旧版卡片（Yard 2026-12-18 要求加回）
     @AppStorage("homeStyle") private var homeStyle = 0
     @State private var lockChoice = false  // 锁状态过期时明确选锁/解锁
+    @State private var trunkChoice = false  // 后备箱云端无状态字段，明确选开/关不取反
     @State private var confirmAnchor = ""  // 确认弹窗锚哪个按钮 lock/window/trunk
     @State private var countedBottomFeedback = false  // 本页已计入底部反馈计数（防重复加减）
     var body: some View {
@@ -808,6 +809,51 @@ struct VehiclePage: View {
                 }
             }
             Button { lockChoice = false } label: {
+                Text("取消").font(.caption).foregroundColor(Theme.ink3)
+                    .frame(maxWidth: .infinity)
+            }
+        }
+        .padding(14)
+        .frame(width: 252)
+        .presentationCompactAdaptation(.popover)
+    }
+
+    /// 后备箱明确选择弹窗：云端车况没有后备箱状态字段，显示的已开/已关
+    /// 只是本机上次下发值，手动开关后就与实车不一致。以前点按按显示取反，
+    /// 显示错时发的是反方向（关已关的/开已开的），车没动静看着像功能坏了
+    /// （T5 车友反馈后备箱没法用）。改明确选开/关，与锁车过期同口径。
+    private var trunkChoicePopover: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("后备箱")
+                .font(.subheadline.weight(.semibold))
+                .foregroundColor(Theme.ink)
+            Text("云端读不到后备箱状态，显示的\(state.trunkOpen == true ? "已开" : "已关")是本机记录，手动开关后可能不准。请直接选要执行的操作，并确认车后无障碍物。")
+                .font(.caption).foregroundColor(Theme.ink3)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 10) {
+                Button {
+                    trunkChoice = false
+                    Task { await state.operate(.trunk(open: true)) }
+                } label: {
+                    Text("开后备箱")
+                        .font(.body.weight(.semibold)).foregroundColor(.white)
+                        .frame(maxWidth: .infinity).padding(.vertical, 10)
+                        .background(Theme.socLow,
+                                    in: RoundedRectangle(cornerRadius: 10))
+                }
+                Button {
+                    trunkChoice = false
+                    Task { await state.operate(.trunk(open: false)) }
+                } label: {
+                    Text("关后备箱")
+                        .font(.body.weight(.semibold))
+                        .foregroundColor(Theme.ink)
+                        .frame(maxWidth: .infinity).padding(.vertical, 10)
+                        .background(Theme.tile,
+                                    in: RoundedRectangle(cornerRadius: 10))
+                }
+            }
+            Button { trunkChoice = false } label: {
                 Text("取消").font(.caption).foregroundColor(Theme.ink3)
                     .frame(maxWidth: .infinity)
             }
@@ -1422,12 +1468,11 @@ struct VehiclePage: View {
                           color: state.trunkOpen == true ? Theme.mint : Theme.ink,
                           scale: 1.15)
             } action: {
-                confirmAnchor = "trunk"
-                confirm = .trunk(open: !(state.trunkOpen ?? false))
+                trunkChoice = true
             }
-            .popover(isPresented: confirmBinding("trunk"),
+            .popover(isPresented: $trunkChoice,
                      arrowEdge: .bottom) {
-                confirmPopover
+                trunkChoicePopover
             }
             roundBtn(title: "寻车", sub: "", icon: "speaker.wave.2.fill", on: false) {
                 Task { await state.operate(.find) }
@@ -1859,6 +1904,8 @@ struct ChargeContentView: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
                     Text(value).font(.system(size: 56, weight: .bold))
+                        .contentTransition(.numericText())
+                        .animation(.easeInOut(duration: 0.6), value: value)
                     Text(unit).font(.system(size: 20, weight: .medium))
                         .foregroundColor(Theme.ink3)
                 }
@@ -1877,6 +1924,8 @@ struct ChargeContentView: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
                     Text(intText(displaySoc)).font(.system(size: 56, weight: .bold))
+                        .contentTransition(.numericText())
+                        .animation(.easeInOut(duration: 0.6), value: intText(displaySoc))
                     Text("%").font(.system(size: 20, weight: .medium))
                         .foregroundColor(Theme.ink3)
                 }
@@ -2135,6 +2184,7 @@ struct PulsingGreenDot: View {
 /// 充电时填充从当前电量往前涨约 18 个百分点（封顶 100%）再退回当前电量，循环往返；
 /// 实时刷新拿到新电量后起点自动跟随上移。未充电静止，只显示真实电量不假装在充。
 struct ChargeBatteryIcon: View {
+    @Environment(\.colorScheme) private var scheme
     var soc: Double
     var charging: Bool
 
@@ -2157,10 +2207,34 @@ struct ChargeBatteryIcon: View {
                     RoundedRectangle(cornerRadius: 4)
                         .stroke(Theme.ink2, lineWidth: 1.4)
                         .frame(width: 26, height: 14)
+                    // 填充色跟随电量五段（与背景/点阵同色），充电时一道
+                    // 高光在填充内缓慢扫过表示能量流入；未充电静止灰色
                     RoundedRectangle(cornerRadius: 2.5)
-                        .fill(charging ? Theme.mint : Theme.ink2)
+                        .fill(charging ? ChargeStage.accentSmooth(soc: soc, scheme: scheme)
+                                       : Theme.ink2)
                         .frame(width: max(0, (26 - 4) * shown), height: 14 - 4)
                         .padding(.leading, 2)
+                        .overlay(alignment: .leading) {
+                            if charging {
+                                let sweep = ctx.date.timeIntervalSinceReferenceDate
+                                    .truncatingRemainder(dividingBy: 1.8) / 1.8
+                                RoundedRectangle(cornerRadius: 2)
+                                    .fill(Color.white.opacity(0.55))
+                                    .frame(width: 5, height: 14 - 4)
+                                    .blur(radius: 2)
+                                    .offset(x: 2 + (26 - 4) * shown * sweep - 2.5)
+                                    .mask(RoundedRectangle(cornerRadius: 2.5)
+                                        .frame(width: max(0, (26 - 4) * shown),
+                                               height: 14 - 4)
+                                        .padding(.leading, 2))
+                            }
+                        }
+                    if charging {
+                        Image(systemName: "bolt.fill")
+                            .font(.system(size: 8, weight: .bold))
+                            .foregroundColor(.white)
+                            .frame(width: 26, height: 14)
+                    }
                 }
                 RoundedRectangle(cornerRadius: 1.5)
                     .fill(Theme.ink2)
@@ -2302,7 +2376,10 @@ struct ChargeDotMatrix: View {
                         let dist = sqrt(u * u * 0.8 + pow(v - 0.42, 2) * 2.2)
                         if dist > 1.12 { continue }
                         let edge = pow(max(0, 1 - dist / 1.12), 0.9)
-                        let alpha = 0.42 * edge * breathe
+                        // 每点相位错开的微闪（幅度小，不成波纹扩散）
+                        let shimmer = 0.88 + 0.12 * sin(t * 2 * .pi / 3.7
+                                                        + Double(r * 7 + c * 3))
+                        let alpha = 0.42 * edge * breathe * shimmer
                         if alpha < 0.01 { continue }
                         // 软点：大而淡的晕+小芯，融进辉光不像珠子排队
                         let halo = dot * 2.6
@@ -2544,6 +2621,45 @@ struct ChargeDetailPage: View {
     }
 }
 
+/// 空调气流带：三条正弦柔光带横向流动（Canvas+TimelineView），
+/// 只在空调真开时显示，低透明度不抢数字。
+struct AcAirflow: View {
+    var color: Color
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30)) { ctx in
+            Canvas { gc, size in
+                let t = ctx.date.timeIntervalSinceReferenceDate
+                for i in 0..<3 {
+                    let baseY = size.height * (0.28 + 0.22 * Double(i))
+                    let amp = 5.0 + 2.0 * Double(i)
+                    let speed = 1.6 + 0.5 * Double(i)
+                    var path = Path()
+                    let steps = 40
+                    for k in 0...steps {
+                        let u = Double(k) / Double(steps)
+                        let x = size.width * u
+                        let y = baseY + amp * sin(u * 5.2 - t * speed
+                                                  + Double(i) * 1.7)
+                        if k == 0 { path.move(to: CGPoint(x: x, y: y)) }
+                        else { path.addLine(to: CGPoint(x: x, y: y)) }
+                    }
+                    // 两端渐隐：用水平渐变描边
+                    gc.stroke(path,
+                              with: .linearGradient(
+                                Gradient(colors: [.clear,
+                                                  color.opacity(0.30 - 0.07 * Double(i)),
+                                                  .clear]),
+                                startPoint: .zero,
+                                endPoint: CGPoint(x: size.width, y: 0)),
+                              style: StrokeStyle(lineWidth: 7 - Double(i),
+                                                 lineCap: .round))
+                }
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
 // MARK: - 空调页
 // 重构：去顶部车模图，只剩「温度」+「方向盘与座椅」两张融合卡；
 // 档位行压成单行，横滑（横向占优）才调档，竖滑页面 / 点按都不触发，防误触。
@@ -2659,9 +2775,28 @@ struct AcPage: View {
 
     /// 温度卡（保留之前样式）：设定温度小字、27℃ 大数字左、-/+ 圆钮右、
     /// 车内/车外、实时刷新绿点、开空调/一键降窗双钮并排；实色卡不用玻璃
+    /// 空调启动动画色：制冷蓝 / 适中薄荷 / 制热橙，随设定温度走
+    private var acFlowColor: Color {
+        if state.acTemp <= 22 { return Color(red: 0.16, green: 0.55, blue: 0.95) }
+        if state.acTemp >= 27 { return Color(red: 0.95, green: 0.50, blue: 0.16) }
+        return Theme.mint
+    }
     private func tempCard(_ car: CarState) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("设定温度").font(.subheadline).foregroundColor(Theme.ink3)
+            HStack(spacing: 6) {
+                Text("设定温度").font(.subheadline).foregroundColor(Theme.ink3)
+                if car.acOn == true {
+                    // 空调开着：风扇持续转动（只在真开时转，不冒充）
+                    TimelineView(.animation(minimumInterval: 1.0 / 30)) { ctx in
+                        Image(systemName: "fan.fill")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundColor(acFlowColor)
+                            .rotationEffect(.degrees(
+                                ctx.date.timeIntervalSinceReferenceDate * 240))
+                    }
+                    Text("运行中").font(.caption2).foregroundColor(acFlowColor)
+                }
+            }
             HStack(alignment: .center, spacing: 12) {
                 HStack(alignment: .firstTextBaseline, spacing: 3) {
                     Text("\(state.acTemp)")
@@ -2676,6 +2811,17 @@ struct AcPage: View {
                     roundStep("plus") { adjustTemp(1) }
                 }
             }
+            .background(alignment: .leading) {
+                // 空调启动气流带：开空调后温度数字后三条柔光带缓慢流动，
+                // 关空调即消失；颜色随设定温度（冷蓝/适中薄荷/热橙）
+                if car.acOn == true {
+                    AcAirflow(color: acFlowColor)
+                        .frame(width: 230, height: 84)
+                        .offset(x: -8)
+                        .transition(.opacity)
+                }
+            }
+            .animation(.easeInOut(duration: 0.6), value: car.acOn)
             Text("车内 \(tempText(car.insideTemp)) · 车外 \(tempText(car.outsideTemp))")
                 .font(.subheadline).foregroundColor(Theme.ink3)
             HStack(spacing: 5) {
@@ -3172,6 +3318,8 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.1.83", "2026-12-20",
+         "三项。\n一、充电动画优化：电池图标填充色改跟随电量五段（与背景光影/点阵同色，不再永远薄荷绿），充电时一道高光在填充内扫过+闪电标记；车底点阵加每点相位错开的微闪（幅度小、不成波纹，仍接近静止）；续航与百分比数字变化改滚动过渡。未充电全部静止，不假装在充。\n二、空调启动动画：空调真开时设定温度旁风扇持续转动+「运行中」，温度数字后三条柔光气流带缓慢流动，颜色随设定温度（22℃以下制冷蓝、适中薄荷、27℃以上制热橙）；关空调即消失。原理：只认云端回读的空调开关，动画不冒充状态。\n三、T5 车友反馈后备箱开关没法用。查明：后备箱指令 CMD=20 编码无误（官方 SDK 映射+北京汽车 App 尾门调用双核实），问题在状态——云端车况没有后备箱字段，软件显示的已开/已关只是本机上次下发值，手动开关后就与实车不一致；以前主页点后备箱按显示取反，显示错时发的是反方向，车没动静看着像坏了。改法：主页点后备箱改弹明确选择（开后备箱/关后备箱/取消，锚定按钮、注明状态读不到），与锁车过期同口径，不再取反猜方向；小组件后备箱仍按显示切换，状态不对时先在软件里明确选一次纠正。回执仍如实显示（上电被拒 CR=259 等会明示）。待 T5 车友实机确认：明确选开/关后尾门动作与回执。"),
         ("v1.1.82", "2026-12-20",
          "新增五款小组件样式（Yard 参考图），在「更多→桌面小组件→外观→样式」里选：胶囊（中号，图标+文字胶囊钮+点阵电量条）、斜切渐变（小号，右下薄荷斜面+续航充足提示）、票据（中号，齿孔虚线分栏+已锁车印章+胎压）、胎压面板（大号，深绿俯视车形四轮胎压+右侧状态卡）、贴纸（小号，锁车胶囊签+贴纸感车图+胎压）。改法：样式选择存共享快照，尺寸匹配才启用对应布局、尺寸对不上自动回经典款；数据、快捷按钮意图、回执让位与经典款同一套，不另造状态。原理：同一份车况快照换排版，状态真假口径不变。待实机确认：五款各自尺寸下整车完整不裁、按钮可点、回执显示正常。"),
         ("v1.1.81", "2026-12-20",
