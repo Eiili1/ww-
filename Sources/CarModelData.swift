@@ -68,13 +68,13 @@ enum CarModelData {
     /// 底色/金属/粗糙/清漆由车漆 preset×膜面质感在页面层套用；
     /// 金属漆片法线用程序化噪声图 repeat 28（原 flake_normal.webp 等价自生成）。
     static func paintMaterial() -> SCNMaterial {
-        let m = pbr(0xECEEF2, rough: 0.28, metal: 0.20,
-                    clearCoat: 1, clearCoatRough: 0.06, envIntensity: 1.25)
-        m.normal.contents = flakeNormalImage()
-        m.normal.intensity = 0.12
+        // 图一版（v1.1.32）车漆：非金属漫反射白底 rough0.27 + 清漆，
+        // 靠 multiply/底色换色。金属漆+灯箱亮带环境图会把浅色车漆
+        // 打成镜面纯白、门缝消失（v1.1.63/64 实测），故不用金属、
+        // 不用漆片法线、不调 reflective。
+        let m = pbr(0xF5F7FA, rough: 0.27, metal: 0,
+                    clearCoat: 1, clearCoatRough: 0.05)
         m.diffuse.wrapS = .repeat; m.diffuse.wrapT = .repeat
-        m.normal.wrapS = .repeat; m.normal.wrapT = .repeat
-        m.normal.contentsTransform = SCNMatrix4MakeScale(28, 28, 1)
         return m
     }
 
@@ -119,17 +119,16 @@ enum CarModelData {
     static func studioMaterials() -> StudioMaterials {
         let paint = paintMaterial()
         // 卡钳 §7：metal.65 rough.24 clearcoat.85，只换色
-        let caliper = pbr(0x2FBF5F, rough: 0.24, metal: 0.65, clearCoat: 0.85)
+        let caliper = pbr(0x4DB82E, rough: 0.30, metal: 0.2)
         // 轮毂 §7：默认枪灰锻造
-        let wheel = pbr(0x454C59, rough: 0.22, metal: 0.90)
+        let wheel = pbr(0x292E36, rough: 0.30, metal: 0.75)
         // 前灯 §8：rough.12 metal.1 clearcoat1，开关改色/自发光
-        let lightWhite = pbr(0xEBF5FF, rough: 0.15, metal: 0.1,
-                             clearCoat: 1)
+        // 日行灯图一版：PBR 自发光光导（旧 10 类），不是 constant
+        // 常亮、且写深度；constant+不写深度时被灯座/灯罩压住不亮。
+        let lightWhite = pbr(0xEBF5FF, rough: 0.15, metal: 0.1)
         lightWhite.emission.contents = UIColor(red: 0.88, green: 0.93,
                                                blue: 1, alpha: 1)
-        lightWhite.emission.intensity = 3.6
-        lightWhite.lightingModel = .constant
-        lightWhite.writesToDepthBuffer = false
+        lightWhite.emission.intensity = 2.6
         // 尾灯 §8：rough.15
         let lightRed = pbr(0x8C0808, rough: 0.20, metal: 0.1)
         lightRed.emission.contents = UIColor(red: 0.90, green: 0.05,
@@ -137,14 +136,14 @@ enum CarModelData {
         lightRed.emission.intensity = 1.9
         // 玻璃 §9：隐私玻璃 level60，色 #161a24↔#04050a 插值≈#0B0E14，
         // opacity .3+.62×.6=.67，envInt 2.2，depthWrite 关
-        let glass = pbr(0x0A0F14, rough: 0.05, metal: 0.02, alpha: 0.45,
-                        clearCoat: 1, clearCoatRough: 0.04, envIntensity: 0.85)
+        let glass = pbr(0x0A0F14, rough: 0.05, alpha: 0.45,
+                        clearCoat: 1, clearCoatRough: 0.04)
         glass.isDoubleSided = false
         glass.writesToDepthBuffer = false
         glass.transparencyMode = .dualLayer
         // 灯罩 §9：lamp_glass_smoke #353b44 透明.42 / 灯玻璃 #dde8f5 透明.24
         // 两类并入一类取中间值
-        let lampGlass = pbr(0x20262E, rough: 0.06, metal: 0.15, alpha: 0.12,
+        let lampGlass = pbr(0x4D5766, rough: 0.06, metal: 0.15, alpha: 0.28,
                             clearCoat: 1, clearCoatRough: 0.04)
         lampGlass.isDoubleSided = false
         lampGlass.writesToDepthBuffer = false
@@ -157,16 +156,15 @@ enum CarModelData {
             4: lightRed,
             5: caliper,
             6: wheel,
-            7: pbr(0x1B1D20, rough: 0.90, metal: 0.02),   // 胎面 §7
-            8: pbr(0x101216, rough: 0.58, metal: 0.18,    // 黑件/底盘 §9
-                   clearCoat: 0.25, envIntensity: 0.45),
-            9: pbr(0x0B0D12, rough: 0.12, metal: 0.35, clearCoat: 1), // 黑顶/亚克力
-            10: pbr(0xE6ECF5, rough: 0.10, metal: 0.98),  // 镀铬/车标
-            11: pbr(0x424242, rough: 0.60),               // 座椅（原色 0.259）
-            12: pbr(0x232326, rough: 0.65),               // 内饰黑/后备箱
-            13: pbr(0x55606B, rough: 0.60, metal: 0.74),  // 灰金属/灯座
-            14: pbr(0xADB3B8, rough: 0.32, metal: 0.70),  // 刹车盘
-            15: pbr(0xBFC0C7, rough: 0.35, metal: 0.40),  // 充电口盖/牌板
+            7: pbr(0x090A0B, rough: 0.62),                // 黑饰件/轮胎（图一 2 类）
+            8: pbr(0x090A0B, rough: 0.62),                // 黑件/底盘/灯座（图一 2 类）
+            9: pbr(0x08090B, rough: 0.16, metal: 0.2),    // 黑顶/亚克力黑（图一 14 类）
+            10: pbr(0xC7D1DB, rough: 0.18, metal: 0.9),   // 镀铬/车标（图一 3 类）
+            11: pbr(0x6B6963, rough: 0.60),               // 内饰座椅（图一 7 类）
+            12: pbr(0x242426, rough: 0.65),               // 内饰深色（图一 8 类）
+            13: pbr(0x9EA8B3, rough: 0.30, metal: 0.7),   // 内饰金属/窗框银饰（图一 9/13 类）
+            14: pbr(0x8C949E, rough: 0.32, metal: 0.7),   // 刹车盘（图一 13 类）
+            15: pbr(0xBFC4CC, rough: 0.35, metal: 0.4),   // 充电口盖/牌板（图一 12 类）
         ]
         return StudioMaterials(paint: paint, caliper: caliper, wheel: wheel,
                                lightWhite: lightWhite, lightRed: lightRed,

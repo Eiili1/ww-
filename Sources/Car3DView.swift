@@ -1198,8 +1198,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         camera.zNear = 0.1
         camera.zFar = 120
         camera.wantsHDR = true
-        camera.exposureOffset = -0.85
-        camera.bloomIntensity = 0.0
+        camera.bloomIntensity = 0.03
         camera.bloomThreshold = 1.0
         camera.bloomBlurRadius = 4
         cameraNode.camera = camera
@@ -1269,13 +1268,13 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         let ambient = SCNLight()
         ambient.type = .ambient
         ambient.color = uiColor(0xFFFFFF)
-        ambient.intensity = 110
+        ambient.intensity = 430
         ambientLight.light = ambient
         scene.rootNode.addChildNode(ambientLight)
 
         let main = SCNLight()
         main.type = .directional
-        main.intensity = 400
+        main.intensity = 940
         mainLight.light = main
         mainLight.position = SCNVector3(5, 8, 4)
         mainLight.look(at: SCNVector3(0, 0, 0))
@@ -1283,14 +1282,14 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
 
         let fill = SCNLight()
         fill.type = .omni
-        fill.intensity = 110
+        fill.intensity = 260
         fillLight.light = fill
         fillLight.position = SCNVector3(-6, 3, -5)
         scene.rootNode.addChildNode(fillLight)
 
         let rim = SCNLight()
         rim.type = .directional
-        rim.intensity = 170
+        rim.intensity = 520
         rim.color = uiColor(0xFFFFFF)
         rimLight.light = rim
         rimLight.position = SCNVector3(-7, 4, -6)
@@ -1301,24 +1300,26 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     private func applyLightEnv(_ env: StudioLightEnv) {
         // 主/辅光色强（§6 联动表，Three.js 强度×1000 换 SceneKit）
         switch env {
+        // 图一版总量：环境 430+主 940+辅 260+轮廓 520、渐变环境图
+        // 0.65；三档只换色温不换总量，避免某一档又过曝。
         case .studio:
             mainLight.light?.color = uiColor(0xFFFFFF)
-            mainLight.light?.intensity = 400
-            fillLight.light?.color = uiColor(0x98CEFF)
-            fillLight.light?.intensity = 110
-            scene.lightingEnvironment.intensity = 0.22
+            mainLight.light?.intensity = 940
+            fillLight.light?.color = uiColor(0xFFFFFF)
+            fillLight.light?.intensity = 260
+            scene.lightingEnvironment.intensity = 0.65
         case .sunset:
-            mainLight.light?.color = uiColor(0xFFB46B)
-            mainLight.light?.intensity = 460
-            fillLight.light?.color = uiColor(0x88A8FF)
-            fillLight.light?.intensity = 100
-            scene.lightingEnvironment.intensity = 0.26
+            mainLight.light?.color = uiColor(0xFFE3C4)
+            mainLight.light?.intensity = 940
+            fillLight.light?.color = uiColor(0xDCE8FF)
+            fillLight.light?.intensity = 260
+            scene.lightingEnvironment.intensity = 0.65
         case .cyber:
-            mainLight.light?.color = uiColor(0xB8E6FF)
-            mainLight.light?.intensity = 340
-            fillLight.light?.color = uiColor(0xFF33AA)
-            fillLight.light?.intensity = 160
-            scene.lightingEnvironment.intensity = 0.34
+            mainLight.light?.color = uiColor(0xE8F4FF)
+            mainLight.light?.intensity = 940
+            fillLight.light?.color = uiColor(0xFFD6EE)
+            fillLight.light?.intensity = 260
+            scene.lightingEnvironment.intensity = 0.65
         }
         scene.lightingEnvironment.contents = envImage(env)
     }
@@ -1326,37 +1327,27 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     /// 程序化灯箱环境图（等距柱状投影）：深底+横向亮带，
     /// 车漆长条高光的来源（原软件 PMREM 灯箱的等价复刻）
     private func envImage(_ env: StudioLightEnv) -> UIImage {
-        let size = CGSize(width: 1024, height: 512)
+        // 图一版环境图是柔和竖向渐变（背景同图），不是灯箱亮带；
+        // 亮带被金属/清漆车漆镜面反射成整片纯白、晃眼且吃门缝。
+        let size = CGSize(width: 512, height: 256)
+        let stops: [(CGFloat, UInt32)]
+        switch env {
+        case .studio:
+            stops = [(0, 0x8FA3B8), (0.55, 0x4A5A6E), (1, 0x141A24)]
+        case .sunset:
+            stops = [(0, 0x6E5A78), (0.55, 0x9E6258), (1, 0x24161E)]
+        case .cyber:
+            stops = [(0, 0x3E5A78), (0.55, 0x2A3A5E), (1, 0x0A0E1E)]
+        }
         return UIGraphicsImageRenderer(size: size).image { ctx in
-            let c = ctx.cgContext
-            let base: UInt32
-            let bars: [(CGFloat, CGFloat, CGFloat, CGFloat, UInt32, CGFloat)]
-            switch env {
-            case .studio:
-                base = 0x0B0E16
-                bars = [(0, 40, 1024, 46, 0xFFFFFF, 1),
-                        (0, 110, 1024, 26, 0xE8F0FF, 0.85),
-                        (60, 210, 360, 30, 0xD8E6FF, 0.8),
-                        (610, 210, 360, 30, 0xFFE9D6, 0.75),
-                        (0, 330, 1024, 18, 0xDBE4FF, 0.45)]
-            case .sunset:
-                base = 0x1A101B
-                bars = [(0, 30, 1024, 90, 0x7288FF, 0.7),
-                        (40, 190, 430, 44, 0xFF9A3D, 1),
-                        (300, 250, 430, 34, 0xFFB46B, 0.9),
-                        (640, 210, 360, 36, 0x9B6BFF, 0.7)]
-            case .cyber:
-                base = 0x050611
-                bars = [(0, 46, 1024, 30, 0xDCEAFF, 0.85),
-                        (30, 200, 400, 40, 0x00F1FF, 1),
-                        (600, 200, 400, 40, 0xFF2EA6, 0.95),
-                        (250, 320, 520, 24, 0x3B82FF, 0.8)]
-            }
-            uiColor(base).setFill()
-            c.fill(CGRect(origin: .zero, size: size))
-            for b in bars {
-                uiColor(b.4).withAlphaComponent(b.5).setFill()
-                c.fill(CGRect(x: b.0, y: b.1, width: b.2, height: b.3))
+            let colors = stops.map { uiColor($0.1).cgColor } as CFArray
+            let locations = stops.map { $0.0 }
+            if let grad = CGGradient(
+                colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                colors: colors, locations: locations) {
+                ctx.cgContext.drawLinearGradient(
+                    grad, start: .zero,
+                    end: CGPoint(x: 0, y: size.height), options: [])
             }
         }
     }
@@ -1559,38 +1550,33 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
                             mats: CarModelData.StudioMaterials) {
         let paint = studioPaints[min(max(cfg.paintIndex, 0), 8)]
         let m = mats.paint
-        var metal = paint.metal
-        var rough = paint.rough
-        var clearCoat = paint.clearCoat
-        var clearCoatRough = paint.clearCoatRough
-        var env: CGFloat = 0.22
-        metal *= 0.35
+        // 图一版车漆是非金属漫反射（metal 0、rough 0.27、清漆 1）；
+        // 金属漆 preset（metal 0.85–0.94）叠灯箱环境图是过曝晃眼、
+        // 门缝消失的源头，故各档只改粗糙/清漆，金属度压到图一量级。
+        var metal: CGFloat = 0
+        var rough: CGFloat = 0.27
+        var clearCoat: CGFloat = 1
+        var clearCoatRough: CGFloat = 0.05
         switch cfg.finishIndex {
         case 1: // 超亮镜面
-            metal = max(metal, 0.55); rough = 0.09
-            clearCoat = 1; clearCoatRough = 0.03; env = 0.34
+            rough = 0.12; clearCoatRough = 0.03
         case 2: // 原厂质感
-            metal = 0.25; rough = 0.30
-            clearCoat = 0.60; clearCoatRough = 0.12; env = 0.20
-        case 3: // 液态电镀
-            metal = 0.96; rough = 0.07
-            clearCoat = 1; clearCoatRough = 0.02; env = 0.42
+            rough = 0.30; clearCoat = 0.60; clearCoatRough = 0.12
+        case 3: // 液态电镀（唯一保留金属感的档）
+            metal = 0.55; rough = 0.10; clearCoatRough = 0.03
         case 4: // 彩虹变色（无虹彩，近似）
-            metal = 0.82; rough = 0.10
-            clearCoat = 1; clearCoatRough = 0.04; env = 0.30
-        case 5: // 磨砂质感（原软件默认档）
-            metal = min(metal, 0.12); rough = 0.48
-            clearCoat = 0.35; clearCoatRough = 0.25; env = 0.16
-        default: // 标准清漆
-            rough = max(rough, 0.24)
+            metal = 0.25; rough = 0.14; clearCoatRough = 0.04
+        case 5: // 磨砂质感
+            rough = 0.48; clearCoat = 0.35; clearCoatRough = 0.25
+        default: // 标准清漆 = 图一版参数
+            break
         }
+        _ = paint.metal; _ = paint.rough
+        _ = paint.clearCoat; _ = paint.clearCoatRough
         m.metalness.contents = metal
         m.roughness.contents = rough
         m.clearCoat.contents = clearCoat
         m.clearCoatRoughness.contents = clearCoatRough
-        // 同 CarModelData.pbr：无材质级 lightingEnvironment，
-        // 膜面 env 以 reflective.intensity 近似，场景级强度在 applyLightEnv。
-        m.reflective.intensity = env
 
         if cfg.wrapIndex != lastWrapIndex
             || cfg.photoVersion != lastPhotoVersion {
@@ -1613,18 +1599,19 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     private func applyLights(_ cfg: CarSceneConfig,
                              mats: CarModelData.StudioMaterials) {
         if cfg.lightsOn {
-            mats.lightWhite.diffuse.contents = uiColor(0xFFFFFF)
+            mats.lightWhite.diffuse.contents = uiColor(0xEBF5FF)
             mats.lightWhite.emission.contents = uiColor(0xE0EDFF)
-            mats.lightWhite.emission.intensity = 3.6
+            mats.lightWhite.emission.intensity = 3.2
             mats.lightRed.diffuse.contents = uiColor(0x8C0808)
             mats.lightRed.emission.contents = uiColor(0xE60D0A)
             mats.lightRed.emission.intensity = 1.9
         } else {
             // 关灯保留日行灯（图一效果）：光导仍亮、只是弱于开灯，
             // 不再整片黑灰；地面光池仍随开关隐藏
-            mats.lightWhite.diffuse.contents = uiColor(0xF2F8FF)
-            mats.lightWhite.emission.contents = uiColor(0xE8F2FF)
-            mats.lightWhite.emission.intensity = 2.8
+            // 日行灯常亮（图一版自发光 2.6 不随开关熄灭）
+            mats.lightWhite.diffuse.contents = uiColor(0xEBF5FF)
+            mats.lightWhite.emission.contents = uiColor(0xE0EDFF)
+            mats.lightWhite.emission.intensity = 2.6
             mats.lightRed.diffuse.contents = uiColor(0x660A0A)
             mats.lightRed.emission.contents = uiColor(0x99100D)
             mats.lightRed.emission.intensity = 0.5
