@@ -101,7 +101,7 @@ final class AppState: ObservableObject {
     private var lastConfirmedAc: (value: Bool, at: Date)?
     /// 舒适指令在途计数：期间刷新不得用具名字段覆盖乐观/回滚档位
     private var comfortInFlight = 0
-    @Published var trunkOpen: Bool? = CarSnapshot.load().trunkOpen   // 后备箱状态（车况无此字段，靠下发/快照）
+    @Published var trunkOpen: Bool? = CarSnapshot.load().trunkOpen   // 后备箱状态（云端 S39 优先，无上报时靠下发/快照）
     @Published var immersive3D = false   // 3D看车整页沉浸时藏顶部状态行
     /// 反馈改在页面底部显示的页面计数（主页/空调页，Yard 2026-12-20）：
     /// 这两页藏顶部反馈条，避免空调页上下重复、主页顶部遮标题；
@@ -271,6 +271,17 @@ final class AppState: ObservableObject {
         state.locked = guardValue("lock", cloud: state.locked)
         state.acOn = guardValue("ac", cloud: state.acOn)
         state.windowOpen = guardValue("window", cloud: state.windowOpen)
+        // 逐窗与总状态同口径：刚远程关窗时云端旧值会让 3D 窗还降着，
+        // 保护期内总状态为关则逐窗一并归关；远程一键降窗总状态为开
+        // 且逐窗还没回读到开时，四窗先一起降（门开着的窗仍记未知）。
+        if state.windowOpen == false {
+            state.windowOpenEach = state.windowOpenEach.map { $0 == nil ? nil : false }
+        } else if state.windowOpen == true,
+                  !state.windowOpenEach.contains(true) {
+            for i in 0..<4 where state.doorOpen[i] != true {
+                state.windowOpenEach[i] = true
+            }
+        }
     }
 
     /// 快照比较时忽略不影响小组件显示的字段：rev/updatedAt 每次都变，
@@ -701,13 +712,16 @@ final class AppState: ObservableObject {
             // 坐别人的车、停车未满 5 分钟都误判成还在记录
             TripRecorder.shared.noteVehicleSpeed(
                 state.speedKmh, locked: state.locked)
-            // 后备箱云端无字段：以共享快照为准（小组件/快捷指令
-            // 开的后备箱，软件里要跟上；以前 trunkOpen 只在启动时
-            // 读一次快照，之后永不刷新，与小组件不一致）。
+            // 后备箱：2026-12-20 实车探针确认云端 S39=1 为开，
+            // 有上报就以云端为准（手动开关也能跟上）；无上报
+            // （如 T5 未验证）退回共享快照下发值。刚下发指令的
+            // 保护期内以指令值为准，等云端回读稳定。
             // 行驶中必然已关，清残留假显（保护期内除外）。
             let snapNow = CarSnapshot.load()
             if let g = controlGuards["trunk"], g.until > Date() {
                 trunkOpen = g.value
+            } else if let cloudTrunk = state.trunkOpenCloud {
+                trunkOpen = cloudTrunk
             } else if (state.speedKmh ?? 0) > 5 {
                 trunkOpen = false
             } else if snapNow.trunkOpen != nil {

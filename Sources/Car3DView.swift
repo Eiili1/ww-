@@ -590,12 +590,16 @@ struct Car3DPage: View {
                        partsOpen: effectiveParts)
     }
 
-    /// 部件开合:车窗云端只有总状态(S75-S77 任一开),开时四窗一起
-    /// 降并在部件页注明;后备箱用本机下发值;四门云端无逐门字段,
-    /// 只能演示开关,探针向导(更多→原始状态码)探到码后再联动。
+    /// 部件开合真联动(2026-12-20 实车探针确认):四门 S42/S46/S43/S44、
+    /// 四窗 S74-S77(对应门开时该码也为 1,消歧在 CarState 解析层,
+    /// 门开时窗记未知不降)、后备箱 S39。演示开关与真实状态叠加,
+    /// 真实开时部件页开关显开。云端未上报的部件只看演示开关。
     private var effectiveParts: [Bool] {
         var v = demoParts
-        if car?.windowOpen == true { for i in 4..<8 { v[i] = true } }
+        if let car {
+            for i in 0..<4 where car.doorOpen[i] == true { v[i] = true }
+            for i in 0..<4 where car.windowOpenEach[i] == true { v[4 + i] = true }
+        }
         if state.trunkOpen == true { v[8] = true }
         return v
     }
@@ -631,7 +635,9 @@ struct Car3DPage: View {
     private var statusChips: some View {
         HStack(spacing: 6) {
             if car?.locked == false { chip("未锁车", icon: "lock.open.fill") }
+            if car?.doorOpen.contains(true) == true { chip("车门开着", icon: "car.fill") }
             if car?.windowOpen == true { chip("车窗开着", icon: "wind") }
+            if state.trunkOpen == true { chip("后备箱开着", icon: "car.fill") }
             if car?.charging == true { chip("充电中", icon: "bolt.fill") }
             Spacer()
         }
@@ -746,7 +752,7 @@ struct Car3DPage: View {
             }
             Text(Prefs.isT5
                  ? "T5 模型无独立门窗部件，动画仅 S5；开关为演示。"
-                 : "演示开关。真实联动：车窗云端只报总状态，开时四窗一起降；后备箱按本机下发值；四门云端无逐门字段，先在「更多→原始状态码」跑探针向导探码。")
+                 : "开关为演示，与真实状态叠加。真实联动已接：四门/四窗/后备箱按云端逐部件状态开合（实车探针确认）；某扇门开着时该窗开没开云端分不清，关门后若窗还开着会再降下来。")
                 .font(.caption2).foregroundColor(subInk)
                 .fixedSize(horizontal: false, vertical: true)
         }

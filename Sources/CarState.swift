@@ -1,7 +1,8 @@
 import Foundation
 
 /// 车况解析。状态码语义来自安卓版 4.4.0 逆向：
-/// S4/S3/S49-S52 门锁、S75-S77 车窗、S80 空调、S67 档位、S116/S112 哨兵、
+/// S4/S3/S49-S52 门锁、S42/S46/S43/S44 逐门、S74-S77 逐窗、S39 后备箱
+/// （2026-12-20 Yard 实车探针向导逐个开关对照确认）、S80 空调、S67 档位、S116/S112 哨兵、
 /// S47/S89/S109 充电。个别码换车型可能不准，原始值在详情里可见。
 struct CarState: Codable {
     var soc: Double?
@@ -12,6 +13,13 @@ struct CarState: Codable {
     var speedKmh: Double?
     var locked: Bool?
     var windowOpen: Bool?
+    /// 逐门开合（主驾/副驾/左后/右后），探针确认 S42/S46/S43/S44=1 为开
+    var doorOpen: [Bool?] = [nil, nil, nil, nil]
+    /// 逐窗开合（主驾/副驾/左后/右后），探针确认 S74/S75/S76/S77；
+    /// 对应车门打开时该码也会变 1（门窗共用），此时窗状态不可知记 nil
+    var windowOpenEach: [Bool?] = [nil, nil, nil, nil]
+    /// 后备箱云端状态，探针确认 S39=1 为开；nil=未上报
+    var trunkOpenCloud: Bool?
     var acOn: Bool?
     /// 空调设定温度/舒适档位真值（服务端上报时才有，nil=未上报，不覆盖本机值）
     var acSetTemp: Int?
@@ -71,9 +79,29 @@ struct CarState: Codable {
             if !doors.isEmpty { s.locked = doors.allSatisfy { $0 == "4" } }
         }
 
-        // 车窗 S75/S76/S77：任一为 1 视为开
-        let wins = ["S75", "S76", "S77"].map { str([$0]) }.filter { !$0.isEmpty }
-        if !wins.isEmpty { s.windowOpen = wins.contains("1") }
+        // 逐门/逐窗/后备箱（2026-12-20 实车探针：基准全关，
+        // 一次只动一个部件对照）：主驾门 S42、副驾门 S46、左后门 S43、
+        // 右后门 S44，=1 为开；后备箱 S39=1 为开。
+        // S74-S77 与四窗一一对应（主驾窗降一半只有 S74 变），但开对应
+        // 车门时该码也变 1——门窗共用一个「开口」码。消歧：车门关着
+        // 且码=1 才是窗开；车门开着时窗开没开云端分不清，记 nil 不猜，
+        // 关门后若窗还开着码仍为 1，届时再判定为窗开。
+        let doorCodes = ["S42", "S46", "S43", "S44"]
+        let winCodes = ["S74", "S75", "S76", "S77"]
+        for i in 0..<4 {
+            let d = str([doorCodes[i]])
+            if !d.isEmpty { s.doorOpen[i] = (d == "1") }
+            let w = str([winCodes[i]])
+            if !w.isEmpty {
+                s.windowOpenEach[i] = s.doorOpen[i] == true ? nil : (w == "1")
+            }
+        }
+        // 车窗总状态 = 任一逐窗判定为开（旧口径漏 S74 主驾窗且会把
+        // 开门误判成开窗，已改）
+        let winVals = s.windowOpenEach.compactMap { $0 }
+        if !winVals.isEmpty { s.windowOpen = winVals.contains(true) }
+        let s39 = str(["S39"])
+        if !s39.isEmpty { s.trunkOpenCloud = (s39 == "1") }
 
         // 空调只看 S80=1 开。S67 是档位码（研究已核实），
         // 以前无 S80 时拿 S67 兜底空调会把档位值误判成空调开关，已撤。
