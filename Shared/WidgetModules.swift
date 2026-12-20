@@ -188,17 +188,30 @@ enum WidgetModules {
     /// 车图是底层底图，允许被其他模块压在上方、可以放大盖满，
     /// 只要求不出画布；其他模块之间仍不能重合、不能被车图盖住
     /// （渲染顺序保证车图永远在最下层）。
-    static func isValid(size: String, layout: String,
-                        cfg: WidgetSizeConfig) -> Bool {
+    /// 车图单独校验：只受画布限制（可贴边盖满），
+    /// 与其他模块的位置/尺寸完全无关。
+    static func isCarValid(size: String, layout: String,
+                           cfg: WidgetSizeConfig) -> Bool {
+        let c = canvas(size: size)
+        guard let r = rects(size: size, layout: layout, cfg: cfg)["car"]
+        else { return true }
+        return r.minX >= 0 && r.minY >= 0
+            && r.maxX <= c.width && r.maxY <= c.height
+    }
+
+    /// 非车图模块校验：画布内（留 4pt 边）且两两不重合，
+    /// 不看车图——车图多大都不影响它们。
+    static func isOthersValid(size: String, layout: String,
+                              cfg: WidgetSizeConfig) -> Bool {
         let c = canvas(size: size)
         let dict = rects(size: size, layout: layout, cfg: cfg)
-        for r in dict.values {
+        let rs = dict.filter { $0.key != "car" }.map { $0.value }
+        for r in rs {
             if r.minX < 4 || r.minY < 4
                 || r.maxX > c.width - 4 || r.maxY > c.height - 4 {
                 return false
             }
         }
-        let rs = dict.filter { $0.key != "car" }.map { $0.value }
         for i in rs.indices {
             for j in rs.indices where j > i {
                 let inter = rs[i].intersection(rs[j])
@@ -208,6 +221,12 @@ enum WidgetModules {
             }
         }
         return true
+    }
+
+    static func isValid(size: String, layout: String,
+                        cfg: WidgetSizeConfig) -> Bool {
+        isCarValid(size: size, layout: layout, cfg: cfg)
+            && isOthersValid(size: size, layout: layout, cfg: cfg)
     }
 }
 
@@ -254,16 +273,23 @@ extension WidgetSizeConfig {
         c.materializeModules()
         guard !WidgetModules.isValid(size: size, layout: layout, cfg: c)
         else { return c }
+        // 车图只因出画布才收回；其他模块重合/出界只收它们自己，
+        // 绝不连带缩小车图（v1.3.6 Yard 反馈：拖车图大小仍被
+        // 其他模块影响，根源就是旧修复整组一起收）。
         for _ in 0..<80 {
+            let carBad = !WidgetModules.isCarValid(
+                size: size, layout: layout, cfg: c)
+            let othersBad = !WidgetModules.isOthersValid(
+                size: size, layout: layout, cfg: c)
+            if !carBad && !othersBad { break }
             for key in WidgetModules.order {
+                if key == "car" && !carBad { continue }
+                if key != "car" && !othersBad { continue }
                 guard var m = c.modules?[key] else { continue }
                 m.dx = (m.dx ?? 0) * 0.9
                 m.dy = (m.dy ?? 0) * 0.9
                 m.scale = 1 + ((m.scale ?? 1) - 1) * 0.9
                 c.modules?[key] = m
-            }
-            if WidgetModules.isValid(size: size, layout: layout, cfg: c) {
-                break
             }
         }
         return c
