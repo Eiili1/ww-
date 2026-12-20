@@ -1778,14 +1778,20 @@ struct ChargePage: View {
         (chargeDemo && state.car?.charging != true) ? demoSoc : (state.car?.soc ?? 0)
     }
     var body: some View {
-        ScrollView(showsIndicators: false) {
+        // 一页放下不滑动：不用 ScrollView，内容按可用高度自适应压缩
+        // （大数字/曲线高度随屏高收），刷新靠右上角按钮+5秒自动回读
+        GeometryReader { geo in
             VStack(alignment: .leading, spacing: 16) {
                 if let car = state.car {
-                    ChargeContentView(car: car, demo: $chargeDemo, fxStyle: $fxStyle, demoSoc: $demoSoc)
+                    ChargeContentView(car: car, demo: $chargeDemo, fxStyle: $fxStyle, demoSoc: $demoSoc,
+                                      bigFont: geo.size.height < 640 ? 36 : 42,
+                                      chartHeight: geo.size.height < 640 ? 84 : 112)
                 } else {
-                    Text("暂无数据，下拉刷新。").foregroundColor(Theme.ink3).padding(.top, 40)
+                    Text("暂无数据，点右上角刷新。").foregroundColor(Theme.ink3).padding(.top, 40)
                 }
-            }.padding(.horizontal, 16).padding(.vertical, 12)
+                Spacer(minLength: 0)
+            }.padding(.horizontal, 16).padding(.vertical, 10)
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
         }
         .background {
             // 两款都用原五段背景光影动画（五段光影就是最开始那种整页按电量变色；点阵在其上加车底点阵）
@@ -1795,7 +1801,6 @@ struct ChargePage: View {
                 Theme.bg.ignoresSafeArea()
             }
         }
-        .refreshable { await state.refresh() }
         // 系统导航栏 inline 标题：与返回按钮、右侧刷新同一行，不再占第二行往下压
         .navigationTitle("充电")
         .navigationBarTitleDisplayMode(.inline)
@@ -1819,6 +1824,8 @@ struct ChargeContentView: View {
     @Binding var demo: Bool
     @Binding var fxStyle: String  // dots=点阵地面 / aurora=五段光影（旧存的 silhouette 已在 Prefs 迁移）
     @Binding var demoSoc: Double  // 演示电量 10→100（仅演示且未真充电时用）
+    var bigFont: CGFloat = 42     // 一页放下：大数字压缩（原 56）
+    var chartHeight: CGFloat = 112
     @State private var demoTask: Task<Void, Never>?
     /// 特效是否开启：真充电，或手动开演示（演示只演动画，状态文案仍如实显示未充电）
     private var fxOn: Bool { car.charging == true || demo }
@@ -1834,27 +1841,21 @@ struct ChargeContentView: View {
     }
     var body: some View {
         ZStack(alignment: .topTrailing) {
-        VStack(alignment: .leading, spacing: 24) {
+        VStack(alignment: .leading, spacing: 12) {
             // 原布局：续航上、百分比+侧面车图下，B/C 都不换舞台
             chargeBig(icon: "gauge.medium", value: intText(displayRange), unit: "km",
                       caption: "续航里程 · 总里程 \(intText(car.odoKm)) km")
             chargeSocBig(car)
             chargeFxControls
-            VStack(alignment: .leading, spacing: 8) {
-                Text(car.charging == true ? "实时充电功率" : "充电功率曲线")
-                    .font(.subheadline).foregroundColor(Theme.ink3)
-                curveCard(car, fx: fxOn)
-            }
-            chargeDataCard(car, fx: fxOn)
-            Text("数据来自车辆上报，仅作参考。")
-                .font(.footnote).foregroundColor(Theme.ink3)
+            // 功率曲线+充电数据合并一张卡：一页看完，不用上下滑动找
+            chargeMergedCard(car, fx: fxOn)
         }
         .zIndex(1)  // 文字层在车图覆盖层之上，窄屏时百分号也不被车头盖住
         // 百分比行右侧空白区车图（覆盖层，不占布局）；与百分比同行对齐。
         // 100% 三位数比两位数宽一截，车图按电量收窄让位，免得盖住百分号
         ChargeCarAnim(charging: car.charging == true, plugged: car.plugged == true,
                           soc: displaySoc, fxOn: fxOn, fxStyle: fxStyle, demo: demo)
-            .padding(.top, 120)  // 车身中心与左侧百分比数字中心同高平行
+            .padding(.top, 76)  // 压缩布局后车身与左侧百分比数字同高平行
         }
         .onAppear { startLiveRefresh(); syncDemoTask() }
         .onDisappear { liveTask?.cancel(); liveTask = nil
@@ -1900,13 +1901,13 @@ struct ChargeContentView: View {
             Image(systemName: icon)
                 .font(.system(size: 20, weight: .light))
                 .foregroundColor(Theme.ink2)
-                .frame(width: 30).padding(.top, 14)
+                .frame(width: 30).padding(.top, 10)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text(value).font(.system(size: 56, weight: .bold))
+                    Text(value).font(.system(size: bigFont, weight: .bold))
                         .contentTransition(.numericText())
                         .animation(.easeInOut(duration: 0.6), value: value)
-                    Text(unit).font(.system(size: 20, weight: .medium))
+                    Text(unit).font(.system(size: 17, weight: .medium))
                         .foregroundColor(Theme.ink3)
                 }
                 Text(caption).font(.subheadline).foregroundColor(Theme.ink3)
@@ -1920,13 +1921,13 @@ struct ChargeContentView: View {
     private func chargeSocBig(_ car: CarState) -> some View {
         HStack(alignment: .top, spacing: 12) {
             ChargeBatteryIcon(soc: displaySoc, charging: fxOn)
-                .frame(width: 30).padding(.top, 18)
+                .frame(width: 30).padding(.top, 12)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text(intText(displaySoc)).font(.system(size: 56, weight: .bold))
+                    Text(intText(displaySoc)).font(.system(size: bigFont, weight: .bold))
                         .contentTransition(.numericText())
                         .animation(.easeInOut(duration: 0.6), value: intText(displaySoc))
-                    Text("%").font(.system(size: 20, weight: .medium))
+                    Text("%").font(.system(size: 17, weight: .medium))
                         .foregroundColor(Theme.ink3)
                 }
                 if car.charging == true {
@@ -1959,136 +1960,37 @@ struct ChargeContentView: View {
             Toggle("充电演示", isOn: $demo).labelsHidden()
         }
     }
-    /// 下方数据卡同色融合：与功率图 A 方案同一口径——充电时卡片底改
-    /// 同段色半透明让背景光透进来、描边/行图标/分隔线跟随当前电量段颜色
-    /// （与背景光影、功率图共用 ChargeStage 五段），跨段 1.4 秒平滑过渡
-    /// 与背景同节奏；数值保持 ink 高对比。未充电保持原实色卡+灰图标，
-    /// 不假装在充。内边距/圆角/行高与原来一致，布局不动。
-    private func chargeDataCard(_ car: CarState, fx: Bool) -> some View {
-        let charging = fx
-        let accent = charging ? ChargeStage.accent(soc: displaySoc, scheme: scheme) : nil
-        return VStack(spacing: 0) {
-            chargeRow(icon: "bolt", title: car.powerEstimated ? "充电功率（估算）" : "充电功率",
-                      value: car.effectivePowerKw.map { String(format: "%.1f kW", $0) } ?? "- kW",
-                      accent: accent)
-            chargeDivider(accent)
-            chargeRow(icon: "clock", title: "剩余时间",
-                      value: car.chargeLeftMin.map { $0 > 0 ? "\(Int($0.rounded())) 分钟" : "-" } ?? "-",
-                      accent: accent)
-            chargeDivider(accent)
-            chargeRow(icon: "thermometer.medium", title: "电池温度",
-                      value: car.batteryTemp.map { "\(Int($0.rounded()))℃" } ?? "-",
-                      accent: accent)
-            chargeDivider(accent)
-            chargeRow(icon: "waveform.path", title: "充电电流",
-                      value: car.chargeCurrent.map { String(format: "%.1f A", abs($0)) } ?? "- A",
-                      accent: accent)
-            chargeDivider(accent)
-            chargeLimitRow(car, accent: accent)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(18)
-        .background {
-            RoundedRectangle(cornerRadius: 20)
-                .fill(Theme.cardSolid.opacity(charging ? 0.55 : 1))
-                .overlay {
-                    if let accent {
-                        RoundedRectangle(cornerRadius: 20)
-                            .fill(accent.opacity(scheme == .dark ? 0.10 : 0.07))
-                    }
-                }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 20))
-        .overlay(RoundedRectangle(cornerRadius: 20)
-            .stroke(accent?.opacity(0.45) ?? Theme.stroke, lineWidth: 1))
-        // 跨电量段时整卡颜色与背景/功率图同节奏平滑过渡，不硬切
-        .animation(.easeInOut(duration: 1.4), value: ChargeStage.index(soc: displaySoc))
-        .animation(.easeInOut(duration: 0.6), value: charging)
-    }
-    /// 充电上限可设置：点按弹出 60%–100%（步进 5%）菜单，
-    /// 选后走 CMD16 P1 真指令；回执确认才算成功，失败/无回执
-    /// 由 AppState 回滚到原上限并提示，不假装已改。
-    private func chargeLimitRow(_ car: CarState, accent: Color?) -> some View {
-        let current = car.chargeLimit.map { Int($0.rounded()) }
-        return HStack(spacing: 12) {
-            Image(systemName: "battery.100")
-                .font(.system(size: 16, weight: .light))
-                .foregroundColor(accent ?? Theme.ink2).frame(width: 36, height: 36)
-            Text("充电上限").foregroundColor(Theme.ink)
-            Spacer()
-            Menu {
-                ForEach(Array(stride(from: 60, through: 100, by: 5)), id: \.self) { pct in
-                    Button {
-                        guard pct != current, !settingChargeLimit else { return }
-                        settingChargeLimit = true
-                        Task {
-                            _ = await state.operate(.chargeLimit(percent: pct))
-                            settingChargeLimit = false
-                        }
-                    } label: {
-                        if pct == current {
-                            Label("\(pct)%（当前）", systemImage: "checkmark")
-                        } else {
-                            Text("\(pct)%")
-                        }
-                    }
-                }
-            } label: {
-                HStack(spacing: 4) {
-                    Text(settingChargeLimit ? "设置中…"
-                         : (current.map { "\($0)%" } ?? "--"))
-                        .font(.system(size: 19, weight: .bold))
-                    Image(systemName: "chevron.up.chevron.down")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundColor(accent ?? Theme.ink3)
-                }
-                .contentShape(Rectangle())
-            }
-            .disabled(settingChargeLimit)
-        }.padding(.vertical, 10)
-    }
-    private func chargeDivider(_ accent: Color?) -> some View {
-        Rectangle()
-            .fill(accent?.opacity(0.28) ?? Theme.stroke)
-            .frame(height: 0.5)
-            .padding(.leading, 48)
-    }
-    private func chargeRow(icon: String, title: String, value: String,
-                           accent: Color? = nil) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: icon).font(.system(size: 16, weight: .light))
-                .foregroundColor(accent ?? Theme.ink2).frame(width: 36, height: 36)
-            Text(title).foregroundColor(Theme.ink)
-            Spacer()
-            Text(value).font(.system(size: 19, weight: .bold))
-        }.padding(.vertical, 10)
-    }
-
-    /// 功率图 A 方案（同色融合）：充电时曲线/面积/当前值/端点/卡片描边
-    /// 全部跟随当前电量段颜色（与背景光影同一套五段），卡片改同色调半透明
-    /// 让背景光透进来；实时刷新电量跨段时整图 1.4 秒平滑过渡到新段颜色，
-    /// 与背景同节奏。未充电保持现行薄荷绿+实色卡，不假装在充。
-    private func curveCard(_ car: CarState, fx: Bool) -> some View {
+    /// 功率曲线+充电数据合并卡（Yard 要求一页解决、不用上下滑动）：
+    /// 上半功率曲线、下半五项数据，同一张卡同一套同色融合——充电时
+    /// 曲线/面积/端点/描边/行图标跟随当前电量段颜色、卡底同段色半透明
+    /// 让背景光透进来，跨段 1.4 秒平滑过渡；未充电薄荷绿+实色卡，
+    /// 不假装在充。排版压缩（曲线 112、行高收紧）保证整页一屏放下。
+    private func chargeMergedCard(_ car: CarState, fx: Bool) -> some View {
         let samples = state.chargeSamples
         let charging = fx
         let accent = charging ? ChargeStage.accent(soc: displaySoc, scheme: scheme) : Theme.mint
+        let rowAccent: Color? = charging ? accent : nil
         return VStack(alignment: .leading, spacing: 8) {
-            if samples.count >= 2 {
-                HStack(alignment: .firstTextBaseline) {
-                    if car.charging == true, let kw = car.effectivePowerKw {
-                        Text(String(format: "当前 %.1f kW", kw))
-                            .font(.headline).foregroundColor(accent)
-                        if car.powerEstimated {
-                            Text("电流×电压估算").font(.caption2).foregroundColor(Theme.ink3)
-                        }
-                    } else if let last = samples.last {
-                        Text("上次充电 · 结束时 \(String(format: "%.1f", last.kw)) kW")
-                            .font(.headline).foregroundColor(Theme.ink2)
+            HStack(alignment: .firstTextBaseline) {
+                Text(car.charging == true ? "实时充电功率" : "充电功率曲线")
+                    .font(.subheadline.weight(.semibold)).foregroundColor(Theme.ink2)
+                if car.charging == true, let kw = car.effectivePowerKw {
+                    Text(String(format: "当前 %.1f kW", kw))
+                        .font(.subheadline.weight(.semibold)).foregroundColor(accent)
+                    if car.powerEstimated {
+                        Text("电流×电压估算").font(.caption2).foregroundColor(Theme.ink3)
                     }
-                    Spacer()
+                } else if samples.count >= 2, let last = samples.last {
+                    Text("上次充电 · 结束时 \(String(format: "%.1f", last.kw)) kW")
+                        .font(.caption).foregroundColor(Theme.ink3)
+                }
+                Spacer()
+                if samples.count >= 2 {
                     Text("\(samples.count) 个采样点")
                         .font(.caption2).foregroundColor(Theme.ink3)
                 }
+            }
+            if samples.count >= 2 {
                 Chart(samples) { s in
                     AreaMark(x: .value("时间", s.t), y: .value("kW", s.kw))
                         .foregroundStyle(LinearGradient(
@@ -2099,7 +2001,6 @@ struct ChargeContentView: View {
                         .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round,
                                                lineJoin: .round))
                     if s.id == samples.last?.id {
-                        // 端点光晕+实心点，与曲线同色
                         PointMark(x: .value("时间", s.t), y: .value("kW", s.kw))
                             .foregroundStyle(accent.opacity(0.25))
                             .symbolSize(220)
@@ -2125,26 +2026,40 @@ struct ChargeContentView: View {
                         AxisValueLabel()
                     }
                 }
-                .frame(height: 170)
+                .frame(height: chartHeight)
                 Text(car.charging == true
                      ? "实时刷新中，每5秒自动记一个采样点。"
-                     : "非充电状态显示上次充电曲线；下次充电打开 App 会继续记录。")
-                    .font(.footnote).foregroundColor(Theme.ink3)
+                     : "非充电时显示上次充电曲线；数据来自车辆上报，仅作参考。")
+                    .font(.caption2).foregroundColor(Theme.ink3)
             } else {
                 Text(car.charging == true
-                     ? "正在记录充电功率，实时刷新中，攒够两个点就画曲线。"
+                     ? "正在记录充电功率，攒够两个点就画曲线。"
                      : "暂无充电曲线。下次充电时打开 App 并刷新车况，会记录功率曲线。")
                     .font(.subheadline).foregroundColor(Theme.ink3)
                     .fixedSize(horizontal: false, vertical: true)
+                    .frame(height: chartHeight, alignment: .topLeading)
             }
+            chargeDivider(rowAccent)
+            chargeRow(icon: "bolt", title: car.powerEstimated ? "充电功率（估算）" : "充电功率",
+                      value: car.effectivePowerKw.map { String(format: "%.1f kW", $0) } ?? "- kW",
+                      accent: rowAccent)
+            chargeDivider(rowAccent)
+            chargeRow(icon: "clock", title: "剩余时间",
+                      value: car.chargeLeftMin.map { $0 > 0 ? "\(Int($0.rounded())) 分钟" : "-" } ?? "-",
+                      accent: rowAccent)
+            chargeDivider(rowAccent)
+            chargeRow(icon: "thermometer.medium", title: "电池温度",
+                      value: car.batteryTemp.map { "\(Int($0.rounded()))℃" } ?? "-",
+                      accent: rowAccent)
+            chargeDivider(rowAccent)
+            chargeRow(icon: "waveform.path", title: "充电电流",
+                      value: car.chargeCurrent.map { String(format: "%.1f A", abs($0)) } ?? "- A",
+                      accent: rowAccent)
+            chargeDivider(rowAccent)
+            chargeLimitRow(car, accent: rowAccent)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(16)
-        // 与 solidCard 同尺寸口径（内边距/圆角不变），只是充电时底色改
-        // 同段色半透明叠在半透实色上、描边换段色，让背景光影透进来融合；
-        // 未充电与原 solidCard 完全一致
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(18)
+        .padding(14)
         .background {
             RoundedRectangle(cornerRadius: 20)
                 .fill(Theme.cardSolid.opacity(charging ? 0.55 : 1))
@@ -2158,10 +2073,68 @@ struct ChargeContentView: View {
         .clipShape(RoundedRectangle(cornerRadius: 20))
         .overlay(RoundedRectangle(cornerRadius: 20)
             .stroke(charging ? accent.opacity(0.45) : Theme.stroke, lineWidth: 1))
-        // 跨电量段时整图颜色与背景同节奏平滑过渡，不硬切
         .animation(.easeInOut(duration: 1.4), value: ChargeStage.index(soc: displaySoc))
         .animation(.easeInOut(duration: 0.6), value: charging)
     }
+    /// 充电上限可设置：点按弹出 60%–100%（步进 5%）菜单，
+    /// 选后走 CMD16 P1 真指令；回执确认才算成功，失败/无回执
+    /// 由 AppState 回滚到原上限并提示，不假装已改。
+    private func chargeLimitRow(_ car: CarState, accent: Color?) -> some View {
+        let current = car.chargeLimit.map { Int($0.rounded()) }
+        return HStack(spacing: 12) {
+            Image(systemName: "battery.100")
+                .font(.system(size: 16, weight: .light))
+                .foregroundColor(accent ?? Theme.ink2).frame(width: 30, height: 30)
+            Text("充电上限").foregroundColor(Theme.ink)
+            Spacer()
+            Menu {
+                ForEach(Array(stride(from: 60, through: 100, by: 5)), id: \.self) { pct in
+                    Button {
+                        guard pct != current, !settingChargeLimit else { return }
+                        settingChargeLimit = true
+                        Task {
+                            _ = await state.operate(.chargeLimit(percent: pct))
+                            settingChargeLimit = false
+                        }
+                    } label: {
+                        if pct == current {
+                            Label("\(pct)%（当前）", systemImage: "checkmark")
+                        } else {
+                            Text("\(pct)%")
+                        }
+                    }
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Text(settingChargeLimit ? "设置中…"
+                         : (current.map { "\($0)%" } ?? "--"))
+                        .font(.system(size: 17, weight: .bold))
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(accent ?? Theme.ink3)
+                }
+                .contentShape(Rectangle())
+            }
+            .disabled(settingChargeLimit)
+        }.padding(.vertical, 5)
+    }
+    private func chargeDivider(_ accent: Color?) -> some View {
+        Rectangle()
+            .fill(accent?.opacity(0.28) ?? Theme.stroke)
+            .frame(height: 0.5)
+            .padding(.leading, 42)
+    }
+    private func chargeRow(icon: String, title: String, value: String,
+                           accent: Color? = nil) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon).font(.system(size: 15, weight: .light))
+                .foregroundColor(accent ?? Theme.ink2).frame(width: 30, height: 30)
+            Text(title).foregroundColor(Theme.ink)
+            Spacer()
+            Text(value).font(.system(size: 17, weight: .bold))
+        }.padding(.vertical, 5)
+    }
+
 }
 
 /// 呼吸绿点：充电中/实时刷新同口径，缩放+透明度循环呼吸
@@ -2625,13 +2598,18 @@ struct ChargeDetailPage: View {
 /// 只在空调真开时显示，低透明度不抢数字。
 struct AcAirflow: View {
     var color: Color
+    var bands: Int = 3
+    var opacityScale: Double = 1
+    var lineBase: Double = 7
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30)) { ctx in
             Canvas { gc, size in
                 let t = ctx.date.timeIntervalSinceReferenceDate
-                for i in 0..<3 {
-                    let baseY = size.height * (0.28 + 0.22 * Double(i))
-                    let amp = 5.0 + 2.0 * Double(i)
+                for i in 0..<bands {
+                    let baseY = bands <= 3
+                        ? size.height * (0.28 + 0.22 * Double(i))
+                        : size.height * (0.12 + 0.76 * Double(i) / Double(bands - 1))
+                    let amp = 5.0 + 2.0 * Double(i % 3)
                     let speed = 1.6 + 0.5 * Double(i)
                     var path = Path()
                     let steps = 40
@@ -2647,12 +2625,60 @@ struct AcAirflow: View {
                     gc.stroke(path,
                               with: .linearGradient(
                                 Gradient(colors: [.clear,
-                                                  color.opacity(0.30 - 0.07 * Double(i)),
+                                                  color.opacity((0.30 - 0.05 * Double(i % 3)) * opacityScale),
                                                   .clear]),
                                 startPoint: .zero,
                                 endPoint: CGPoint(x: size.width, y: 0)),
-                              style: StrokeStyle(lineWidth: 7 - Double(i),
+                              style: StrokeStyle(lineWidth: lineBase - Double(i % 3),
                                                  lineCap: .round))
+                }
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+/// 空调整页背景动画：空调真开时整页气流——同色柔光晕缓慢漂移+
+/// 六条气流带横贯全页流动，颜色随设定温度（制冷蓝/适中薄荷/制热橙），
+/// 与温度数字后的小气流带同色同源。只认云端回读的空调开关：
+/// 关空调整页恢复纯白/纯黑底，不冒充状态；低透明度不抢数字、不挡点按。
+struct AcPageBg: View {
+    @Environment(\.colorScheme) private var scheme
+    @State private var drift = false
+    var color: Color
+    var body: some View {
+        GeometryReader { geo in
+            ZStack {
+                // 底：深色近黑染同色、浅色纯白向同色淡染
+                if scheme == .dark {
+                    LinearGradient(colors: [color.opacity(0.16), .black, .black],
+                                   startPoint: .top, endPoint: .bottom)
+                } else {
+                    LinearGradient(colors: [Theme.bg, color.opacity(0.10), Theme.bg],
+                                   startPoint: .top, endPoint: .bottom)
+                }
+                // 柔光晕：大椭圆模糊缓慢漂移（锁在层内裁剪，不撑宽页面）
+                Ellipse().fill(color.opacity(scheme == .dark ? 0.30 : 0.16))
+                    .frame(width: 520, height: 240).blur(radius: 60)
+                    .offset(x: drift ? -50 : -140, y: drift ? -260 : -330)
+                Ellipse().fill(color.opacity(scheme == .dark ? 0.22 : 0.12))
+                    .frame(width: 560, height: 260).blur(radius: 64)
+                    .offset(x: drift ? 110 : 20, y: drift ? 60 : -20)
+                Ellipse().fill(color.opacity(scheme == .dark ? 0.18 : 0.10))
+                    .frame(width: 520, height: 240).blur(radius: 60)
+                    .offset(x: drift ? -70 : 30, y: drift ? 340 : 280)
+                // 整页气流带：横贯全屏六条，缓慢流动
+                AcAirflow(color: color, bands: 6,
+                          opacityScale: scheme == .dark ? 0.85 : 0.6,
+                          lineBase: 30)
+                    .frame(width: geo.size.width, height: geo.size.height)
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+            .clipped()
+            .onAppear {
+                withAnimation(.easeInOut(duration: 9)
+                                .repeatForever(autoreverses: true)) {
+                    drift = true
                 }
             }
         }
@@ -2666,6 +2692,7 @@ struct AcAirflow: View {
 
 struct AcPage: View {
     @EnvironmentObject var state: AppState
+    @Environment(\.colorScheme) private var scheme
     @State private var seatSide = 1   // 1=主驾 2=副驾，只展开当前一侧的加热/通风
     @State private var liveTask: Task<Void, Never>?      // 空调页实时刷新轮询
     @State private var tempSendTask: Task<Void, Never>?  // 温度步进防抖下发
@@ -2698,7 +2725,18 @@ struct AcPage: View {
                 }
             }.padding(.horizontal, 16).padding(.vertical, 12)
         }
-        .background(Theme.bg.ignoresSafeArea())
+        .background {
+            // 整页动画：空调真开时整页气流背景（同充电页整页光影口径），
+            // 关空调恢复纯白/纯黑；开/关与温度变色都平滑过渡
+            if state.car?.acOn == true {
+                AcPageBg(color: acFlowColor).ignoresSafeArea()
+                    .transition(.opacity)
+            } else {
+                Theme.bg.ignoresSafeArea()
+            }
+        }
+        .animation(.easeInOut(duration: 0.8), value: state.car?.acOn)
+        .animation(.easeInOut(duration: 0.8), value: state.acTemp)
         .refreshable { await state.refresh() }
         // 系统导航栏 inline 标题：与返回按钮、右侧刷新同一行，不再占第二行往下压
         .navigationTitle("空调")
@@ -3315,6 +3353,8 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.1.93", "2026-12-20",
+         "两项。\n一、充电页合并一页：功率曲线卡和充电数据卡合并成一张卡（上曲线、下功率/剩余时间/电池温度/电流/充电上限），整页去掉上下滑动、一屏看完。改法：大数字 56→42、曲线高度和行高压缩、间距收紧，并按屏幕高度自适应再收一档；车图位置随压缩布局对齐百分比行。原理：内容总高压到一屏以内就不需要滚动容器，刷新靠右上角按钮和停留本页每 5 秒自动回读（下拉刷新随滚动一并去掉）。同色融合不变：充电时整卡跟随电量五段色、未充电实色卡不假装在充。\n二、空调整页动画：空调真开时整页背景变成气流动画——同色柔光晕缓慢漂移+六条气流带横贯全页流动，与温度数字后的小气流带同色同源，颜色随设定温度（22℃以下制冷蓝、适中薄荷、27℃以上制热橙），调温度整页平滑变色；关空调整页恢复纯白/纯黑底。原理：只认云端回读的空调开关，动画层在内容之下、低透明度不抢数字不挡点按，不冒充状态。其他功能未动。待实机确认：充电页一屏放下不用滑、曲线与五项数据都在、车图不压百分比；开空调整页气流、调温度变色、关空调恢复纯色底。"),
         ("v1.1.92", "2026-12-20",
          "问题：实车主驾门已经打开、原始状态码里 S42 也已经是 1，3D 车模主驾门却没跟随打开，页面上还停着旧的「车窗开着」提示。查明：逐门状态解析和车模动画都没问题，断点在刷新——主页的 5 秒轮询一进子页就停，3D 页自己又从来不刷新，停在 3D 页时车况永远停在进页那一刻。改法：3D 页加与空调/充电页同口径的实时刷新，停留本页时每 5 秒静默回读车况，离开页面或切后台立即停、回前台恢复。原理：新状态一到，车模部件按逐门/逐窗/后备箱状态码自动开合动画，提示标签也同步。注意：云端是车辆上报的缓存，实车开门后约 30 秒车辆才上报，车模跟随有这个固有延迟，不是秒级同步；等上报到了就会动。其他功能未动。待实机确认：停在 3D 页打开主驾门，等约 30 秒车模主驾门打开、「车门开着」提示出现；关门后车模自动关。"),
         ("v1.1.91", "2026-12-20",
