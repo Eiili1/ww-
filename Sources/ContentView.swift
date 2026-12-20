@@ -2369,24 +2369,18 @@ struct ChargeCarAnim: View {
                 Image(uiImage: scene).resizable().aspectRatio(contentMode: .fill)
                     .frame(width: w, height: w * 405 / 720)
                     .clipped()
-                    .mask {
-                        ZStack {
-                            LinearGradient(stops: [
+                    .mask(LinearGradient(stops: [
                                 .init(color: .clear, location: 0),
                                 .init(color: .black, location: 0.34),
                                 .init(color: .black, location: 0.90),
                                 .init(color: .clear, location: 1)],
-                                startPoint: .top, endPoint: .bottom)
-                            LinearGradient(stops: [
+                                startPoint: .top, endPoint: .bottom))
+                    .mask(LinearGradient(stops: [
                                 .init(color: .clear, location: 0),
                                 .init(color: .black, location: 0.16),
                                 .init(color: .black, location: 0.97),
                                 .init(color: .clear, location: 1)],
-                                startPoint: .leading, endPoint: .trailing)
-                                .blendMode(.destinationIn)
-                        }
-                        .compositingGroup()
-                    }
+                                startPoint: .leading, endPoint: .trailing))
                     .id("scene-\(fxOn || plugged)-\(scheme == .dark)")
                     .transition(.opacity)
             } else if let img {
@@ -3470,6 +3464,8 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.2.2", "2026-12-20",
+         "修编译错误。问题：v1.2.1 车图四向羽化用了 SwiftUI 不存在的 BlendMode.destinationIn，打包编译不过。改法：竖向、横向两个羽化遮罩改为先后叠加两层 mask，交集效果相同。原理：两层 mask 依次裁剪即取交集，不需要混合模式。其他功能与 v1.2.1 完全一致。待实机确认同 v1.2.1。"),
         ("v1.2.1", "2026-12-20",
          "四项。\n一、充电页两种特效同布局。问题：竖线光帘和五段光影切换时画面比例会变——光帘续航 34pt、电量 64pt，五段是旧排版 40pt 带图标，车图位置尺寸也不同。改法：两款共用同一页眉（续航 34pt+充电信息+进度线+电量 64pt+倒影）、同一车图舞台（218×122 同位置）、同一「充电功率曲线」小标题，切换只换背景和强调色（光帘电蓝、五段跟电量段色：电量大字/进度线/选中胶囊同步段色）。原理：布局只一份，特效只决定背景层与颜色，比例自然不跳。\n二、车图背景与页面融合。问题：场景车图自带光柱背景比页面光柱密、亮，矩形边和竖条断层明显。改法：页面光柱按车图实测参数重画（周期 16pt→7.5pt 与图内同密度、深色充电亮度加倍、左侧数字区略淡但车图左缘前已全亮、竖向衰减压平、呼吸幅度收窄）；4 张场景图内蓝色光柱背景预先向页面底色压缩（白车身/红尾灯不受影响）；车图遮罩由椭圆改四向羽化（顶/左大羽化、底羽化地面），图内光柱渐隐进页面光柱。原理：背景跟随车图绘制+边缘羽化，接缝处密度亮度一致就看不出边；抠透明底试过，车身渐变与背景连通会漏，故走背景跟随。\n三、小组件自定义重组+电量粗细。每个尺寸一页放齐全部设置：预览下紧跟「调节」模块（车图/按钮大小、车图/按钮/数据位置、电量大小与新增电量字体粗细细/常规/中等/半粗/粗/特粗六档），再样式、显示数据，快捷按钮种类顺序与外观也搬进各尺寸页（标注三种尺寸共用），不用跳回上一页找。原理：粗细存按尺寸配置，桌面各样式电量数字与百分号、软件内预览同步生效，默认半粗与原来一致。其他功能未动。四、未充电行挪到百分比上方并给电量倒影留出高度完整露出（以前未充电行在百分比下方正压住倒影）；场景车图底部羽化收窄到最后 10%，图内地面倒影保留。待实机确认：两特效切换不跳版、车图接缝不明显（四种状态）、倒影完整露出、卡片不压导航栏、小组件粗细桌面生效。"),
         ("v1.2.0", "2026-12-20",
