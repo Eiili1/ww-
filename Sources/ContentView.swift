@@ -2169,7 +2169,7 @@ struct ChargeContentView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
         .liquidGlass(cornerRadius: 24,
-                     tint: charging ? accent.opacity(scheme == .dark ? 0.38 : 0.30) : nil)
+                     tint: charging ? accent.opacity(scheme == .dark ? 0.20 : 0.16) : nil)
         .animation(.easeInOut(duration: 1.4), value: ChargeStage.index(soc: displaySoc))
         .animation(.easeInOut(duration: 0.6), value: charging)
     }
@@ -2369,16 +2369,21 @@ struct ChargeCarAnim: View {
                 Image(uiImage: scene).resizable().aspectRatio(contentMode: .fill)
                     .frame(width: w, height: w * 405 / 720)
                     .clipped()
+                    // 充电图本身比未充图亮一截，压到未充档，
+                    // 切换时整页不突然变亮、图内背景也不跳方块
+                    .brightness((fxOn || plugged)
+                                ? (scheme == .dark ? -0.16 : -0.05) : 0)
+                    .saturation((fxOn || plugged) ? 0.88 : 1)
                     .mask(LinearGradient(stops: [
                                 .init(color: .clear, location: 0),
-                                .init(color: .black, location: 0.34),
+                                .init(color: .black, location: 0.46),
                                 .init(color: .black, location: 0.90),
                                 .init(color: .clear, location: 1)],
                                 startPoint: .top, endPoint: .bottom))
                     .mask(LinearGradient(stops: [
                                 .init(color: .clear, location: 0),
-                                .init(color: .black, location: 0.16),
-                                .init(color: .black, location: 0.97),
+                                .init(color: .black, location: 0.30),
+                                .init(color: .black, location: 0.90),
                                 .init(color: .clear, location: 1)],
                                 startPoint: .leading, endPoint: .trailing))
                     .id("scene-\(fxOn || plugged)-\(scheme == .dark)")
@@ -2473,10 +2478,11 @@ struct ChargeCurtainBg: View {
     @Environment(\.colorScheme) private var scheme
     var soc: Double?
     var active: Bool = true  // 充电/演示呼吸；未充电照代码 opacity .45 静止
-    /// 卡片/曲线强调色（Gemini 代码 --curve-stroke）
+    /// 卡片/曲线强调色：与光柱同色电蓝（原照 Gemini 代码取绿
+    /// #26c281，充电时整卡变绿与电蓝底不搭，Yard 反馈改电蓝）
     static func accent(scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 0x26/255, green: 0xc2/255, blue: 0x81/255)
-                        : Color(red: 0x12/255, green: 0xa1/255, blue: 0x6b/255)
+        scheme == .dark ? Color(red: 0.22, green: 0.68, blue: 1.0)
+                        : Color(red: 0.02, green: 0.52, blue: 1.0)
     }
     var body: some View {
         GeometryReader { geo in
@@ -2487,15 +2493,13 @@ struct ChargeCurtainBg: View {
                     let phase = (t.truncatingRemainder(dividingBy: 3.2)) / 3.2
                     let tri = phase < 0.5 ? phase * 2 : (1 - phase) * 2
                     let eased = tri * tri * (3 - 2 * tri)
-                    let breath = active ? 0.82 + 0.18 * eased : 0.45
+                    let breath = active ? 0.45 + 0.08 * eased : 0.45  // 充电亮度降到未充电档（Yard：突然变亮奇怪，暗一点好看），只留微呼吸
                     let scaleY = active ? 1.0 + 0.04 * eased : 1.0
                     // 底色（代码 --bg）
                     gc.fill(Path(CGRect(origin: .zero, size: size)),
                             with: .color(scheme == .dark
                                 ? Color(red: 0x07/255, green: 0x0d/255, blue: 0x16/255)
-                                : active
-                                    ? Color(red: 0xe0/255, green: 0xf2/255, blue: 0xfc/255)
-                                    : Color(red: 0xf4/255, green: 0xf7/255, blue: 0xfb/255)))
+                                : Color(red: 0xf4/255, green: 0xf7/255, blue: 0xfb/255)))  // 浅色底充电/未充电统一，不跳色
                     // 光柱铺满全页高（含底部导航区，Yard 反馈动画没延伸到底）：
                     // 上段保持原亮度与车图融合，向下渐淡但不归零，底部仍有色
                     let stageH = size.height * scaleY
@@ -3478,6 +3482,8 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.2.6", "2026-12-20",
+         "三项。\n一、充电卡片改电蓝。问题：光帘款充电时下方功率卡片整卡变绿，与电蓝光柱底色不搭。根源：卡片强调色照 Gemini 代码取的绿色 #26c281，玻璃染色后整卡发绿。改法：强调色改与光柱同色电蓝（曲线/端点/图标/小格一起），玻璃染色减淡。\n二、充电不再突然变亮、车图方块去掉。问题：未充电页面暗、一切到充电突然亮一截，右侧车图背景切换时明显跳出一个方块。根源：充电光柱亮度是未充电的两倍左右，充电场景图本身也比未充图亮，边缘羽化不够宽。改法：充电光柱亮度降到未充电档、只留微呼吸，浅色底色充电/未充电统一；充电场景图压暗降饱和到未充档，顶/左/右羽化加宽，图内光柱渐隐进页面光柱，地面倒影保留。原理：两种状态同亮度同底色，切换只剩内容变化，不再跳亮跳方块。\n三、小组件虚线框对准实际元素。问题：调节预览里虚线框位置大小与元素实际位置不一致，电量框在上、数字在下，车图框比车大一圈，调的时候车图容易压住电量续航。根源：虚线框是估算坐标，没算贴纸签高度、行内居中和车图等比留白。改法：按预览真实排版逐项算框——贴纸签高、电量/续航实测字宽字高、数据列与车图同行居中、缩放锚点与偏移、车图等比后的实际范围，胎压面板/票据款同样口径。原理：框和元素同一套排版参数算出来，框住的就是元素实际占的像素。其他功能未动。待实机确认：充电卡片电蓝与底色搭、充电/未充电切换不跳亮无方块、虚线框贴合车图/电量/续航/按钮。"),
         ("v1.2.5", "2026-12-20",
          "行程路线地图灰网格修复。问题：行程地图老是整页灰色网格、只有轨迹线没有底图，看不出走的哪条路。查明：底图用的是苹果 MapKit 瓦片，瓦片取不到时系统就只画占位网格，软件侧没有重试也没有兜底——不是轨迹数据问题，线和起终点一直都在。改法：行程地图换成 MKMapView + 高德栅格瓦片层，瓦片层直接替换苹果底图；高德瓦片本身是 GCJ-02，与轨迹坐标同口径、路线不偏移，国内 CDN 直连，瓦片失败自动换子域名重试一次并带内存缓存；深色模式把浅色瓦片反色成深色底图，浅色原样；页面右上角标明地图数据出处。框选也顺带修：按顶部导航栏、底部信息卡+标签栏留边距框住全程，起点不再被压在屏幕顶边，短行程最小框 1.4km 不过度放大。原理：SwiftUI Map 没有自带瓦片层接口，换 MKMapView 才能挂自己的瓦片层，底图来源从苹果 CDN 换到高德 CDN，哪边取不到都不再整页灰。车辆位置页仍是苹果底图，未动。待实机确认：行程地图底图道路路名正常显示、深浅色都对、轨迹线贴路不偏移、拖动缩放流畅。"),
         ("v1.2.4", "2026-12-20",
@@ -4198,31 +4204,132 @@ struct WidgetPreview: View {
                height: h * (isMini ? miniScale : 1))
     }
 
-    /// 选中元素在预览中的大致像素框（虚线标出，含当前偏移）
+    /// 文字实际宽高（与预览同字号同字重测量，不再估）
+    private func textSize(_ t: String, _ size: CGFloat,
+                          _ weight: UIFont.Weight) -> CGSize {
+        let base = UIFont.systemFont(ofSize: size, weight: weight)
+        let font: UIFont
+        if let d = base.fontDescriptor.withDesign(.rounded) {
+            font = UIFont(descriptor: d, size: size)
+        } else { font = base }
+        let w = (t as NSString).size(withAttributes: [.font: font]).width
+        return CGSize(width: ceil(w), height: ceil(font.lineHeight))
+    }
+    private var socUIFontWeight: UIFont.Weight {
+        switch cfg.socWeightValue {
+        case 0: return .light
+        case 1: return .regular
+        case 2: return .medium
+        case 4: return .bold
+        case 5: return .heavy
+        default: return .semibold
+        }
+    }
+    /// 车图等比放进框后的实际像素框（框内留白不算车图范围）
+    private func fittedCarRect(frame: CGRect, img: UIImage?) -> CGRect {
+        guard let img, img.size.width > 0, img.size.height > 0 else { return frame }
+        let k = min(frame.width / img.size.width, frame.height / img.size.height)
+        let fw = img.size.width * k, fh = img.size.height * k
+        return CGRect(x: frame.minX + (frame.width - fw) / 2,
+                      y: frame.minY + (frame.height - fh) / 2,
+                      width: fw, height: fh)
+    }
+    private var previewCarImage: UIImage? {
+        CustomCarImage.load(isT5: Prefs.isT5)
+            ?? (Prefs.isT5 ? CarT5Image.front45
+                : (dark ? CarFront45Image.front45Dark
+                        : CarFront45Image.front45))
+    }
+
+    /// 选中元素在预览中的实际像素框。旧版是估算坐标：没算贴纸
+    /// 签高度、行内居中、车图等比留白，框在上、元素在下对不上
+    /// （Yard 截图）。现按 content 的真实排版逐项算：内边距 14、
+    /// 贴纸签高、电量/续航实测字宽字高、数据列与车图同行居中、
+    /// 数据列缩放锚点（左中）与偏移、车图等比实际范围。
     private func elementRect(_ sel: String) -> CGRect {
         let pad: CGFloat = 14
+        // 胎压面板（大号）：左面板俯视车图 / 右列数据 / 2×2 按钮
+        if layout == "tire" && cfg.shows("tire") {
+            let rightX = pad + 150 + 12
+            switch sel {
+            case "car":
+                let fw = 92 * cfg.carScaleValue, fh = 196 * cfg.carScaleValue
+                // 面板内边距12、胎压丸行约20、间距8，图水平居中于126宽
+                let frame = CGRect(x: pad + 12 + (126 - fw) / 2 + cfg.carDX,
+                                   y: pad + 12 + 20 + 8 + cfg.carDY,
+                                   width: fw, height: fh)
+                return fittedCarRect(frame: frame,
+                                     img: CarTopImage.top(isT5: Prefs.isT5, dark: dark))
+            case "buttons":
+                let bh = 36 * cfg.buttonScaleValue
+                return CGRect(x: rightX + cfg.buttonDX,
+                              y: h - pad - (bh * 2 + 8) + cfg.buttonDY,
+                              width: w - pad - rightX, height: bh * 2 + 8)
+            case "range":
+                let rs = textSize(rangeText, 13, .regular)
+                let ss = textSize("\(socText)%", 28, socUIFontWeight)
+                let rowH = max(ss.height, rs.height)
+                return CGRect(x: w - pad - rs.width * cfg.dataScaleValue + cfg.dataDX,
+                              y: pad + (rowH - rs.height) / 2 + cfg.dataDY,
+                              width: rs.width * cfg.dataScaleValue,
+                              height: rs.height * cfg.dataScaleValue)
+            default:
+                let ss = textSize("\(socText)%", 28, socUIFontWeight)
+                return CGRect(x: rightX + cfg.dataDX, y: pad + cfg.dataDY,
+                              width: ss.width * cfg.dataScaleValue,
+                              height: ss.height * cfg.dataScaleValue)
+            }
+        }
+        // 通用排版：[贴纸签] 电量/续航列 + 车图同行居中 … 底部按钮行
+        let headerH: CGFloat = (layout == "sticker" && cfg.shows("status"))
+            ? textSize("锁车", 12, .bold).height + 8 + 5 : 0
+        let socSize = textSize(socText, 32, socUIFontWeight)
+        let pctSize = textSize("%", 15, socUIFontWeight)
+        let socW = socSize.width + 1 + pctSize.width
+        let socH = socSize.height
+        let rangeSize = textSize(rangeText, 15, .medium)
+        let dataH = (cfg.shows("soc") ? socH : 0)
+            + (cfg.shows("soc") && cfg.shows("range") ? 2 : 0)
+            + (cfg.shows("range") ? rangeSize.height : 0)
+        let carFrameW = (size == "small" ? 92 : 150) * cfg.carScaleValue
+        let carFrameH = 62 * cfg.carScaleValue
+        let ticketExtra: CGFloat = layout == "ticket" && cfg.shows("tire")
+            ? 2 + textSize("胎压 2.50 2.50", 11, .regular).height : 0
+        let rowH = max(dataH, carFrameH + ticketExtra)
+        let rowY = pad + headerH
+        // 数据列在行内居中；缩放锚点左中（.leading = 左边中点）
+        let dataY = rowY + (rowH - dataH) / 2
+        let ds = cfg.dataScaleValue
+        func dataRect(localX: CGFloat, localY: CGFloat,
+                      width: CGFloat, height: CGFloat) -> CGRect {
+            // 列内坐标 -> 缩放（锚点 x=pad 左边、y=dataY+dataH/2）-> 偏移
+            let anchorY = dataY + dataH / 2
+            return CGRect(x: pad + localX * ds + cfg.dataDX,
+                          y: anchorY + (dataY + localY - anchorY) * ds + cfg.dataDY,
+                          width: width * ds, height: height * ds)
+        }
         switch sel {
         case "car":
-            if layout == "tire" {
-                return CGRect(x: pad + cfg.carDX, y: pad + cfg.carDY,
-                              width: 150, height: h - pad * 2)
-            }
-            let cw = (size == "small" ? 92 : 150) * cfg.carScaleValue
-            return CGRect(x: w - pad - cw + cfg.carDX,
-                          y: pad + cfg.carDY,
-                          width: cw, height: 62 * cfg.carScaleValue)
+            let frame = CGRect(x: w - pad - carFrameW + cfg.carDX,
+                               y: rowY + (rowH - carFrameH - ticketExtra) / 2 + cfg.carDY,
+                               width: carFrameW, height: carFrameH)
+            return fittedCarRect(frame: frame, img: previewCarImage)
         case "buttons":
+            let bh = 36 * cfg.buttonScaleValue
             return CGRect(x: pad + cfg.buttonDX,
-                          y: h - pad - 40 + cfg.buttonDY,
-                          width: w - pad * 2, height: 40)
+                          y: h - pad - bh + cfg.buttonDY,
+                          width: w - pad * 2, height: bh)
         case "range":
-            return CGRect(x: pad + cfg.dataDX + cfg.rangeDX,
-                          y: pad + 42 + cfg.dataDY + cfg.rangeDY,
-                          width: 92 * cfg.rangeScaleValue, height: 24)
+            // 续航在列内电量下方，自身缩放锚点左中 + 单独偏移，
+            // 再叠数据列缩放/偏移
+            let rs = cfg.rangeScaleValue
+            let localY = (cfg.shows("soc") ? socH + 2 : 0) + cfg.rangeDY
+                + rangeSize.height * (1 - rs) / 2
+            return dataRect(localX: cfg.rangeDX, localY: localY,
+                            width: rangeSize.width * rs,
+                            height: rangeSize.height * rs)
         default: // soc / font
-            return CGRect(x: pad + cfg.dataDX, y: pad + cfg.dataDY,
-                          width: 96 * cfg.dataScaleValue,
-                          height: 42 * cfg.dataScaleValue)
+            return dataRect(localX: 0, localY: 0, width: socW, height: socH)
         }
     }
 
