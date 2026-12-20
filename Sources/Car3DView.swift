@@ -1824,7 +1824,9 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     private func saveCustomCarImage() {
         guard let view else { return }
         let savedYaw = yaw, savedPitch = pitch, savedDistance = distance
-        yaw = 0.72; pitch = 0.30; distance = 8.6
+        // 与主页默认图一致的左前 45°：相机在车头左前方，
+        // 车头朝画面左侧、露出左侧车身（yaw 取 π-0.72 镜像侧）
+        yaw = .pi - 0.72; pitch = 0.30; distance = 9.2
         updateCamera()
         shadowNode.isHidden = true
         poolFront.isHidden = true
@@ -1848,12 +1850,36 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             self.distance = savedDistance
             self.updateCamera()
             let cut = self.alphaCutout(onBlack: onBlack, onWhite: onWhite)
-            let ok = cut.map { CustomCarImage.save($0, isT5: isT5) } ?? false
+            // 横向透明画布与主页默认图同为 660x350 比例（2 倍图），
+            // 主页与小组件同图等比适配不拉伸；彩绘/涂鸦随场景快照保留
+            let framed = cut.map { self.landscapeCanvas($0) }
+            let ok = framed.map { CustomCarImage.save($0, isT5: isT5) } ?? false
             if ok {
                 WidgetCenter.shared.reloadTimelines(ofKind: "WCarWidget")
             }
             self.callbacks.onCustomImageSaved(ok)
         }
+    }
+
+    /// 抠好的车身居中放进 1320x700 横向透明画布（主页默认图
+    /// 660x350 的 2 倍），车身占宽约 94%，与默认图同框同比例
+    private func landscapeCanvas(_ car: UIImage) -> UIImage {
+        let canvas = CGSize(width: 1320, height: 700)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = false
+        return UIGraphicsImageRenderer(size: canvas, format: format)
+            .image { _ in
+                let maxW = canvas.width * 0.94
+                let maxH = canvas.height * 0.92
+                let scale = min(maxW / car.size.width,
+                                maxH / car.size.height)
+                let w = car.size.width * scale
+                let h = car.size.height * scale
+                car.draw(in: CGRect(x: (canvas.width - w) / 2,
+                                    y: (canvas.height - h) / 2,
+                                    width: w, height: h))
+            }
     }
 
     private func alphaCutout(onBlack: UIImage,
