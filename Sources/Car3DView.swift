@@ -87,7 +87,7 @@ enum StudioLightEnv: Int, CaseIterable, Identifiable {
 }
 
 enum Car3DMode: String {
-    case viewControl, draw, adjustPhoto
+    case viewControl, draw
 }
 
 struct BrushColor {
@@ -421,9 +421,6 @@ struct Car3DPage: View {
     @State private var panelExpanded = false // 底部面板默认收起，只留页签行
     @State private var photoImage: UIImage?
     @State private var photoVersion = 0
-    @AppStorage("car3d.photoX.v1") private var photoX = -0.1
-    @AppStorage("car3d.photoY.v1") private var photoY = 0.72
-    @AppStorage("car3d.photoScale.v1") private var photoScale = 1.0
     @State private var showPhotoPicker = false
     @State private var pickerItem: PhotosPickerItem?
     @State private var mode: Car3DMode = .viewControl
@@ -469,9 +466,6 @@ struct Car3DPage: View {
                              confirmPoint = pt; confirm = .window(open)
                          },
                          onGraffitiSaved: { graffitiNote = "涂鸦已保存" },
-                         onPhotoTransform: { x, y, sc in
-                             photoX = x; photoY = y; photoScale = sc
-                         },
                          onCustomImageSaved: { ok in
                              customExists = CustomCarImage.exists(isT5: Prefs.isT5)
                              customNote = ok
@@ -564,8 +558,7 @@ struct Car3DPage: View {
                        caliperIndex: caliperIndex, wheelIndex: wheelIndex,
                        lightEnvIndex: lightEnvIndex, lightsOn: lightsOn,
                        bgMode: bgMode, wrapIndex: wrapIndex,
-                       photoVersion: photoVersion, photoX: photoX, photoY: photoY,
-                       photoScale: photoScale, mode: mode,
+                       photoVersion: photoVersion, mode: mode,
                        brushIndex: brushIndex, brushSize: brushSize,
                        sticker: sticker, locked: car?.locked ?? true,
                        charging: car?.charging ?? false,
@@ -829,7 +822,6 @@ struct Car3DPage: View {
                 }
                 .padding(.vertical, 2)
             }
-            photoAdjustControls
         }
     }
 
@@ -855,45 +847,6 @@ struct Car3DPage: View {
             Image(uiImage: img).resizable().scaledToFill()
         } else {
             ink.opacity(0.10)
-        }
-    }
-
-    @ViewBuilder
-    private var photoAdjustControls: some View {
-        if wrapIndex == WrapPattern.photoId {
-            HStack(spacing: 10) {
-                Button {
-                    mode = mode == .adjustPhoto ? .viewControl : .adjustPhoto
-                } label: {
-                    Text(mode == .adjustPhoto ? "完成调整" : "拖动调整位置")
-                        .font(.caption.weight(.semibold))
-                        .foregroundColor(mode == .adjustPhoto ? .white : ink)
-                        .padding(.horizontal, 14).padding(.vertical, 8)
-                        .background(mode == .adjustPhoto ? Theme.mint : ink.opacity(0.10),
-                                    in: Capsule())
-                }
-                Button { showPhotoPicker = true } label: {
-                    Text("换图").font(.caption.weight(.semibold))
-                        .foregroundColor(ink)
-                        .padding(.horizontal, 14).padding(.vertical, 8)
-                        .background(ink.opacity(0.10), in: Capsule())
-                }
-                Spacer()
-            }
-            HStack(spacing: 8) {
-                Text("大小").font(.caption2).foregroundColor(subInk)
-                Slider(value: $photoScale, in: 0.4...1.8)
-                Button {
-                    photoX = -0.1; photoY = 0.72; photoScale = 1.0
-                } label: {
-                    Text("复位").font(.caption2.weight(.semibold))
-                        .foregroundColor(subInk)
-                }
-            }
-            Text(mode == .adjustPhoto
-                 ? "在车身上拖动移动整图，双指捏合缩放"
-                 : "整图贴在车身侧面，不再按 UV 碎片平铺")
-                .font(.caption2).foregroundColor(subInk)
         }
     }
 
@@ -1084,9 +1037,6 @@ struct CarSceneConfig {
     var bgMode: Int
     var wrapIndex: Int
     var photoVersion: Int
-    var photoX: Double = -0.1
-    var photoY: Double = 0.72
-    var photoScale: Double = 1.0
     var mode: Car3DMode
     var brushIndex: Int
     var brushSize: Double
@@ -1102,7 +1052,6 @@ struct CarSceneView: UIViewRepresentable {
     var onPartTap: (String, CGPoint) -> Void
     var onWindowSwipe: (Bool, CGPoint) -> Void
     var onGraffitiSaved: () -> Void
-    var onPhotoTransform: (Double, Double, Double) -> Void = { _, _, _ in }
     var onCustomImageSaved: (Bool) -> Void = { _ in }
 
     func makeCoordinator() -> CarSceneCoordinator {
@@ -1131,7 +1080,6 @@ struct CarSceneView: UIViewRepresentable {
         CarSceneCoordinator.Callbacks(
             onPartTap: onPartTap, onWindowSwipe: onWindowSwipe,
             onGraffitiSaved: onGraffitiSaved,
-            onPhotoTransform: onPhotoTransform,
             onCustomImageSaved: onCustomImageSaved)
     }
 }
@@ -1195,7 +1143,6 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         var onPartTap: (String, CGPoint) -> Void
         var onWindowSwipe: (Bool, CGPoint) -> Void
         var onGraffitiSaved: () -> Void
-        var onPhotoTransform: (Double, Double, Double) -> Void = { _, _, _ in }
         var onCustomImageSaved: (Bool) -> Void
         static let none = Callbacks(onPartTap: { _, _ in },
                                     onWindowSwipe: { _, _ in },
@@ -1218,12 +1165,6 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     private var poolRear = SCNNode()
     private var chargeLightNode = SCNNode()
     private var graffitiNode = SCNNode()
-    private var photoDecals: [SCNNode] = []
-    private var photoDecalVersion = -1
-    private var photoDecalKey = ""
-    private var panStartPhotoX: Double = 0
-    private var panStartPhotoY: Double = 0
-    private var pinchStartPhotoScale: Double = 1
     private var config: CarSceneConfig?
     private var callbacks = Callbacks.none
     private var lastClearToken = 0
@@ -1262,7 +1203,6 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         buildGround()
         buildHotspots()
         scene.rootNode.addChildNode(graffitiNode)
-        buildPhotoDecals()
         loadGraffiti()
         rebuildGraffitiNodes()
         view.scene = scene
@@ -1645,167 +1585,12 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             case 1...6:
                 m.diffuse.contents = WrapPattern.image(id: cfg.wrapIndex)
             case WrapPattern.photoId:
-                // 自选图整图贴侧面（贴片），不再走 UV 碎片平铺
-                m.diffuse.contents = uiColor(paint.hex)
+                m.diffuse.contents = PhotoWrapStore.load()
             default:
                 m.diffuse.contents = uiColor(paint.hex)
             }
         } else if cfg.wrapIndex == 0 {
             m.diffuse.contents = uiColor(paint.hex)
-        }
-        updatePhotoDecals(cfg)
-    }
-
-    /// 自选图投影贴合：固定贴合车身侧面轮廓的弯曲网格，
-    /// 图片在轮廓内移动/缩放，不再是悬空方块平面。
-    private func buildPhotoDecals() {
-        for side: Float in [1, -1] {
-            let geo = Self.sideDecalGeometry(side: side)
-            let mat = SCNMaterial()
-            mat.lightingModel = .physicallyBased
-            mat.roughness.contents = 0.42
-            mat.metalness.contents = 0.0
-            mat.isDoubleSided = true
-            mat.diffuse.wrapS = .clamp
-            mat.diffuse.wrapT = .clamp
-            geo.materials = [mat]
-            let node = SCNNode(geometry: geo)
-            node.name = "photoDecal"
-            node.isHidden = true
-            node.renderingOrder = 2
-            scene.rootNode.addChildNode(node)
-            photoDecals.append(node)
-        }
-    }
-
-    /// 侧面网格：x 车长、y 车高，z 按车身曲面收分（腰线/裙边/两端内收），
-    /// 贴在车漆外 1.2cm，避免悬空与穿模。
-    private static func sideDecalGeometry(side: Float) -> SCNGeometry {
-        let nx = 40, ny = 18
-        let x0: Float = -2.42, x1: Float = 2.42
-        let y0: Float = 0.16, y1: Float = 1.34
-        var pos: [SCNVector3] = []
-        var nor: [SCNVector3] = []
-        var uv: [CGPoint] = []
-        for j in 0...ny {
-            let v = Float(j) / Float(ny)
-            let y = y0 + (y1 - y0) * v
-            for i in 0...nx {
-                let u = Float(i) / Float(nx)
-                let x = x0 + (x1 - x0) * u
-                // 车身半宽轮廓：中段最宽，腰线以上与裙边以下内收，
-                // 车头车尾两端再内收，贴合曲面
-                let heightProfile: Float
-                if y < 0.30 { heightProfile = 0.84 + (y - 0.16) / 0.14 * 0.07 }
-                else if y < 0.78 { heightProfile = 0.91 + (y - 0.30) / 0.48 * 0.045 }
-                else if y < 1.04 { heightProfile = 0.955 - (y - 0.78) / 0.26 * 0.10 }
-                else { heightProfile = 0.855 - (y - 1.04) / 0.30 * 0.16 }
-                let endTaper = min(1, max(0.55, (2.42 - abs(x)) / 0.85))
-                let z = side * (heightProfile * (0.72 + 0.28 * endTaper) + 0.012)
-                pos.append(SCNVector3(x, y, z))
-                nor.append(SCNVector3(0, 0, side))
-                // 另一侧镜像 UV，保证从该侧看图不反
-                uv.append(CGPoint(x: CGFloat(side > 0 ? u : 1 - u),
-                                  y: CGFloat(1 - v)))
-            }
-        }
-        var idx: [Int32] = []
-        for j in 0..<ny {
-            for i in 0..<nx {
-                let a = Int32(j * (nx + 1) + i)
-                let b = a + 1
-                let c = a + Int32(nx + 1)
-                let d = c + 1
-                if side > 0 { idx += [a, c, b, b, c, d] }
-                else { idx += [a, b, c, b, d, c] }
-            }
-        }
-        let sources = [
-            SCNGeometrySource(vertices: pos),
-            SCNGeometrySource(normals: nor),
-            SCNGeometrySource(textureCoordinates: uv),
-        ]
-        let element = SCNGeometryElement(indices: idx, primitiveType: .triangles)
-        return SCNGeometry(sources: sources, elements: [element])
-    }
-
-    /// 把自选图按车身侧面轮廓裁剪合成透明贴图：
-    /// 画布对应 x∈[-2.42,2.42]、y∈[0.16,1.34]，
-    /// 只保留下车身（腰线以下、避开轮拱）内的图，其余透明，
-    /// 图外露出原车漆，不再有方形边框悬在车外。
-    private static func clippedPhotoTexture(_ img: UIImage,
-                                            centerX: Double, centerY: Double,
-                                            scale: Double,
-                                            isT5: Bool) -> UIImage? {
-        let W: CGFloat = 1452, H: CGFloat = 354 // 4.84m × 1.18m，300px/m
-        let fmt = UIGraphicsImageRendererFormat()
-        fmt.scale = 1
-        fmt.opaque = false
-        let renderer = UIGraphicsImageRenderer(size: CGSize(width: W, height: H),
-                                               format: fmt)
-        // 米 → 画布像素（y 向上为正，画布 y 向下）
-        func px(_ x: Double) -> CGFloat { CGFloat((x + 2.42) / 4.84) * W }
-        func py(_ y: Double) -> CGFloat { CGFloat((1.34 - y) / 1.18) * H }
-        return renderer.image { ctx in
-            let cg = ctx.cgContext
-            // 车身侧面轮廓（下车身）：腰线、车头车尾、裙边、双轮拱
-            let belt: Double = isT5 ? 1.10 : 1.04
-            let path = CGMutablePath()
-            path.move(to: CGPoint(x: px(2.38), y: py(0.42)))
-            path.addQuadCurve(to: CGPoint(x: px(2.30), y: py(0.76)),
-                              control: CGPoint(x: px(2.42), y: py(0.62)))
-            path.addQuadCurve(to: CGPoint(x: px(1.55), y: py(belt - 0.06)),
-                              control: CGPoint(x: px(2.05), y: py(0.94)))
-            path.addLine(to: CGPoint(x: px(-1.70), y: py(belt)))
-            path.addQuadCurve(to: CGPoint(x: px(-2.36), y: py(0.78)),
-                              control: CGPoint(x: px(-2.18), y: py(belt - 0.02)))
-            path.addQuadCurve(to: CGPoint(x: px(-2.40), y: py(0.44)),
-                              control: CGPoint(x: px(-2.42), y: py(0.60)))
-            path.addLine(to: CGPoint(x: px(-2.22), y: py(0.30)))
-            // 后轮拱（轮心 x≈-1.55，半径 0.40）
-            path.addLine(to: CGPoint(x: px(-1.95), y: py(0.30)))
-            path.addArc(center: CGPoint(x: px(-1.55), y: py(0.30)),
-                        radius: px(-1.15) - px(-1.55),
-                        startAngle: .pi, endAngle: 0, clockwise: true)
-            path.addLine(to: CGPoint(x: px(1.12), y: py(0.28)))
-            // 前轮拱（轮心 x≈1.52，半径 0.40）
-            path.addArc(center: CGPoint(x: px(1.52), y: py(0.30)),
-                        radius: px(1.92) - px(1.52),
-                        startAngle: .pi, endAngle: 0, clockwise: true)
-            path.addLine(to: CGPoint(x: px(2.24), y: py(0.30)))
-            path.closeSubpath()
-            cg.addPath(path)
-            cg.clip()
-            // 整图等比放进 2.7×0.95m 框内（contain），拖动改中心、捏合改大小
-            let aspect = img.size.width / max(1, img.size.height)
-            var wM = 2.7 * scale
-            var hM = wM / Double(aspect)
-            if hM > 0.95 * scale {
-                hM = 0.95 * scale
-                wM = hM * Double(aspect)
-            }
-            let rect = CGRect(x: px(centerX - wM / 2), y: py(centerY + hM / 2),
-                              width: px(centerX + wM / 2) - px(centerX - wM / 2),
-                              height: py(centerY - hM / 2) - py(centerY + hM / 2))
-            img.draw(in: rect)
-        }
-    }
-
-    private func updatePhotoDecals(_ cfg: CarSceneConfig) {
-        let show = cfg.wrapIndex == WrapPattern.photoId
-        for node in photoDecals { node.isHidden = !show }
-        guard show, let img = PhotoWrapStore.load() else { return }
-        let key = "\(cfg.photoVersion)|\(Prefs.isT5)|"
-            + String(format: "%.3f|%.3f|%.3f",
-                     cfg.photoX, cfg.photoY, cfg.photoScale)
-        guard key != photoDecalKey else { return }
-        photoDecalKey = key
-        photoDecalVersion = cfg.photoVersion
-        guard let tex = Self.clippedPhotoTexture(
-            img, centerX: cfg.photoX, centerY: cfg.photoY,
-            scale: cfg.photoScale, isT5: Prefs.isT5) else { return }
-        for node in photoDecals {
-            node.geometry?.materials.first?.diffuse.contents = tex
         }
     }
 
@@ -1920,8 +1705,6 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             windowSwipeFired = false
             yawVel = 0
             lastGraffitiPos = nil
-            panStartPhotoX = config.photoX
-            panStartPhotoY = config.photoY
             if config.mode == .draw { drawGraffiti(at: point) }
         case .changed:
             let dx = Float(point.x - panStartPoint.x)
@@ -1929,12 +1712,6 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             if abs(dx) + abs(dy) > 6 { panMoved = true }
             if config.mode == .draw {
                 drawGraffiti(at: point)
-                return
-            }
-            if config.mode == .adjustPhoto {
-                let nx = min(1.4, max(-1.6, panStartPhotoX + Double(dx) * 0.005))
-                let ny = min(1.15, max(0.3, panStartPhotoY - Double(dy) * 0.005))
-                callbacks.onPhotoTransform(nx, ny, config.photoScale)
                 return
             }
             // 玻璃上竖直滑动升降车窗（一次手势只触发一次）
@@ -1965,14 +1742,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         switch gesture.state {
         case .began:
             pinchStartDistance = distance
-            pinchStartPhotoScale = config?.photoScale ?? 1
         case .changed:
-            if config?.mode == .adjustPhoto, let config {
-                let sc = min(1.8, max(0.4,
-                                       pinchStartPhotoScale * Double(gesture.scale)))
-                callbacks.onPhotoTransform(config.photoX, config.photoY, sc)
-                return
-            }
             distance = min(16, max(2.6,
                                    pinchStartDistance / Float(gesture.scale)))
             updateCamera()
