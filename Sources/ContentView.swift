@@ -2037,16 +2037,24 @@ struct ChargeContentView: View {
                 .foregroundColor(scheme == .dark
                     ? Color(red: 150/255, green: 205/255, blue: 245/255) : socColor)
                 // 64pt 字盒高约76、基线约60，翻转后基线在盒内约16处；
-                // 整盒 offset46 使倒影基线贴住大字基线，向下展开约34pt，
-                // 遮罩基线处最实、向下渐隐进地面（钢蓝染色、轻模糊）
+                // 整盒 offset46 使倒影基线贴住大字基线。镜面反射补齐
+                // （Yard 实机反馈底图叠字下百分比没有镜面反射）：旧版
+                // 透明度低+遮罩 0.68 就淡完，倒影压在车身/地面上被吃掉，
+                // 只剩看不见的一截。改提亮（深色充电 .68/未充 .52）、
+                // 模糊收小保字形、遮罩拉长到 0.92 才淡完（展开约
+                // 46pt 落进 106 高区内、不压下方控件），再加一层蓝
+                // 辉光与大字同光源，百分号倒影一并完整露出
                 .scaleEffect(x: 1, y: -1)
-                .blur(radius: 1.6)
-                .opacity(scheme == .dark ? (fxOn ? 0.52 : 0.40) : (fxOn ? 0.26 : 0.20))
+                .blur(radius: 1.2)
+                .opacity(scheme == .dark ? (fxOn ? 0.68 : 0.52) : (fxOn ? 0.36 : 0.28))
+                .shadow(color: scheme == .dark
+                        ? Color(red: 0.35, green: 0.75, blue: 1.0).opacity(fxOn ? 0.40 : 0.25)
+                        : .clear, radius: 6)
                 .mask(LinearGradient(stops: [
                             .init(color: .clear, location: 0),
-                            .init(color: .black.opacity(0.92), location: 0.20),
-                            .init(color: .black.opacity(0.42), location: 0.45),
-                            .init(color: .clear, location: 0.68)],
+                            .init(color: .black.opacity(0.95), location: 0.16),
+                            .init(color: .black.opacity(0.52), location: 0.50),
+                            .init(color: .clear, location: 0.92)],
                             startPoint: .top, endPoint: .bottom))
                 .frame(height: 64, alignment: .top).clipped()
                 .offset(y: 46)
@@ -2413,9 +2421,10 @@ struct ChargeCarAnim: View {
                     .clipped()
                     // 充电图本身比未充图亮一截，压到未充档，
                     // 切换时整页不突然变亮、图内背景也不跳方块
-                    .brightness((fxOn || plugged)
-                                ? (scheme == .dark ? -0.08 : -0.05) : 0)
-                    .saturation((fxOn || plugged) ? 0.88 : 1)
+                    // 与底图叠字同口径压暗降饱和，图内宽光柱向
+                    // 页面底色靠、与页面细光柱融合不跳方块
+                    .brightness(scheme == .dark ? -0.10 : -0.04)
+                    .saturation(0.82)
                     // 四向羽化：顶/左长羽化融进页面光柱，右/底短羽化，
                     // 图内地面倒影保留、边缘渐隐，不留黑色长方形阴影
                     .mask(LinearGradient(stops: [
@@ -2493,29 +2502,46 @@ struct ChargePosterBg: View {
                 // 续航/百分比文字），取页宽 68% 等比缩小、靠右对齐，
                 // 车身落在右侧文字区之外；fit 不裁切，车头车尾完整
                 let w = geo.size.width * 0.68
-                Image(uiImage: img).resizable()
-                    .aspectRatio(contentMode: .fit)
-                    .frame(width: w, height: w * 405 / 720)
-                    .brightness((charging || plugged || demo)
-                                ? (scheme == .dark ? -0.08 : -0.05) : 0)
-                    .saturation((charging || plugged || demo) ? 0.88 : 1)
-                    // 四边羽化融进整页光帘：左缘在车头前渐隐、
-                    // 顶在车顶前渐隐、底在轮底下渐隐（地面倒影
-                    // 保留一段再淡出），不留矩形边/黑长方形
-                    .mask(LinearGradient(stops: [
-                                .init(color: .clear, location: 0),
-                                .init(color: .black, location: 0.22),
-                                .init(color: .black, location: 0.86),
-                                .init(color: .clear, location: 1)],
-                                startPoint: .top, endPoint: .bottom))
-                    .mask(LinearGradient(stops: [
-                                .init(color: .clear, location: 0),
-                                .init(color: .black, location: 0.14),
-                                .init(color: .black, location: 0.94),
-                                .init(color: .clear, location: 1)],
-                                startPoint: .leading, endPoint: .trailing))
-                    .frame(width: geo.size.width, alignment: .trailing)
-                    .offset(x: 10, y: 148)
+                // 背景融合补齐（Yard 实机反馈页面背景与车图背景
+                // 没融合）：图内是宽距亮光柱、页面是 7.5pt 细光柱，
+                // 两套图案在底图矩形边上硬接缝。改三件：①图内
+                // 光柱再压暗降饱和向页面底色靠（充电/未充电都压，
+                // 切换不跳）；②四边羽化加宽（顶 0.34/底 0.78 起
+                // 淡、左 0.20/右 0.90 起淡），接缝拉长渐隐；
+                // ③底图上叠一层页面底色径向渐晕，中心透明保车身、
+                // 四周渐入底色，把图内光柱边缘溶进页面光帘
+                ZStack {
+                    Image(uiImage: img).resizable()
+                        .aspectRatio(contentMode: .fit)
+                        .brightness(scheme == .dark ? -0.10 : -0.04)
+                        .saturation(0.82)
+                    Rectangle().fill(RadialGradient(
+                        colors: [.clear,
+                                 (scheme == .dark
+                                  ? Color(red: 0x07/255, green: 0x0d/255, blue: 0x16/255)
+                                  : Color(red: 0xf4/255, green: 0xf7/255, blue: 0xfb/255))
+                                    .opacity(0.62)],
+                        center: .center,
+                        startRadius: w * 0.30, endRadius: w * 0.62))
+                }
+                .frame(width: w, height: w * 405 / 720)
+                // 四边羽化融进整页光帘：左缘在车头前渐隐、
+                // 顶在车顶前渐隐、底在轮底下渐隐（地面倒影
+                // 保留一段再淡出），不留矩形边/黑长方形
+                .mask(LinearGradient(stops: [
+                            .init(color: .clear, location: 0),
+                            .init(color: .black, location: 0.34),
+                            .init(color: .black, location: 0.78),
+                            .init(color: .clear, location: 1)],
+                            startPoint: .top, endPoint: .bottom))
+                .mask(LinearGradient(stops: [
+                            .init(color: .clear, location: 0),
+                            .init(color: .black, location: 0.20),
+                            .init(color: .black, location: 0.90),
+                            .init(color: .clear, location: 1)],
+                            startPoint: .leading, endPoint: .trailing))
+                .frame(width: geo.size.width, alignment: .trailing)
+                .offset(x: 10, y: 148)
                     .id("poster-\(charging || plugged || demo)-\(scheme == .dark)")
                     .transition(.opacity)
             }
@@ -3583,7 +3609,7 @@ struct MorePage: View {
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
         ("v1.3.6", "2026-12-20",
-         "充电页底图叠字缩小右移。问题：v1.3.5 底图整幅铺满页宽，场景图里的车被放大到横贯整页，压住左侧续航和电量百分比文字（Yard 实机截图）。改法：底图改页宽 68% 等比缩小（393pt 屏约 267×150）、靠右对齐右缘探出 10pt、顶 y=148，车身落在右侧约 x168–368，左侧文字区不被压，100% 三位数也不压；车顶约在续航行下方、轮底与百分比基线同线，底边在特效控制行上方。四边羽化（左缘车头前、顶车顶前、底轮底下渐隐）融进整页光帘，不留矩形边/黑长方形，地面倒影保留。原理：场景图车身约占图宽 12%–87%，按这个占比反算底图宽度和位置，车自然落在右侧空区；fit 等比不裁切，车头车尾完整。T5 无场景图口径不变。其他功能未动。待实机确认：车不压续航/百分比、位置对齐、充电/未充电×深浅色四态都对、无矩形边。"),
+         "充电页底图叠字缩小右移。问题：v1.3.5 底图整幅铺满页宽，场景图里的车被放大到横贯整页，压住左侧续航和电量百分比文字（Yard 实机截图）。改法：底图改页宽 68% 等比缩小（393pt 屏约 267×150）、靠右对齐右缘探出 10pt、顶 y=148，车身落在右侧约 x168–368，左侧文字区不被压，100% 三位数也不压；车顶约在续航行下方、轮底与百分比基线同线，底边在特效控制行上方。四边羽化（左缘车头前、顶车顶前、底轮底下渐隐）融进整页光帘，不留矩形边/黑长方形，地面倒影保留。原理：场景图车身约占图宽 12%–87%，按这个占比反算底图宽度和位置，车自然落在右侧空区；fit 等比不裁切，车头车尾完整。T5 无场景图口径不变。其他功能未动。待实机确认：车不压续航/百分比、位置对齐、充电/未充电×深浅色四态都对、无矩形边。\n同版补两项（Yard 实机反馈）：一、百分比镜面反射。问题：底图叠字下电量百分比没有镜面反射效果。根源：倒影透明度低、遮罩到 0.68 就淡完，又压在车身地面上被吃掉。改法：倒影提亮（深色充电 0.68/未充电 0.52）、模糊收小保字形、遮罩拉长到 0.92 才淡完、加同光源蓝辉光，贴基线完整镜像、百分号倒影一并露出，不压下方控件。二、页面背景与车图背景融合。问题：图内宽距亮光柱与页面 7.5pt 细光柱两套图案在底图边上硬接缝。改法：图内光柱压暗降饱和向页面底色靠（充电/未充电同口径不跳亮）、四边羽化加宽、底图上叠页面底色径向渐晕（中心透明保车身、四周渐入底色）；竖线光帘款场景图同口径。原理：接缝处亮度色相一致+渐隐拉长，矩形边就溶进整页光帘。待实机确认：百分比倒影完整可见、底图四边无接缝、车身不发灰。"),
         ("v1.3.5", "2026-12-20",
          "充电页底图叠字试行（Gemini 方案一）。问题：纯代码画光柱/车/地面与效果图差距大，几版都达不到。改法：新增「底图叠字」特效并设默认——S5 用 4 张场景图（充电/未充电×深浅）整幅铺满页宽打底，光柱/车/地面倒影都在图里，续航/百分比/倒影是上层动态文字；底图底部渐隐进光帘底，整页仍全覆盖、无黑长方形。竖线光帘/五段光影保留可切回并记住。T5 无场景图不硬凑，仍透明 T5 车图压光帘底、不串 S5 图。原理：静态底图只画一次，电量数字切换只重绘上层文字，不卡顿；真充电/演示/深浅色自动切对应底图。待实机确认：底图与文字位置对齐、百分比不被车盖住、数字切换流畅、深浅色与充电/未充电四态都对。"),
         ("v1.3.4", "2026-12-20",
