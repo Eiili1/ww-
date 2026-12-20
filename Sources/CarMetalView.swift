@@ -87,11 +87,32 @@ static float ggxD(float rough, float ndh) {
     float d = ndh * ndh * (a2 - 1.0) + 1.0;
     return a2 / max(3.14159265 * d * d, 1e-6);
 }
-static float smithG(float rough, float ndv, float ndl) {
-    float k = rough * rough * 0.5;
-    float gv = ndv / (ndv * (1.0 - k) + k);
-    float gl = ndl / (ndl * (1.0 - k) + k);
-    return gv * gl;
+static float ggxVisibility(float rough, float ndv, float ndl) {
+    // Three.js BRDF_GGX 的相关 Smith 可见性项（返回 D*V*F 中的 V）
+    float a = rough * rough;
+    float a2 = a * a;
+    float gv = ndl * sqrt(ndv * ndv * (1.0 - a2) + a2);
+    float gl = ndv * sqrt(ndl * ndl * (1.0 - a2) + a2);
+    return 0.5 / max(gv + gl, 1e-6);
+}
+static float2 envDFG(float rough, float ndv) {
+    // Three.js DFG LUT 的解析近似（split-sum 环境 BRDF）
+    const float4 c0 = float4(-1.0, 0.0275, -0.572, 0.022);
+    const float4 c1 = float4(1.0, 0.0425, 1.04, -0.04);
+    float4 r = rough * c0 + c1;
+    float a004 = min(r.x * r.x, exp2(-9.28 * ndv)) * r.x + r.y;
+    return float2(-1.04, 1.04) * a004 + r.zw;
+}
+static void multiscattering(float2 fab, float3 f0,
+                            thread float3 &single,
+                            thread float3 &multi) {
+    float3 fssEss = f0 * fab.x + fab.y;
+    float ess = fab.x + fab.y;
+    float ems = 1.0 - ess;
+    float3 favg = f0 + (1.0 - f0) * 0.047619;
+    float3 fms = fssEss * favg / max(1.0 - ems * favg, float3(1e-4));
+    single += fssEss;
+    multi += fms * ems;
 }
 static float3 envSample(texture2d<float> env, sampler s,
                         float3 dir, float lod) {
@@ -159,10 +180,25 @@ fragment float4 carFragment(VOut in [[stage_in]],
     if (mat.flags.x > 0.5) {
         albedo *= map.sample(mapSampler, in.uv).rgb;
     }
+    if (mat.flags.w > 1.5 && abs(in.worldPos.z) > 0.90) {
+        // 原软件轮胎 onBeforeCompile 胎侧环纹（S5 世界坐标轮心）
+        float cx = in.worldPos.x > 0.0 ? 1.51 : -1.437;
+        float rr = length(in.worldPos.xy - float2(cx, 0.352));
+        float ang = atan2(in.worldPos.y - 0.352, in.worldPos.x - cx);
+        float k1 = smoothstep(0.003, 0.0, abs(rr - 0.261));
+        float k2 = smoothstep(0.002, 0.0, abs(rr - 0.246));
+        float k3 = smoothstep(0.002, 0.0, abs(rr - 0.228));
+        float ticks = step(0.965, sin(ang * 90.0))
+                    * step(0.229, rr) * step(rr, 0.245);
+        float k = clamp(k1 * 0.30 + k2 * 0.22 + k3 * 0.15
+                        + ticks * 0.10, 0.0, 1.0);
+        albedo = mix(albedo, float3(0.255, 0.265, 0.285), k);
+    }
     float metal = mat.params.x;
-    float rough = clamp(mat.params.y, 0.03, 1.0);
+    float geoRough = saturate(max(length(dfdx(N)), length(dfdy(N))));
+    float rough = saturate(max(mat.params.y, 0.045) + geoRough);
     float clearcoat = mat.params.z;
-    float ccRough = clamp(mat.params.w, 0.03, 1.0);
+    float ccRough = saturate(max(mat.params.w, 0.045) + geoRough);
     float envInt = mat.params2.x;
 
     // 金属漆片法线扰动（flake normalMap repeat28 scale .035 近似）：
@@ -180,7 +216,8 @@ fragment float4 carFragment(VOut in [[stage_in]],
     }
 
     float refl = mat.params2.y > 0.0 ? mat.params2.y : 0.5;
-    float3 F0 = mix(float3(0.16 * refl * refl), albedo, metal);
+    float3 F0Dielectric = float3(0.16 * refl * refl);
+    float3 F0Metallic = albedo;
     // 虹彩薄膜近似（iridescence/IOR，厚度 140–480nm 随角度）
     float irid = mat.params2.z;
     if (irid > 0.001) {
@@ -190,16 +227,22 @@ fragment float4 carFragment(VOut in [[stage_in]],
         float3 phase = 6.2831853 * 2.0 * ior * thickness * cosT
                      / float3(650.0, 550.0, 450.0);
         float3 film = 0.5 + 0.5 * cos(phase);
-        F0 = mix(F0, film * 0.9 + 0.1, irid * 0.65);
+        F0Dielectric = mix(F0Dielectric, film * 0.9 + 0.1,
+                           irid * 0.65);
+        F0Metallic = mix(F0Metallic, film * 0.9 + 0.1, irid * 0.65);
     }
+    float3 F0 = mix(F0Dielectric, F0Metallic, metal);
+    float2 fab = envDFG(rough, ndv);
+    float ess = max(fab.x + fab.y, 0.01);
+    float3 multiComp = 1.0 + F0 * (1.0 / ess - 1.0);
 
     float3 color = mat.emissive.rgb * mat.emissive.w;
 
-    // 直接光（主/补方向光 + 半球光），照 Three 物理光照口径
+    // 直接光照 Three 物理口径：diffuseContribution 只乘一次
+    // (1-metal)，漫反射再乘 (1-F_dielectric)，不再平方衰减
     float3 diffuse = albedo * (1.0 - metal);
     float3 hemi = mix(frame.hemiGround.rgb, frame.hemiSky.rgb,
                       0.5 + 0.5 * N.y) * frame.hemiSky.w;
-    color += diffuse * hemi / 3.14159265;
     for (int i = 0; i < 2; i++) {
         float3 L = i == 0 ? frame.mainDir.xyz : frame.fillDir.xyz;
         float3 lc = i == 0 ? frame.mainColor.rgb * frame.mainColor.w
@@ -209,38 +252,51 @@ fragment float4 carFragment(VOut in [[stage_in]],
         float3 H = normalize(L + V);
         float ndh = saturate(dot(N, H));
         float vdh = saturate(dot(V, H));
-        float3 F = F0 + (1.0 - F0) * pow(1.0 - vdh, 5.0);
-        float D = ggxD(rough, ndh);
-        float G = smithG(rough, ndv, ndl);
-        float3 spec = D * G * F / max(4.0 * ndv * ndl, 1e-4);
-        float3 kd = (1.0 - F) * (1.0 - metal);
-        color += (kd * diffuse / 3.14159265 + spec) * lc * ndl;
+        float fres = pow(1.0 - vdh, 5.0);
+        float3 F = F0 + (1.0 - F0) * fres;
+        float3 Fd = F0Dielectric + (1.0 - F0Dielectric) * fres;
+        float3 spec = ggxD(rough, ndh)
+                    * ggxVisibility(rough, ndv, ndl) * F * multiComp;
+        color += ((1.0 - Fd) * diffuse / 3.14159265 + spec)
+               * lc * ndl;
         if (clearcoat > 0.001) {
             float ndhC = saturate(dot(Ncc, H));
             float ndvC = saturate(dot(Ncc, V));
-            float Dc = ggxD(ccRough, ndhC);
-            float Gc = smithG(ccRough, ndvC, ndl);
-            float Fc = 0.04 + 0.96 * pow(1.0 - vdh, 5.0);
-            color += clearcoat * Dc * Gc * Fc
-                   / max(4.0 * ndvC * ndl, 1e-4) * lc * ndl;
+            float Fc = 0.04 + 0.96 * fres;
+            color += clearcoat * ggxD(ccRough, ndhC)
+                   * ggxVisibility(ccRough, ndvC, ndl) * Fc
+                   * lc * ndl;
         }
     }
 
-    // 环境 IBL：灯箱图按粗糙度 mip 采样（PMREM 近似）
+    // 环境 IBL 照 Three PMREM 口径：lod = maxLod*r*(2-r)，
+    // 反射向量按 pow4(r) 向法线混合，环境 BRDF 用 DFG 而非
+    // 粗 Schlick，避免灯箱边缘成条纹、玻璃/轮毂整片发蓝
     float maxLod = 8.0;
-    float3 irradiance = envSample(env, envSampler, N, maxLod);
-    color += diffuse * irradiance * envInt;
-    float3 R = reflect(-V, N);
+    float3 irradiance = envSample(env, envSampler, N, maxLod)
+                      * envInt;
+    float3 singleD = float3(0.0), multiD = float3(0.0);
+    float3 singleM = float3(0.0), multiM = float3(0.0);
+    multiscattering(fab, F0Dielectric, singleD, multiD);
+    multiscattering(fab, F0Metallic, singleM, multiM);
+    float3 single = mix(singleD, singleM, metal);
+    float3 multi = mix(multiD, multiM, metal);
+    float3 totalDielectric = singleD + multiD;
+    color += diffuse * (1.0 - totalDielectric)
+           * (hemi / 3.14159265 + irradiance);
+    float3 R = mix(reflect(-V, N), N, pow(rough, 4.0));
     float3 radiance = envSample(env, envSampler, R,
-                                rough * maxLod);
-    float3 Fenv = F0 + (max(float3(1.0 - rough), F0) - F0)
-                * pow(1.0 - ndv, 5.0);
-    color += radiance * Fenv * envInt;
+                                maxLod * rough * (2.0 - rough))
+                    * envInt;
+    color += radiance * single + multi * irradiance;
     if (clearcoat > 0.001) {
-        float3 ccRad = envSample(env, envSampler, reflect(-V, Ncc),
-                                 ccRough * maxLod);
-        float Fcc = 0.04 + 0.96 * pow(1.0 - ndv, 5.0);
-        color += clearcoat * ccRad * Fcc * envInt;
+        float ndvC = saturate(dot(Ncc, V));
+        float3 ccR = mix(reflect(-V, Ncc), Ncc, pow(ccRough, 4.0));
+        float3 ccRad = envSample(env, envSampler, ccR,
+                                 maxLod * ccRough * (2.0 - ccRough))
+                     * envInt;
+        float2 ccFab = envDFG(ccRough, ndvC);
+        color += clearcoat * ccRad * (0.04 * ccFab.x + ccFab.y);
     }
 
     float3 outc = toSRGB(acesFitted(color * frame.misc.x / 0.6));
@@ -327,7 +383,8 @@ private func material(_ hex: UInt32, rough: Float, metal: Float = 0,
                       reflectivity: Float = 0,
                       emissiveHex: UInt32 = 0, emissiveIntensity: Float = 0,
                       iridescence: Float = 0, iridIOR: Float = 1.3,
-                      useMap: Bool = false, flake: Bool = false)
+                      useMap: Bool = false, flake: Bool = false,
+                      tireRings: Bool = false)
     -> MaterialUniforms {
     MaterialUniforms(
         baseColor: linearColor(hex, alpha: alpha),
@@ -336,7 +393,8 @@ private func material(_ hex: UInt32, rough: Float, metal: Float = 0,
                         linearColor(emissiveHex).z, emissiveIntensity),
         params: SIMD4(metal, rough, clearCoat, clearCoatRough),
         params2: SIMD4(envInt, reflectivity, iridescence, iridIOR),
-        flags: SIMD4(useMap ? 1 : 0, flake ? 1 : 0, 0, 1))
+        flags: SIMD4(useMap ? 1 : 0, flake ? 1 : 0, 0,
+                     tireRings ? 2 : 1))
 }
 
 // MARK: - 灯箱环境烘焙（原 PMREM 灯箱场景解析求交，浮点 equirect+mipmap）
@@ -353,7 +411,7 @@ private enum LightboxBake {
         let bg: UInt32
         switch env {
         case .studio:
-            bg = 0x2B3446
+            bg = 0x0B0E16
             boxes = [
                 (14, 1.8, (0, 8.2, 0), (pi / 2, 0, 0), 0xFFFFFF, 2.5),
                 (12, 0.9, (0, 7.6, -4.8), (pi / 2.3, 0, 0), 0xE8F0FF, 2.0),
@@ -364,7 +422,7 @@ private enum LightboxBake {
                 (10, 0.9, (0, 2.2, 9.8), (0, pi, 0), 0xDBE4FF, 1.4),
             ]
         case .cyber:
-            bg = 0x141A2E
+            bg = 0x050611
             boxes = [
                 (14, 1.1, (0, 8.2, 0), (pi / 2, 0, 0), 0xDCEAFF, 2.0),
                 (14, 1.4, (-8.5, 2.8, 0), (0, pi / 2, 0), 0x00F1FF, 2.9),
@@ -373,7 +431,7 @@ private enum LightboxBake {
                 (10, 1, (0, 2.5, 9.5), (0, pi, 0), 0xFF4D6D, 2.2),
             ]
         case .sunset:
-            bg = 0x33222C
+            bg = 0x1A101B
             boxes = [
                 (18, 4.5, (0, 8.5, 0), (pi / 2, 0, 0), 0x7288FF, 1.6),
                 (18, 2.4, (-9, 2.6, -4), (0, pi / 3, 0), 0xFF9A3D, 3.2),
@@ -559,7 +617,7 @@ private func classMaterials(cfg: CarSceneConfig, isT5: Bool,
         ClassDraw(material: m, transparent: false, doubleSided: double)
     }
     func trans(_ m: MaterialUniforms) -> ClassDraw {
-        ClassDraw(material: m, transparent: true, doubleSided: true)
+        ClassDraw(material: m, transparent: true, doubleSided: false)
     }
     return [
         0: opaque(paintMat, double: true),
@@ -567,8 +625,11 @@ private func classMaterials(cfg: CarSceneConfig, isT5: Bool,
         2: trans(lampGlass),
         3: trans(lightWhite),
         4: opaque(lightRed),
+        // S5 卡钳解码数据绕序与法线不一致，双面防缺面（法线在
+        // loadGeometry 单独恢复，见该处注释）
         5: opaque(material(caliper.hex, rough: 0.24, metal: 0.65,
-                           clearCoat: 0.85, envInt: sceneEnvInt)),
+                           clearCoat: 0.85, envInt: sceneEnvInt),
+                  double: true),
         6: opaque(material(wheel.hex, rough: Float(wheel.rough),
                            metal: Float(wheel.metal),
                            envInt: sceneEnvInt)),
@@ -576,7 +637,7 @@ private func classMaterials(cfg: CarSceneConfig, isT5: Bool,
             ? material(0x1B1D20, rough: 0.9, metal: 0.02,
                        envInt: sceneEnvInt)
             : material(0x121316, rough: 0.84, metal: 0.04,
-                       envInt: sceneEnvInt)),
+                       envInt: sceneEnvInt, tireRings: true)),
         8: opaque(isT5
             ? material(0x45454A, rough: 0.6, metal: 0.2,
                        envInt: sceneEnvInt)
@@ -773,16 +834,35 @@ fileprivate final class CarMetalRenderer: NSObject, MTKViewDelegate {
         }
     }
 
-    func loadGeometry(_ decoded: CarModelData.Decoded) {
+    func loadGeometry(_ decoded: CarModelData.Decoded, isT5: Bool) {
+        var normals = decoded.normals
+        if !isT5 {
+            // S5 全局法线 y/z 翻转误伤卡钳：其原始法线与绕序一致
+            // （均值 +0.99），翻后 -0.21。只恢复卡钳专属顶点的
+            // 法线（本坐标系等价于翻 x/y），共享顶点不动。
+            var caliperVerts = Set<UInt32>()
+            var otherVerts = Set<UInt32>()
+            for (cls, indices) in decoded.indicesByClass {
+                if cls == 5 {
+                    caliperVerts.formUnion(indices)
+                } else {
+                    otherVerts.formUnion(indices)
+                }
+            }
+            for v in caliperVerts.subtracting(otherVerts) {
+                normals[Int(v) * 3] *= -1
+                normals[Int(v) * 3 + 1] *= -1
+            }
+        }
         var verts = [Float](repeating: 0,
                             count: decoded.vertexCount * 8)
         for i in 0..<decoded.vertexCount {
             verts[i * 8] = decoded.positions[i * 3]
             verts[i * 8 + 1] = decoded.positions[i * 3 + 1]
             verts[i * 8 + 2] = decoded.positions[i * 3 + 2]
-            verts[i * 8 + 3] = decoded.normals[i * 3]
-            verts[i * 8 + 4] = decoded.normals[i * 3 + 1]
-            verts[i * 8 + 5] = decoded.normals[i * 3 + 2]
+            verts[i * 8 + 3] = normals[i * 3]
+            verts[i * 8 + 4] = normals[i * 3 + 1]
+            verts[i * 8 + 5] = normals[i * 3 + 2]
             verts[i * 8 + 6] = decoded.uvs[i * 2]
             verts[i * 8 + 7] = decoded.uvs[i * 2 + 1]
         }
@@ -916,6 +996,10 @@ fileprivate final class CarMetalRenderer: NSObject, MTKViewDelegate {
         encoder.setFragmentSamplerState(envSampler, index: 0)
         encoder.setFragmentSamplerState(mapSampler, index: 1)
         encoder.setVertexBuffer(vertexBuffer, offset: 0, index: 0)
+        // Metal 帧缓冲 y 向下：模型逆时针绕序（NDC y 向上）在帧缓冲
+        // 里是顺时针。默认 counterClockwise 会把正面当背面剔掉，
+        // 轮辐/玻璃/黑件只剩内表面，显破碎稀疏。
+        encoder.setFrontFacingWinding(.clockwise)
 
         func drawClass(_ cls: Int, pipeline: MTLRenderPipelineState) {
             guard let draw = materials[cls],
@@ -1336,7 +1420,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             if let decoded { decodedCache[isT5] = decoded }
         }
         guard let decoded else { return }
-        renderer?.loadGeometry(decoded)
+        renderer?.loadGeometry(decoded, isT5: isT5)
         buildRayGrid(decoded)
         rebuildGraffitiBuffers()
     }
