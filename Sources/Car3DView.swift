@@ -1555,7 +1555,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             target.y + distance * sin(pitch),
             target.z + distance * cp * cos(yaw))
         cameraNode.position = pos
-        cameraNode.look(at: target)
+        cameraNode.look(at: target, up: SCNVector3(0, 1, 0), localFront: SCNVector3(0, 0, -1))
     }
 
     private func startInertia() {
@@ -1602,7 +1602,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
                 return
             }
             yaw = panStartYaw - dx * 0.008
-            pitch = min(1.35, max(0.02, panStartPitch + dy * 0.005))
+            pitch = min(0.85, max(0.05, panStartPitch + dy * 0.005))
             let vel = gesture.velocity(in: view)
             yawVel = Float(-vel.x) * 0.008 / 60
             updateCamera()
