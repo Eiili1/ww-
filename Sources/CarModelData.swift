@@ -222,11 +222,24 @@ enum CarModelData {
                                all: elementOrder.map { byClass[$0] ?? paint })
     }
 
+    /// CPU 解码结果（Metal 渲染与射线命中共用同一份数据）
+    struct Decoded {
+        var positions: [Float]   // xyz × vertexCount
+        var normals: [Float]
+        var uvs: [Float]         // uv × vertexCount
+        var indicesByClass: [Int: [UInt32]]
+        var vertexCount: Int
+    }
+
+    static func decode(isT5: Bool) -> Decoded? {
+        decode(spec: spec(isT5: isT5))
+    }
+
     static func makeGeometry(isT5: Bool) -> SCNGeometry? {
         makeGeometry(spec: spec(isT5: isT5))
     }
 
-    static func makeGeometry(spec: Spec) -> SCNGeometry? {
+    static func decode(spec: Spec) -> Decoded? {
         guard let packed = Data(base64Encoded: spec.parts.joined()),
               packed.count > 6,
               let raw = try? (packed.subdata(in: 2..<(packed.count - 4)) as NSData)
@@ -303,6 +316,18 @@ enum CarModelData {
                 indices[t * 3 + 2] = UInt32(bitPattern: Int32(bitPattern: a) + unzigzag(readVarint()))
             }
         }
+        var buckets: [Int: [UInt32]] = [:]
+        for t in 0..<nf {
+            buckets[Int(faceClass[t]), default: []]
+                .append(contentsOf: indices[(t * 3)..<(t * 3 + 3)])
+        }
+        return Decoded(positions: positions, normals: normals, uvs: uvs,
+                       indicesByClass: buckets, vertexCount: nv)
+    }
+
+    static func makeGeometry(spec: Spec) -> SCNGeometry? {
+        guard let d = decode(spec: spec) else { return nil }
+        let nv = d.vertexCount
         func source(_ values: [Float], _ semantic: SCNGeometrySource.Semantic,
                     _ components: Int) -> SCNGeometrySource {
             values.withUnsafeBufferPointer {
@@ -321,15 +346,10 @@ enum CarModelData {
                     primitiveCount: idx.count / 3, bytesPerIndex: 4)
             }
         }
-        var buckets: [Int: [UInt32]] = [:]
-        for t in 0..<nf {
-            buckets[Int(faceClass[t]), default: []]
-                .append(contentsOf: indices[(t * 3)..<(t * 3 + 3)])
-        }
-        let elements = elementOrder.map { element(buckets[$0] ?? []) }
-        return SCNGeometry(sources: [source(positions, .vertex, 3),
-                                     source(normals, .normal, 3),
-                                     source(uvs, .texcoord, 2)],
+        let elements = elementOrder.map { element(d.indicesByClass[$0] ?? []) }
+        return SCNGeometry(sources: [source(d.positions, .vertex, 3),
+                                     source(d.normals, .normal, 3),
+                                     source(d.uvs, .texcoord, 2)],
                            elements: elements)
     }
 }
