@@ -605,18 +605,18 @@ struct Car3DPage: View {
                        partsOpen: effectiveParts)
     }
 
-    /// 本页实时刷新：与空调/充电页同口径，停留在 3D 页时每 5 秒
+    /// 本页实时刷新：与空调/充电页同口径，停留在 3D 页时每 3 秒
     /// 静默回读车况，离开/切后台立即停。此前本页不刷新、主页进
     /// 子页又停轮询，停在 3D 页开门（S42 已上报为 1）车模永远
     /// 停在进页那一刻的旧状态——联动数据链是通的，断在没人拉。
-    /// 云端是车辆上报缓存，实车动作后约 30 秒上报才到，车模
-    /// 跟随有这个固有延迟，不是秒级同步。
+    /// 云端是车辆上报缓存，实车动作后车辆上报才到，车模
+    /// 跟随延迟取决于车端上报间隔，轮询 3 秒只是不让软件再叠加等待。
     private func startLiveRefresh() {
         liveTask?.cancel()
         liveTask = Task {
             while !Task.isCancelled {
                 await state.refresh(silent: true, quietFail: true)
-                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
             }
         }
     }
