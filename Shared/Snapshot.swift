@@ -110,8 +110,9 @@ struct CarSnapshot: Codable, Equatable {
 
 extension CarSnapshot {
     /// 锁状态是否不可信：没锁状态、没车辆上报时间、或上报超过 3 分钟。
-    /// 不可信时小组件点锁钮只能发锁车，绝不按旧状态取反发解锁
-    /// （实测：车已手动解锁、云端还报已锁，点一下反而真解锁）。
+    /// 只用于状态行显示「待确认」如实标注数据新旧。小组件点锁钮
+    /// 不再据此改发锁车（停着的车长时间不上报是常态，那样永远
+    /// 解不开）：执行时先拉云端最新状态再决定发不发、发哪条。
     var lockStateStale: Bool {
         guard locked != nil, let at = vehicleReportedAt else { return true }
         return Date().timeIntervalSince(at) > 180

@@ -43,15 +43,42 @@ enum WidgetControl {
         }
     }
 
+    /// 点锁前先拉云端最新锁状态（6 秒超时）。
+    /// 以前快照上报超过 3 分钟就判「过期」，解锁一律改发锁车——
+    /// 停着的车本来就长时间不上报，结果小组件连按几次全是锁车、
+    /// 解不开，进一次 App 刷新上报时间后才恢复。拉不到返回 nil，
+    /// 调用方不下发任何指令，绝不再拿旧快照乱发锁车。
+    private static func fetchLatestLockState(vin: String)
+        async -> (locked: Bool, reportedAt: Date?)? {
+        let token = Keychain.get("tspToken")
+        guard !token.isEmpty else { return nil }
+        let fetched: CarState? = await withTaskGroup(of: CarState?.self) { group in
+            group.addTask {
+                guard let r = try? await ArcApi.carState(vin: vin, token: token),
+                      r.ok else { return nil }
+                return CarState.parse(r.json)
+            }
+            group.addTask {
+                try? await Task.sleep(nanoseconds: 6_000_000_000)
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
+        guard let st = fetched, let locked = st.locked else { return nil }
+        return (locked, st.reportedAt)
+    }
+
+    /// 锁钮点按计数 +1（单钮动画触发），失败/未下发时也给反馈
+    private static func bumpLockTapCount(_ snap: inout CarSnapshot) {
+        var counts = snap.widgetTapCounts ?? [:]
+        counts["lock", default: 0] += 1
+        snap.widgetTapCounts = counts
+    }
+
     static func run(_ control: ArcApi.Control) async throws {
         lightHaptic()
-        // 安全兜底：小组件锁钮按快照状态取反，快照过期时显示已锁
-        // 可能实际已手动解锁，取反发解锁会把车真打开。状态不可信
-        // 时一律改发锁车（已锁再锁无害）；明确解锁走快捷指令/App 内选择。
-        var control = control
-        if case .lock(false) = control, CarSnapshot.load().lockStateStale {
-            control = .lock(true)
-        }
         // 分享授权同查：未激活/过期/错车/被停用，小组件也控不了车
         guard LicenseCore.isAuthorized else {
             record("未激活：打开 W控车完成激活后再试", control: control, ok: false, prev: nil)
@@ -63,12 +90,56 @@ enum WidgetControl {
             throw ApiError("还没同步登录信息：请打开 W控车，登录并刷新一次车况，再用小组件控车")
         }
         // 防重复点：同一指令还在执行中（pending 未过期）直接忽略，
-        // 不重复下发（以前图标不切换，用户以为没解锁反复点）
-        let existing = CarSnapshot.load()
-        if existing.pendingKey == control.key,
-           let until = existing.pendingUntil, until > Date() {
+        // 不重复下发（以前图标不切换，用户以为没解锁反复点）。
+        // 锁车/解锁是同一把锁：任一方向执行中，另一方向也先忽略，
+        // 等执行完图标落地再点，不让两条反向指令打架。
+        let initial = CarSnapshot.load()
+        let isLock: Bool = {
+            if case .lock = control { return true }
+            return false
+        }()
+        if let until = initial.pendingUntil, until > Date(),
+           initial.pendingKey == control.key
+            || (isLock && (initial.pendingKey ?? "").hasPrefix("4:")) {
             return
         }
+        // 锁钮：意图是显示状态的反面（显示已锁点它=想解锁）。
+        // 下发前先拉最新状态再决定：最新已是目标状态就不重复下发
+        // （只把显示纠正过来）；不是目标才发对应指令；拉不到最新
+        // 状态则一条都不发并明示，绝不按过期快照改发锁车。
+        // 刚下发过锁/解锁的保护期内云端还是旧值，以保护值为准。
+        if case .lock(let target) = control {
+            guard let latest = await fetchLatestLockState(vin: vin) else {
+                var snap = CarSnapshot.load()
+                bumpLockTapCount(&snap)
+                snap.lastAction = "没拉到最新锁状态，未下发指令"
+                snap.lastActionAt = Date()
+                snap.updatedAt = Date()
+                snap.save()
+                WidgetCenter.shared.reloadTimelines(ofKind: "WCarWidget")
+                throw ApiError("没拉到最新锁状态，未下发指令：打开 W控车刷新车况后再试")
+            }
+            var snap = CarSnapshot.load()
+            let guarded = (snap.controlGuardUntil?["lock"] ?? .distantPast) > Date()
+                ? snap.controlGuardValues?["lock"] : nil
+            let current = guarded ?? latest.locked
+            snap.locked = current
+            if guarded == nil {
+                snap.vehicleReportedAt = latest.reportedAt ?? snap.vehicleReportedAt
+            }
+            snap.updatedAt = Date()
+            if current == target {
+                bumpLockTapCount(&snap)
+                snap.lastAction = target ? "已是锁定状态，未重复下发"
+                                         : "已是解锁状态，未重复下发"
+                snap.lastActionAt = Date()
+                snap.save()
+                WidgetCenter.shared.reloadTimelines(ofKind: "WCarWidget")
+                return
+            }
+            snap.save()
+        }
+        let existing = CarSnapshot.load()
         // 操作前真值（失败回滚到它，不假设一定是目标值的反面：
         // 快照已是目标值时取反会滚错方向）
         let prev = (locked: existing.locked, acOn: existing.acOn,

@@ -78,6 +78,10 @@ struct Provider: TimelineProvider {
         snap.rangeKm = st.rangeKm.map { $0.rounded() } ?? snap.rangeKm
         snap.odoKm = st.odoKm.map { $0.rounded() } ?? snap.odoKm
         snap.locked = st.locked ?? snap.locked
+        // 车辆上报时间必须同步：以前自拉只更新 updatedAt 不写它，
+        // lockStateStale 永远判过期（状态行常显待确认、旧逻辑还把
+        // 解锁改发锁车），只有进一次 App 刷新才恢复。
+        snap.vehicleReportedAt = st.reportedAt ?? snap.vehicleReportedAt
         snap.acOn = st.acOn ?? snap.acOn
         snap.windowOpen = st.windowOpen ?? snap.windowOpen
         snap.charging = st.charging ?? snap.charging
@@ -478,10 +482,14 @@ struct WCarWidgetView: View {
             // 车窗自绘图标：上升（关闭）薄荷绿上箭头，下降（打开）灰下箭头
             windowButton(open: snap.windowOpen == true)
         default:
+            // 意图=显示状态的反面（显示已锁点它=想解锁）。以前上报
+            // 超过 3 分钟就把意图强改成锁车，停久了的车小组件永远
+            // 解不开；现在执行时先拉最新状态再决定发不发、发哪条
+            // （见 WidgetControl.run），视图只如实传用户意图。
             iconButton(key: "lock",
                        icon: snap.locked == true ? "lock.fill" : "lock.open.fill",
                        active: snap.locked == true || isPending("lock"),
-                       intent: LockCarIntent(lock: snap.lockStateStale ? true : snap.locked != true))
+                       intent: LockCarIntent(lock: snap.locked != true))
         }
     }
 
