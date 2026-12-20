@@ -418,6 +418,7 @@ struct Car3DPage: View {
     @AppStorage("car3d.bgMode.v1") private var bgMode = 0
     @AppStorage("car3d.wrap.v1") private var wrapIndex = 0
     @State private var customizeTab = 0 // 0车漆 1卡钳轮毂 2光影 3彩绘
+    @State private var panelExpanded = false // 底部面板默认收起，只留页签行
     @State private var photoImage: UIImage?
     @State private var photoVersion = 0
     @State private var showPhotoPicker = false
@@ -616,29 +617,55 @@ struct Car3DPage: View {
                 brushControls
             } else {
                 customizeTabs
-                switch customizeTab {
-                case 1: caliperWheelControls
-                case 2: lightControls
-                case 3:
-                    wrapRow
-                    customImageControls
-                default: paintControls
+                if panelExpanded {
+                    switch customizeTab {
+                    case 1: caliperWheelControls
+                    case 2: lightControls
+                    case 3:
+                        wrapRow
+                        customImageControls
+                    default: paintControls
+                    }
+                    Text("拖动旋转 · 点车门锁/解锁 · 点玻璃升降车窗 · 点车尾开后备箱")
+                        .font(.caption2).foregroundColor(subInk)
+                        .frame(maxWidth: .infinity, alignment: .center)
                 }
-                Text("拖动旋转 · 点车门锁/解锁 · 点玻璃升降车窗 · 点车尾开后备箱")
-                    .font(.caption2).foregroundColor(subInk)
-                    .frame(maxWidth: .infinity, alignment: .center)
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 10)
         .liquidGlass(cornerRadius: 22)
         .opacity(0.94)
+        .animation(.spring(response: 0.32, dampingFraction: 0.86),
+                   value: panelExpanded)
+        // 上滑打开、下滑收起（点击页签/箭头也行，见 customizeTabs）
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 24)
+                .onEnded { v in
+                    guard mode != .draw,
+                          abs(v.translation.height)
+                            > abs(v.translation.width) else { return }
+                    if v.translation.height < -24 {
+                        panelExpanded = true
+                    } else if v.translation.height > 24 {
+                        panelExpanded = false
+                    }
+                })
     }
 
     private var customizeTabs: some View {
         HStack(spacing: 8) {
             ForEach(Array(["车漆", "卡钳·轮毂", "光影", "彩绘"].enumerated()),
                     id: \.offset) { i, title in
-                Button { customizeTab = i } label: {
+                Button {
+                    // 收起时点任意页签展开并切到该页；
+                    // 展开时点当前页签收起，点其他页签只切换
+                    if panelExpanded && customizeTab == i {
+                        panelExpanded = false
+                    } else {
+                        customizeTab = i
+                        panelExpanded = true
+                    }
+                } label: {
                     Text(title).font(.caption.weight(.semibold))
                         .foregroundColor(customizeTab == i ? .white : ink)
                         .padding(.horizontal, 12).padding(.vertical, 6)
@@ -648,6 +675,14 @@ struct Car3DPage: View {
                 }
             }
             Spacer()
+            Button { panelExpanded.toggle() } label: {
+                Image(systemName: panelExpanded
+                      ? "chevron.down" : "chevron.up")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(subInk)
+                    .frame(width: 28, height: 24)
+                    .contentShape(Rectangle())
+            }
         }
     }
 
@@ -1339,36 +1374,36 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             c.scaleBy(x: 1, y: 0.42)
             c.translateBy(x: -256, y: -128)
             let colors = [UIColor(red: 1, green: 0.99, blue: 0.96,
-                                  alpha: 0.95).cgColor,
+                                  alpha: 0.42).cgColor,
                           UIColor(red: 0.85, green: 0.90, blue: 1,
-                                  alpha: 0.38).cgColor,
+                                  alpha: 0.14).cgColor,
                           UIColor.clear.cgColor] as CFArray
             if let grad = CGGradient(
                 colorsSpace: CGColorSpaceCreateDeviceRGB(),
-                colors: colors, locations: [0, 0.55, 1]) {
+                colors: colors, locations: [0, 0.45, 1]) {
                 c.drawRadialGradient(grad,
                     startCenter: CGPoint(x: 150, y: 128), startRadius: 0,
-                    endCenter: CGPoint(x: 150, y: 128), endRadius: 330,
+                    endCenter: CGPoint(x: 150, y: 128), endRadius: 380,
                     options: [])
             }
         }
         poolFront = SCNNode()
         for side in [-1.0, 1.0] {
-            let beam = groundPlane(width: 6.2, depth: 2.0,
+            let beam = groundPlane(width: 7.8, depth: 1.7,
                                    image: beamImg, additive: true)
-            beam.position = SCNVector3(5.1, 0.012, Float(side * 0.85))
+            beam.position = SCNVector3(5.9, 0.012, Float(side * 0.85))
             beam.eulerAngles.y = Float(-side * 0.13)
             poolFront.addChildNode(beam)
         }
         scene.rootNode.addChildNode(poolFront)
 
         let rearImg = radialImage(stops: [
-            (0, UIColor(red: 1, green: 0.15, blue: 0.1, alpha: 0.8)),
+            (0, UIColor(red: 1, green: 0.15, blue: 0.1, alpha: 0.36)),
             (1, .clear),
         ], twin: true)
-        poolRear = groundPlane(width: 2.9, depth: 4.4,
+        poolRear = groundPlane(width: 2.4, depth: 3.4,
                                image: rearImg, additive: true)
-        poolRear.position = SCNVector3(-2.95, 0.012, 0)
+        poolRear.position = SCNVector3(-2.8, 0.012, 0)
         scene.rootNode.addChildNode(poolRear)
 
         // 充电口小灯（真实充电状态回显，非原软件功能，保留）
@@ -1515,8 +1550,8 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         let factor = poolFactor(hour: bgHour(mode: cfg.bgMode))
         poolFront.isHidden = !cfg.lightsOn
         poolRear.isHidden = !cfg.lightsOn
-        poolFront.opacity = CGFloat(min(1, 0.34 + 0.85 * factor))
-        poolRear.opacity = CGFloat(0.1 + 0.34 * factor)
+        poolFront.opacity = CGFloat(0.16 + 0.42 * factor)
+        poolRear.opacity = CGFloat(0.05 + 0.17 * factor)
     }
 
     // MARK: 控车热区（透明盒，命中沿父链找部位名）
