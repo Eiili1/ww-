@@ -414,6 +414,8 @@ struct Car3DPage: View {
     @AppStorage("car3d.caliper.v2") private var caliperIndex = 0
     @AppStorage("car3d.wheel.v2") private var wheelIndex = 1
     @AppStorage("car3d.lightEnv.v2") private var lightEnvIndex = 0
+    @AppStorage("car3d.lightEnvOn.v1") private var lightEnvOn = true
+    @AppStorage("car3d.chargeFxOn.v1") private var chargeFxOn = false
     @AppStorage("car3d.lights.v1") private var lightsOn = true
     @AppStorage("car3d.bgMode.v1") private var bgMode = 0
     @AppStorage("car3d.wrap.v1") private var wrapIndex = 0
@@ -448,7 +450,7 @@ struct Car3DPage: View {
     }
 
     private var car: CarState? { state.car }
-    private var dark: Bool { bgIsDark(mode: bgMode) }
+    private var dark: Bool { chargeFxOn || bgIsDark(mode: bgMode) }
     private var ink: Color {
         dark ? .white.opacity(0.92) : Color(red: 0.07, green: 0.10, blue: 0.13)
     }
@@ -459,7 +461,15 @@ struct Car3DPage: View {
 
     var body: some View {
         ZStack {
-            StudioBackgroundView(mode: bgMode)
+            // 五段充电光影与光影环境互斥（开关在光影页）：开五段时
+            // 背景换充电页同款按电量五段变色动画，光影环境自动关
+            if chargeFxOn {
+                ChargeBgLight(soc: car?.soc)
+                    .environment(\.colorScheme, .dark)
+                    .ignoresSafeArea()
+            } else {
+                StudioBackgroundView(mode: bgMode)
+            }
             CarSceneView(config: sceneConfig,
                          onPartTap: { handlePartTap($0, at: $1) },
                          onWindowSwipe: { open, pt in
@@ -556,7 +566,8 @@ struct Car3DPage: View {
     private var sceneConfig: CarSceneConfig {
         CarSceneConfig(paintIndex: paintIndex, finishIndex: finishIndex,
                        caliperIndex: caliperIndex, wheelIndex: wheelIndex,
-                       lightEnvIndex: lightEnvIndex, lightsOn: lightsOn,
+                       lightEnvIndex: lightEnvIndex,
+                       lightEnvOn: lightEnvOn, lightsOn: lightsOn,
                        bgMode: bgMode, wrapIndex: wrapIndex,
                        photoVersion: photoVersion, mode: mode,
                        brushIndex: brushIndex, brushSize: brushSize,
@@ -776,9 +787,37 @@ struct Car3DPage: View {
 
     private var lightControls: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("光影环境").font(.caption).foregroundColor(subInk)
+            // 光影环境开关与五段充电光影互斥：开一个自动关另一个
+            Toggle(isOn: Binding(
+                get: { lightEnvOn },
+                set: { v in
+                    lightEnvOn = v
+                    if v { chargeFxOn = false }
+                })) {
+                Text("光影环境").font(.caption).foregroundColor(subInk)
+            }
+            .tint(Theme.mint)
             capsuleRow(StudioLightEnv.allCases, selected: lightEnvIndex,
-                       name: { $0.name }) { lightEnvIndex = $0.id }
+                       name: { $0.name }) {
+                lightEnvIndex = $0.id
+                lightEnvOn = true
+                chargeFxOn = false
+            }
+            .opacity(lightEnvOn ? 1 : 0.45)
+            Toggle(isOn: Binding(
+                get: { chargeFxOn },
+                set: { v in
+                    chargeFxOn = v
+                    if v { lightEnvOn = false }
+                })) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("五段充电光影").font(.caption)
+                        .foregroundColor(subInk)
+                    Text("背景按电量五段变色（与充电页同款），开启后光影环境自动关闭")
+                        .font(.caption2).foregroundColor(subInk)
+                }
+            }
+            .tint(Theme.mint)
             Text("背景时段（自动按当前时间渐变）")
                 .font(.caption).foregroundColor(subInk)
             capsuleRow(bgModeNames.enumerated().map {
@@ -1033,6 +1072,7 @@ struct CarSceneConfig {
     var caliperIndex: Int
     var wheelIndex: Int
     var lightEnvIndex: Int
+    var lightEnvOn: Bool
     var lightsOn: Bool
     var bgMode: Int
     var wrapIndex: Int
@@ -1118,6 +1158,7 @@ enum CarSceneCache {
             caliperIndex: d.object(forKey: "car3d.caliper.v2") as? Int ?? 0,
             wheelIndex: d.object(forKey: "car3d.wheel.v2") as? Int ?? 1,
             lightEnvIndex: d.object(forKey: "car3d.lightEnv.v2") as? Int ?? 0,
+            lightEnvOn: d.object(forKey: "car3d.lightEnvOn.v1") as? Bool ?? true,
             lightsOn: d.object(forKey: "car3d.lights.v1") as? Bool ?? true,
             bgMode: d.object(forKey: "car3d.bgMode.v1") as? Int ?? 0,
             wrapIndex: d.object(forKey: "car3d.wrap.v1") as? Int ?? 0,
@@ -1623,10 +1664,21 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         mats.wheel.metalness.contents = wheel.metal
         mats.wheel.roughness.contents = wheel.rough
         applyLights(cfg, mats: mats)
-        if cfg.lightEnvIndex != lastLightEnv {
-            lastLightEnv = cfg.lightEnvIndex
-            applyLightEnv(StudioLightEnv(rawValue: cfg.lightEnvIndex)
-                          ?? .studio)
+        // 光影环境开关：关（或五段充电光影开）时主/补光回中性白、
+        // 环境反射压低，只留基础照明，不带三档光影色温
+        let envKey = cfg.lightEnvOn ? cfg.lightEnvIndex : -2
+        if envKey != lastLightEnv {
+            lastLightEnv = envKey
+            if cfg.lightEnvOn {
+                applyLightEnv(StudioLightEnv(rawValue: cfg.lightEnvIndex)
+                              ?? .studio)
+            } else {
+                mainLight.light?.color = uiColor(0xFFFFFF)
+                mainLight.light?.intensity = 1500
+                fillLight.light?.color = uiColor(0xDCE8FF)
+                fillLight.light?.intensity = 800
+                scene.lightingEnvironment.intensity = 0.35
+            }
         }
         chargeLightNode.isHidden = !cfg.charging
         if cfg.clearToken != lastClearToken {

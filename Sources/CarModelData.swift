@@ -157,17 +157,20 @@ enum CarModelData {
                         alpha: 0.672, clearCoat: 1,
                         clearCoatRough: 0.02, envIntensity: 2.2,
                         reflectivity: 0.9, depthWrite: false)
-        // 灯罩：S5 灯玻璃 #dde8f5 metal .08 rough .04 透明 .24
-        // clearcoat 1 ccRough .03 reflectivity .95 depthWrite 关；
-        // T5 烟熏 #353b44 metal .15 rough .05 透明 .42 clearcoat 1
-        // ccRough .03 reflectivity .9 depthWrite 关
+        // 灯罩（前后灯共用类2）：Yard 2026-12-20 反馈原参数
+        // （S5 #dde8f5 透明 .24 / T5 烟熏 .42、reflectivity .95）
+        // 在 SceneKit 里显白灰一片、盖住灯组。改通透微反光：
+        // 透明度大幅降低、去金属、清漆与镜面/环境反射只留一点，
+        // 灯罩轮廓靠一层薄高光可见，里面日行灯/尾灯透出来。
         let lampGlass = isT5
-            ? pbr(0x353B44, rough: 0.05, metal: 0.15, alpha: 0.42,
-                  clearCoat: 1, clearCoatRough: 0.03,
-                  reflectivity: 0.9, depthWrite: false)
-            : pbr(0xDDE8F5, rough: 0.04, metal: 0.08, alpha: 0.24,
-                  clearCoat: 1, clearCoatRough: 0.03,
-                  reflectivity: 0.95, depthWrite: false)
+            ? pbr(0x9AA7B4, rough: 0.06, metal: 0, alpha: 0.16,
+                  clearCoat: 0.35, clearCoatRough: 0.08,
+                  envIntensity: 0.35,
+                  reflectivity: 0.35, depthWrite: false)
+            : pbr(0xEAF2FA, rough: 0.06, metal: 0, alpha: 0.10,
+                  clearCoat: 0.35, clearCoatRough: 0.08,
+                  envIntensity: 0.35,
+                  reflectivity: 0.35, depthWrite: false)
         // 黑件表：#101216 metal .18 rough .58 clearcoat .25
         // ccRough .35 envMapIntensity .45
         let blackTrim = pbr(0x101216, rough: 0.58, metal: 0.18,

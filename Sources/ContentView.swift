@@ -452,17 +452,10 @@ struct MainTabView: View {
             }
         }
         .onChange(of: state.car?.latitude) { _ in Task { await loadAddress() } }
-        .confirmationDialog(confirm.map { "确认\($0.name)？" } ?? "",
-                            isPresented: Binding(get: { confirm != nil },
-                                                 set: { if !$0 { confirm = nil } }),
-                            titleVisibility: .visible) {
-            if let c = confirm {
-                Button(c.name, role: .destructive) {
-                    confirm = nil; Task { await state.operate(c) }
-                }
-            }
-            Button("取消", role: .cancel) { confirm = nil }
-        }
+        // 控车确认弹窗不再挂根视图 confirmationDialog：iPhone 上它
+        // 退化成 popover 时锚点不在被点的按钮上（车友 v1.1.30
+        // 经典布局点车窗，弹窗箭头指到车况概览、按钮不在车窗钮
+        // 那里）。改挂各按钮自身 popover，见 VehiclePage。
     }
     private var statusLine: some View {
         HStack(spacing: 8) {
@@ -713,6 +706,7 @@ struct VehiclePage: View {
     // 主页双风格：0=现行大数字，1=旧版卡片（Yard 2026-12-18 要求加回）
     @AppStorage("homeStyle") private var homeStyle = 0
     @State private var lockChoice = false  // 锁状态过期时明确选锁/解锁
+    @State private var confirmAnchor = ""  // 确认弹窗锚哪个按钮 lock/window/trunk
     @State private var countedBottomFeedback = false  // 本页已计入底部反馈计数（防重复加减）
     var body: some View {
         Group {
@@ -773,6 +767,7 @@ struct VehiclePage: View {
         if state.lockStateStale {
             lockChoice = true
         } else {
+            confirmAnchor = "lock"
             confirm = .lock(!(car.locked ?? false))
         }
     }
@@ -820,6 +815,48 @@ struct VehiclePage: View {
         .padding(14)
         .frame(width: 252)
         .presentationCompactAdaptation(.popover)
+    }
+
+    /// 控车确认弹窗：挂在被点按钮自身上（arrowEdge .bottom，
+    /// 箭头朝下指按钮、本体在按钮上方），经典/大数字两风格同口径。
+    private func confirmBinding(_ anchor: String) -> Binding<Bool> {
+        Binding(get: { confirm != nil && confirmAnchor == anchor },
+                set: { if !$0 { confirm = nil; confirmAnchor = "" } })
+    }
+    @ViewBuilder private var confirmPopover: some View {
+        if let c = confirm {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("确认\(c.name)？")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundColor(Theme.ink)
+                Button {
+                    confirm = nil; confirmAnchor = ""
+                    Task { await state.operate(c) }
+                } label: {
+                    Text(c.name)
+                        .font(.body.weight(.semibold)).foregroundColor(.white)
+                        .frame(maxWidth: .infinity).padding(.vertical, 10)
+                        .background(Theme.socLow,
+                                    in: RoundedRectangle(cornerRadius: 10))
+                }
+                Button { confirm = nil; confirmAnchor = "" } label: {
+                    Text("取消").font(.caption).foregroundColor(Theme.ink3)
+                        .frame(maxWidth: .infinity)
+                }
+            }
+            .padding(14)
+            .frame(width: 252)
+            .presentationCompactAdaptation(.popover)
+        }
+    }
+    /// 锁钮弹窗合并：过期选择与新鲜确认共用一个 popover 挂点，
+    /// 避免同一按钮挂两个 popover 互相吞掉。
+    private var lockPopoverBinding: Binding<Bool> {
+        Binding(get: { lockChoice
+                       || (confirm != nil && confirmAnchor == "lock") },
+                set: { if !$0 {
+                    lockChoice = false; confirm = nil; confirmAnchor = ""
+                } })
     }
 
     /// 主页实时刷新（Yard 2026-12-18 改定版，推翻此前「只冷启动
@@ -1113,8 +1150,8 @@ struct VehiclePage: View {
                            on: car.locked == true && !state.lockStateStale) {
                     tapLock(car)
                 }
-                .popover(isPresented: $lockChoice, arrowEdge: .bottom) {
-                    lockChoicePopover
+                .popover(isPresented: lockPopoverBinding, arrowEdge: .bottom) {
+                    if lockChoice { lockChoicePopover } else { confirmPopover }
                 }
                 classicBtn(title: "空调", icon: "fan.fill",
                            on: car.acOn == true) {
@@ -1123,7 +1160,12 @@ struct VehiclePage: View {
                 }
                 classicBtn(title: "车窗", icon: "arrow.up.to.line",
                            on: car.windowOpen == true) {
+                    confirmAnchor = "window"
                     confirm = .window(open: !(car.windowOpen ?? false))
+                }
+                .popover(isPresented: confirmBinding("window"),
+                         arrowEdge: .bottom) {
+                    confirmPopover
                 }
                 classicBtn(title: "寻车", icon: "speaker.wave.2.fill",
                            on: false) {
@@ -1366,8 +1408,8 @@ struct VehiclePage: View {
                      on: car.locked == true && !state.lockStateStale) {
                 tapLock(car)
             }
-            .popover(isPresented: $lockChoice, arrowEdge: .bottom) {
-                lockChoicePopover
+            .popover(isPresented: lockPopoverBinding, arrowEdge: .bottom) {
+                if lockChoice { lockChoicePopover } else { confirmPopover }
             }
             roundBtn(title: "空调", sub: car.acOn == true ? "开启" : "关闭",
                      icon: "fan.fill", on: car.acOn == true) {
@@ -1380,7 +1422,12 @@ struct VehiclePage: View {
                           color: state.trunkOpen == true ? Theme.mint : Theme.ink,
                           scale: 1.15)
             } action: {
+                confirmAnchor = "trunk"
                 confirm = .trunk(open: !(state.trunkOpen ?? false))
+            }
+            .popover(isPresented: confirmBinding("trunk"),
+                     arrowEdge: .bottom) {
+                confirmPopover
             }
             roundBtn(title: "寻车", sub: "", icon: "speaker.wave.2.fill", on: false) {
                 Task { await state.operate(.find) }
@@ -3119,6 +3166,8 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.1.78", "2026-12-20",
+         "四项一起改。\n一、3D 光影：光影页加「光影环境」开关，并加入充电页同款五段光影（背景按当前电量红/橙/蓝/紫/绿五段变色动画）；两者互斥，开五段时光影环境自动关闭、主补光回中性白只留基础照明，开光影环境时五段自动关闭。另前后灯罩偏白灰一片改通透微反光：透明度大幅降低、去金属、清漆与反射只留一点，灯罩靠薄高光显轮廓，里面日行灯/尾灯透出来。\n二、小组件：底部回执占位行取消，回执改显在「已驻车·已锁车」状态行——有回执时让位先显执行中/成功/失败（成功绿、失败红），几秒消失后恢复状态信息；省下的高度给上方车图区、快捷按钮整体下挪贴近底部，默认车图与自定义车图同一显示框等比放大、整车完整不裁剪。\n三、经典布局开窗弹窗锚点：车友 v1.1.30 反馈点车窗弹窗没落在车窗钮上、箭头指错。查明确认弹窗挂在根视图，iPhone 上退化成 popover 时锚点不在被点按钮。改挂各按钮自身（经典车窗/车锁、大数字车锁/后备箱同口径），箭头朝下正指被点按钮、本体在按钮上方。\n原理：互斥开关同一状态互相清零不会叠加；小组件回执与状态共用一行、timeline 到期条目自动切回；popover 挂按钮自身锚点才准。待实机确认。"),
         ("v1.1.77", "2026-12-20",
          "问题：v1.1.70–v1.1.76 换 Metal 自写渲染后效果越改越差——白车变灰、变银，玻璃过透、轮子破碎，始终达不到原软件效果。Yard 拍板回退。改法：代码整体回退到 v1.1.69（原参数对齐版），Metal 渲染文件一并撤掉；只升版本号并加这条更新日志说明回退，其他功能与 v1.1.69 完全一致。原理：回退到已知的较好基线，不再在 Metal 线上叠改；v1.1.69 已知问题（白色略过曝、日行灯）也随之恢复原样，未做额外修改。待实机确认。"),
         ("v1.1.69", "2026-12-20",

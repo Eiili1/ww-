@@ -203,7 +203,7 @@ struct WCarWidgetView: View {
         // 小号不显示地址保持原布局，大号地址+里程不变
         VStack(alignment: .leading, spacing: isMedium ? 4 : 6) {
             headerRow
-                .frame(height: isSmall ? 44 : (isMedium ? 52 : 58))
+                .frame(height: isSmall ? 56 : (isMedium ? 62 : 66))
             progressBar
                 .frame(height: isMedium ? 4 : 5)
             if isMedium {
@@ -227,11 +227,10 @@ struct WCarWidgetView: View {
                     .frame(height: 16, alignment: .leading)
                 Spacer(minLength: 0)
             }
-            if isMedium {
-                // 快捷按钮往下挪：剩余高度全给按钮上方，
-                // 按钮行贴近底部，不再挤在地址行下面显太靠上
-                Spacer(minLength: 2)
-            }
+            // 快捷按钮往下挪：回执已挪到状态行（见 statusRow），
+            // 底部不再留回执占位行，剩余高度给按钮上方，
+            // 上方车图区随之放大（headerRow 高度已加）
+            Spacer(minLength: 2)
             if ready {
                 buttonRow
                     .frame(height: isMedium ? 36 : 40)
@@ -242,12 +241,6 @@ struct WCarWidgetView: View {
                     .lineLimit(1)
                     .frame(height: isMedium ? 36 : 40, alignment: .leading)
             }
-            // 结果行固定高度占位：提示几秒后消失，整体比例不变
-            Text(actionText)
-                .font(.caption2)
-                .foregroundColor(actionColor)
-                .lineLimit(1)
-                .frame(height: isMedium ? 12 : 14, alignment: .leading)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, isMedium ? 8 : 10)
@@ -265,12 +258,15 @@ struct WCarWidgetView: View {
         }
     }
 
-    /// 状态行（已驻车/已锁车/更新于）：中号与胎压第一行对齐
+    /// 状态行（已驻车/已锁车/更新于）：中号与胎压第一行对齐。
+    /// 回执（执行中/成功/失败）产生时让位先显回执（成功绿/失败红），
+    /// 回执几秒消失后恢复已驻车/已锁车；底部不再单独留回执占位行。
     private var statusRow: some View {
-        Text(statusText)
+        let showingAction = actionText != " "
+        return Text(showingAction ? actionText : statusText)
             .font(isSmall ? .caption2 : .caption)
             .minimumScaleFactor(0.8)
-            .foregroundColor(ink2)
+            .foregroundColor(showingAction ? actionColor : ink2)
             .lineLimit(1)
             .frame(height: isMedium ? 14 : 16, alignment: .leading)
     }
@@ -369,11 +365,13 @@ struct WCarWidgetView: View {
                     // 左端不压 58 宽数据区）；中号框收至 132×66，
                     // 实际车宽约 124 由 Spacer 推贴右再右移 5、下移 8，整车
                     // 完整不裁右。scaledToFit 等比不拉伸。
-                    .frame(width: isSmall ? 76 : (isMedium ? 132 : 148),
-                           height: isSmall ? 52 : (isMedium ? 66 : 59))
-                    .scaleEffect(isSmall ? 82.0 / 76.0 : 1)
+                    // 回执占位行取消后车图区放大：默认图与自定义图
+                    // 同一显示框、scaledToFit 同比例完整显示不裁剪
+                    .frame(width: isSmall ? 84 : (isMedium ? 146 : 160),
+                           height: isSmall ? 58 : (isMedium ? 73 : 64))
+                    .scaleEffect(isSmall ? 88.0 / 84.0 : 1)
                     .offset(x: isSmall ? 1 : (isMedium ? 5 : 0),
-                            y: isSmall ? 3 : (isMedium ? 8 : 5))
+                            y: isSmall ? 3 : (isMedium ? 4 : 5))
             }
         }
     }
