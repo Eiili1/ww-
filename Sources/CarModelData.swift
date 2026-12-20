@@ -56,10 +56,8 @@ enum CarModelData {
             m.clearCoat.contents = clearCoat
             m.clearCoatRoughness.contents = clearCoatRough
         }
-        // SceneKit 无材质级 lightingEnvironment（只有 SCNScene 级，
-        // 强度在 Car3DView.applyLightEnv 全局设置）；原软件 envMapIntensity
-        // 以材质 reflective.intensity 近似调制反射强弱。
-        m.reflective.intensity = envIntensity
+        // 图一版 pbr 不设 reflective.intensity，保持默认。
+        _ = envIntensity
         m.isDoubleSided = true
         return m
     }
@@ -74,6 +72,8 @@ enum CarModelData {
         // 不用漆片法线、不调 reflective。
         let m = pbr(0xF5F7FA, rough: 0.27, metal: 0,
                     clearCoat: 1, clearCoatRough: 0.05)
+        m.diffuse.contents = UIColor(red: 0.96, green: 0.97, blue: 0.98,
+                                     alpha: 1)
         m.diffuse.wrapS = .repeat; m.diffuse.wrapT = .repeat
         return m
     }

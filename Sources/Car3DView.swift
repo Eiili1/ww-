@@ -1196,8 +1196,9 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         camera.fieldOfView = 50
         camera.projectionDirection = .vertical
         camera.zNear = 0.1
-        camera.zFar = 120
+        camera.zFar = 60
         camera.wantsHDR = true
+        camera.wantsDepthOfField = false
         camera.bloomIntensity = 0.03
         camera.bloomThreshold = 1.0
         camera.bloomBlurRadius = 4
@@ -1298,58 +1299,121 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     }
 
     private func applyLightEnv(_ env: StudioLightEnv) {
-        // 主/辅光色强（§6 联动表，Three.js 强度×1000 换 SceneKit）
-        switch env {
-        // 图一版总量：环境 430+主 940+辅 260+轮廓 520、渐变环境图
-        // 0.65；三档只换色温不换总量，避免某一档又过曝。
-        case .studio:
-            mainLight.light?.color = uiColor(0xFFFFFF)
-            mainLight.light?.intensity = 940
-            fillLight.light?.color = uiColor(0xFFFFFF)
-            fillLight.light?.intensity = 260
-            scene.lightingEnvironment.intensity = 0.65
-        case .sunset:
-            mainLight.light?.color = uiColor(0xFFE3C4)
-            mainLight.light?.intensity = 940
-            fillLight.light?.color = uiColor(0xDCE8FF)
-            fillLight.light?.intensity = 260
-            scene.lightingEnvironment.intensity = 0.65
-        case .cyber:
-            mainLight.light?.color = uiColor(0xE8F4FF)
-            mainLight.light?.intensity = 940
-            fillLight.light?.color = uiColor(0xFFD6EE)
-            fillLight.light?.intensity = 260
-            scene.lightingEnvironment.intensity = 0.65
+        // 图一版（v1.1.32）管线原样：四盏灯固定总量（环境 430+主 940+
+        // 辅 260+轮廓 520，buildLights），灯色不染色；环境图=背景渐变图
+        // 同图，强度深色档 0.85/浅色档 0.65。三档光影入口保留，
+        // 只对应图一版三档背景调色板：摄影棚=雾面、日落=晚霞、赛博=深空。
+        let palette: (top: UIColor, mid: UIColor, bot: UIColor, dark: Bool)
+        let style: Int
+        func c(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat) -> UIColor {
+            UIColor(red: r, green: g, blue: b, alpha: 1)
         }
-        scene.lightingEnvironment.contents = envImage(env)
+        switch env {
+        case .studio: // 图一版 mist 蓝灰雾面
+            palette = (c(0.42, 0.50, 0.60), c(0.62, 0.68, 0.75),
+                       c(0.36, 0.42, 0.50), false)
+            style = 1
+        case .sunset: // 图一版 sunset 紫粉晚霞（图一默认档）
+            palette = (c(0.16, 0.10, 0.30), c(0.78, 0.38, 0.36),
+                       c(0.20, 0.11, 0.18), true)
+            style = 0
+        case .cyber: // 图一版 deepSpace 纯黑展厅
+            palette = (c(0.02, 0.02, 0.02), c(0.07, 0.07, 0.07),
+                       c(0.01, 0.01, 0.01), true)
+            style = 2
+        }
+        scene.lightingEnvironment.contents = gradientImage(palette,
+                                                           style: style)
+        scene.lightingEnvironment.intensity = palette.dark ? 0.85 : 0.65
     }
 
-    /// 程序化灯箱环境图（等距柱状投影）：深底+横向亮带，
-    /// 车漆长条高光的来源（原软件 PMREM 灯箱的等价复刻）
-    private func envImage(_ env: StudioLightEnv) -> UIImage {
-        // 图一版环境图是柔和竖向渐变（背景同图），不是灯箱亮带；
-        // 亮带被金属/清漆车漆镜面反射成整片纯白、晃眼且吃门缝。
+    /// 图一版渐变环境图（512x256 竖向渐变+档位光效），逐行搬回。
+    /// 此前自创的蓝灰三段渐变（顶 0x8FA3B8）比图一版亮得多，
+    /// 清漆反射它把黑车洗成灰蓝、红车洗成粉。
+    private static var gradientCache: [Int: UIImage] = [:]
+    private func gradientImage(
+        _ palette: (top: UIColor, mid: UIColor, bot: UIColor, dark: Bool),
+        style: Int) -> UIImage {
+        if let cached = Self.gradientCache[style] { return cached }
         let size = CGSize(width: 512, height: 256)
-        let stops: [(CGFloat, UInt32)]
-        switch env {
-        case .studio:
-            stops = [(0, 0x8FA3B8), (0.55, 0x4A5A6E), (1, 0x141A24)]
-        case .sunset:
-            stops = [(0, 0x6E5A78), (0.55, 0x9E6258), (1, 0x24161E)]
-        case .cyber:
-            stops = [(0, 0x3E5A78), (0.55, 0x2A3A5E), (1, 0x0A0E1E)]
-        }
-        return UIGraphicsImageRenderer(size: size).image { ctx in
-            let colors = stops.map { uiColor($0.1).cgColor } as CFArray
-            let locations = stops.map { $0.0 }
-            if let grad = CGGradient(
-                colorsSpace: CGColorSpaceCreateDeviceRGB(),
-                colors: colors, locations: locations) {
+        let img = UIGraphicsImageRenderer(size: size).image { ctx in
+            let colors = [palette.top.cgColor, palette.mid.cgColor,
+                          palette.bot.cgColor] as CFArray
+            let space = CGColorSpaceCreateDeviceRGB()
+            if let grad = CGGradient(colorsSpace: space, colors: colors,
+                                     locations: [0, 0.55, 1]) {
                 ctx.cgContext.drawLinearGradient(
                     grad, start: .zero,
                     end: CGPoint(x: 0, y: size.height), options: [])
             }
+            let g = ctx.cgContext
+            switch style {
+            case 1: // 雾面：横向雾带+雾中淡日
+                var seed: UInt64 = 0x2545F4914F6CDD1D
+                func rand() -> CGFloat {
+                    seed = seed &* 6364136223846793005 &+ 1442695040888963407
+                    return CGFloat(seed >> 33) / CGFloat(1 << 31)
+                }
+                for i in 0..<26 {
+                    let w = 130 + rand() * 260
+                    let h = 12 + rand() * 26
+                    let x = rand() * size.width - w / 2
+                    let y = size.height * (0.30 + 0.62 * CGFloat(i) / 26)
+                        + rand() * 10
+                    g.setFillColor(UIColor.white
+                        .withAlphaComponent(0.05 + rand() * 0.10).cgColor)
+                    g.fillEllipse(in: CGRect(x: x, y: y, width: w, height: h))
+                }
+                let c = CGPoint(x: size.width * 0.70, y: size.height * 0.34)
+                g.setFillColor(UIColor.white.withAlphaComponent(0.35).cgColor)
+                g.fillEllipse(in: CGRect(x: c.x - 26, y: c.y - 26,
+                                         width: 52, height: 52))
+            case 0: // 晚霞：落日光晕+日轮+落叶粒子
+                let center = CGPoint(x: size.width * 0.72,
+                                     y: size.height * 0.62)
+                let glowColors = [
+                    UIColor(red: 1.0, green: 0.62, blue: 0.30,
+                            alpha: 0.85).cgColor,
+                    UIColor(red: 0.95, green: 0.40, blue: 0.35,
+                            alpha: 0.35).cgColor,
+                    UIColor(red: 0.90, green: 0.35, blue: 0.40,
+                            alpha: 0.0).cgColor,
+                ] as CFArray
+                if let glow = CGGradient(colorsSpace: space,
+                                         colors: glowColors,
+                                         locations: [0, 0.45, 1]) {
+                    g.drawRadialGradient(glow, startCenter: center,
+                                         startRadius: 0, endCenter: center,
+                                         endRadius: 190, options: [])
+                }
+                g.setFillColor(UIColor(red: 1.0, green: 0.78, blue: 0.45,
+                                       alpha: 0.95).cgColor)
+                g.fillEllipse(in: CGRect(x: center.x - 34, y: center.y - 34,
+                                         width: 68, height: 68))
+                var seed: UInt64 = 0x9E3779B97F4A7C15
+                func rand() -> CGFloat {
+                    seed = seed &* 6364136223846793005 &+ 1442695040888963407
+                    return CGFloat(seed >> 33) / CGFloat(1 << 31)
+                }
+                for _ in 0..<130 {
+                    let x = rand() * size.width
+                    let y = size.height * (0.42 + rand() * 0.56)
+                    let r = 1.2 + rand() * 2.6
+                    g.setFillColor(UIColor(red: 0.95,
+                                           green: 0.55 + rand() * 0.25,
+                                           blue: 0.22,
+                                           alpha: 0.25 + rand() * 0.5)
+                        .cgColor)
+                    g.fillEllipse(in: CGRect(x: x, y: y, width: r * 1.6,
+                                             height: r))
+                }
+            default:
+                break
+            }
+            // 环境高光带已移除：会被地面反射成大面积过曝白光柱（图一版注）
         }
+        Self.gradientCache[style] = img
+        return img
     }
 
     // MARK: 地面（接触阴影+车灯光池，无倒影 §10）
@@ -1585,13 +1649,22 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             switch cfg.wrapIndex {
             case 1...6:
                 m.diffuse.contents = WrapPattern.image(id: cfg.wrapIndex)
+                m.multiply.contents = UIColor.white
             case WrapPattern.photoId:
                 m.diffuse.contents = PhotoWrapStore.load()
+                m.multiply.contents = UIColor.white
             default:
-                m.diffuse.contents = uiColor(paint.hex)
+                m.diffuse.contents = UIColor(red: 0.96, green: 0.97,
+                                             blue: 0.98, alpha: 1)
             }
-        } else if cfg.wrapIndex == 0 {
-            m.diffuse.contents = uiColor(paint.hex)
+        }
+        if cfg.wrapIndex == 0 {
+            // 图一版换色：白底 diffuse × multiply(车漆/0.94)
+            var r: CGFloat = 1, g: CGFloat = 1, b: CGFloat = 1, a: CGFloat = 1
+            uiColor(paint.hex).getRed(&r, green: &g, blue: &b, alpha: &a)
+            m.multiply.contents = UIColor(
+                red: min(r / 0.94, 1), green: min(g / 0.94, 1),
+                blue: min(b / 0.94, 1), alpha: 1)
         }
     }
 
