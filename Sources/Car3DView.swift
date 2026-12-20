@@ -1619,17 +1619,17 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         // 门缝消失的源头，故各档只改粗糙/清漆，金属度压到图一量级。
         var metal: CGFloat = 0
         var rough: CGFloat = 0.27
-        var clearCoat: CGFloat = 1
-        var clearCoatRough: CGFloat = 0.05
+        var clearCoat: CGFloat = 0.55
+        var clearCoatRough: CGFloat = 0.12
         switch cfg.finishIndex {
         case 1: // 超亮镜面
-            rough = 0.12; clearCoatRough = 0.03
+            rough = 0.14; clearCoat = 0.75; clearCoatRough = 0.06
         case 2: // 原厂质感
-            rough = 0.30; clearCoat = 0.60; clearCoatRough = 0.12
+            rough = 0.30; clearCoat = 0.40; clearCoatRough = 0.16
         case 3: // 液态电镀（唯一保留金属感的档）
-            metal = 0.55; rough = 0.10; clearCoatRough = 0.03
+            metal = 0.55; rough = 0.12; clearCoat = 0.65; clearCoatRough = 0.06
         case 4: // 彩虹变色（无虹彩，近似）
-            metal = 0.25; rough = 0.14; clearCoatRough = 0.04
+            metal = 0.25; rough = 0.16; clearCoat = 0.55; clearCoatRough = 0.08
         case 5: // 磨砂质感
             rough = 0.48; clearCoat = 0.35; clearCoatRough = 0.25
         default: // 标准清漆 = 图一版参数
@@ -1654,17 +1654,14 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
                 m.diffuse.contents = PhotoWrapStore.load()
                 m.multiply.contents = UIColor.white
             default:
-                m.diffuse.contents = UIColor(red: 0.96, green: 0.97,
-                                             blue: 0.98, alpha: 1)
+                m.diffuse.contents = UIColor(red: 0.90, green: 0.91,
+                                             blue: 0.92, alpha: 1)
             }
         }
         if cfg.wrapIndex == 0 {
-            // 图一版换色：白底 diffuse × multiply(车漆/0.94)
-            var r: CGFloat = 1, g: CGFloat = 1, b: CGFloat = 1, a: CGFloat = 1
-            uiColor(paint.hex).getRed(&r, green: &g, blue: &b, alpha: &a)
-            m.multiply.contents = UIColor(
-                red: min(r / 0.94, 1), green: min(g / 0.94, 1),
-                blue: min(b / 0.94, 1), alpha: 1)
+            // v1.1.68：multiply 不再除 0.94 增亮（浅色通道被钳到
+            // 1 后色相偏移、饱和色洗白），原色乘 0.90 底色。
+            m.multiply.contents = uiColor(paint.hex)
         }
     }
 

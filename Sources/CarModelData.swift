@@ -71,8 +71,12 @@ enum CarModelData {
         // 打成镜面纯白、门缝消失（v1.1.63/64 实测），故不用金属、
         // 不用漆片法线、不调 reflective。
         let m = pbr(0xF5F7FA, rough: 0.27, metal: 0,
-                    clearCoat: 1, clearCoatRough: 0.05)
-        m.diffuse.contents = UIColor(red: 0.96, green: 0.97, blue: 0.98,
+                    clearCoat: 0.55, clearCoatRough: 0.12)
+        // v1.1.68：清漆1+rough.05 的白色镜面反射叠在漫反射上，
+        // 把红洗成粉、蓝洗成青、白打到纯白。清漆减半、反射压低。
+        m.reflective.intensity = 0.38
+        m.specular.intensity = 0.35
+        m.diffuse.contents = UIColor(red: 0.90, green: 0.91, blue: 0.92,
                                      alpha: 1)
         m.diffuse.wrapS = .repeat; m.diffuse.wrapT = .repeat
         return m
@@ -136,11 +140,15 @@ enum CarModelData {
         lightRed.emission.intensity = 1.9
         // 玻璃 §9：隐私玻璃 level60，色 #161a24↔#04050a 插值≈#0B0E14，
         // opacity .3+.62×.6=.67，envInt 2.2，depthWrite 关
-        let glass = pbr(0x0A0F14, rough: 0.05, alpha: 0.45,
-                        clearCoat: 1, clearCoatRough: 0.04)
+        // v1.1.68：玻璃 rough.05+清漆1+dualLayer 双层反射把车顶/
+        // 车窗反成一片白。粗糙抬高、清漆减半、改单层、环境反射压低。
+        let glass = pbr(0x0A0F14, rough: 0.14, alpha: 0.55,
+                        clearCoat: 0.35, clearCoatRough: 0.12)
         glass.isDoubleSided = false
         glass.writesToDepthBuffer = false
-        glass.transparencyMode = .dualLayer
+        glass.transparencyMode = .singleLayer
+        glass.reflective.intensity = 0.22
+        glass.specular.intensity = 0.35
         // 灯罩 §9：lamp_glass_smoke #353b44 透明.42 / 灯玻璃 #dde8f5 透明.24
         // 两类并入一类取中间值
         let lampGlass = pbr(0x4D5766, rough: 0.06, metal: 0.15, alpha: 0.28,
@@ -148,6 +156,9 @@ enum CarModelData {
         lampGlass.isDoubleSided = false
         lampGlass.writesToDepthBuffer = false
         lampGlass.transparencyMode = .dualLayer
+        let blackRoof = pbr(0x08090B, rough: 0.34, metal: 0)
+        blackRoof.reflective.intensity = 0.25
+        blackRoof.specular.intensity = 0.35
         let byClass: [Int: SCNMaterial] = [
             0: paint,
             1: glass,
@@ -158,7 +169,7 @@ enum CarModelData {
             6: wheel,
             7: pbr(0x090A0B, rough: 0.62),                // 黑饰件/轮胎（图一 2 类）
             8: pbr(0x090A0B, rough: 0.62),                // 黑件/底盘/灯座（图一 2 类）
-            9: pbr(0x08090B, rough: 0.16, metal: 0.2),    // 黑顶/亚克力黑（图一 14 类）
+            9: blackRoof,    // 黑顶/亚克力黑（v1.1.68 压环境反射防偏白）
             10: pbr(0xC7D1DB, rough: 0.18, metal: 0.9),   // 镀铬/车标（图一 3 类）
             11: pbr(0x6B6963, rough: 0.60),               // 内饰座椅（图一 7 类）
             12: pbr(0x242426, rough: 0.65),               // 内饰深色（图一 8 类）
