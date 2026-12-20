@@ -1945,6 +1945,7 @@ struct ChargeContentView: View {
                     Text(fxOn && displayRange != nil
                          ? String(format: "%.1f", displayRange!) : intText(displayRange))
                         .font(.system(size: 34, weight: .bold))
+                        .contentTransition(.identity)
                     Text("km").font(.system(size: 15, weight: .medium))
                         .foregroundColor(Theme.ink3)
                 }
@@ -2024,6 +2025,7 @@ struct ChargeContentView: View {
                 HStack(alignment: .firstTextBaseline, spacing: 2) {
                     Text(intText(displaySoc))
                         .font(.system(size: 64, weight: .bold))
+                        .contentTransition(.identity)
                     Text("%").font(.system(size: 26, weight: .semibold))
                 }
                 .foregroundColor(socColor)
@@ -2035,6 +2037,7 @@ struct ChargeContentView: View {
                 HStack(alignment: .firstTextBaseline, spacing: 2) {
                     Text(intText(displaySoc))
                         .font(.system(size: 64, weight: .bold))
+                        .contentTransition(.identity)
                     Text("%").font(.system(size: 26, weight: .semibold))
                 }
                 .foregroundColor(scheme == .dark
@@ -2067,9 +2070,14 @@ struct ChargeContentView: View {
             // 给倒影留出高度完整露出，不被下方控件盖住
             .frame(height: 106, alignment: .top)
         }
-        // 页眉内不做布局/数字动画（v1.3.8）：切换充电/演示时数字
-        // 直接换、不渐变不位移，免得新旧数字重影叠在一起；车图
-        // 交叉淡入在页眉外，不受影响
+        // 页眉内不做布局/数字动画：切换充电/演示时数字直接换、
+        // 不渐变不位移。v1.3.8 只加这一行 transaction 没挡住重影——
+        // 同一次状态更新里，演示开关自身的动画事务、车图
+        // .animation(value: variantKey) 与功率卡 .animation(value:
+        // charging) 都在给这次更新注入动画，页眉数字在动画事务里
+        // 做内容交叉淡入，新旧数字叠在一起。v1.3.9 从源头关：开关
+        // 绑定用无动画事务写入、车图改瞬时换图不再注入动画、功率卡
+        // 去掉 charging 动画，数字再加 contentTransition(.identity)
         .transaction { $0.animation = nil }
         .alert("暂无远程停止充电", isPresented: $showStopChargeNote) {
             Button("知道了", role: .cancel) {}
@@ -2085,7 +2093,11 @@ struct ChargeContentView: View {
             HStack(spacing: 3) {
                 ForEach([("curtain", "竖线光帘"), ("aurora", "五段光影")], id: \.0) { tag, label in
                     Button(label) {
-                        fxStyle = tag; Prefs.chargeFxStyle = tag
+                        // 无动画事务写入（v1.3.9）：免得这次更新带动画，
+                        // 页眉数字交叉淡入重影
+                        withTransaction(Transaction(animation: nil)) {
+                            fxStyle = tag; Prefs.chargeFxStyle = tag
+                        }
                     }
                     .font(.subheadline.weight(fxStyle == tag ? .semibold : .regular))
                     .foregroundColor(fxStyle == tag ? .white : Theme.ink3)
@@ -2100,7 +2112,14 @@ struct ChargeContentView: View {
             .liquidGlassCapsule()
             Spacer(minLength: 0)
             Text("演示").font(.subheadline).foregroundColor(Theme.ink3)
-            Toggle("充电演示", isOn: $demo).labelsHidden()
+            // 演示开关用无动画事务写入（v1.3.9）：Toggle 默认带动画
+            // 事务切换绑定，页眉续航/百分比在动画里交叉淡入、旧新
+            // 数字重影（272 与 38.2、71 与 10 叠在一起）
+            Toggle("充电演示", isOn: Binding(
+                get: { demo },
+                set: { v in
+                    withTransaction(Transaction(animation: nil)) { demo = v }
+                })).labelsHidden()
         }
     }
     /// 功率曲线+充电数据合并卡（Yard 要求一页解决、不用上下滑动）：
@@ -2216,7 +2235,8 @@ struct ChargeContentView: View {
         .liquidGlass(cornerRadius: 24,
                      tint: accent.opacity(scheme == .dark ? 0.20 : 0.14))
         .animation(.easeInOut(duration: 1.4), value: ChargeStage.index(soc: displaySoc))
-        .animation(.easeInOut(duration: 0.6), value: charging)
+        // 不再对 charging 做动画（v1.3.9）：它与演示开关同一次更新
+        // 注入动画事务，是页眉数字重影的来源之一；卡片配色瞬时切换
     }
     /// 充电上限可设置：点按弹出 60%–100%（步进 5%）菜单，
     /// 选后走 CMD16 P1 真指令；回执确认才算成功，失败/无回执
@@ -2397,11 +2417,6 @@ struct ChargeCarAnim: View {
         if isDots { return CarChargeImage.dots45 ?? CarChargeImage.plugged ?? CarImages.side }
         return (plugged || charging || demo) ? (CarChargeImage.plugged ?? CarImages.side) : CarImages.side
     }
-    private var variantKey: String {
-        if isDots { return "dots" }
-        if isNewSide { return Prefs.isT5 ? "t5side" : "side" }
-        return Prefs.isT5 ? "t5plugged" : "plugged"
-    }
     /// 光帘款 S5 车图：Yard 提供的两张（充电中带枪/未充电），
     /// 已去白底、保留车底倒影，两张对齐同一画布同一大小位置，
     /// 深浅色共用透明图直接压整页光帘。已插枪未充电也用充电图
@@ -2420,10 +2435,12 @@ struct ChargeCarAnim: View {
                 // 靠右、轮底对齐百分比基线（顶距在 ChargeContentView
                 // 按充电/未充电分别给）。两张图同一画布同一框，
                 // 切换只换图、车身位置大小完全一致
+                // 瞬时换图不做交叉淡入（v1.3.9）：两图几何已对齐，
+                // 淡入只会让车身在过渡帧里看着一高一矮，且
+                // .animation(value:) 给同一次更新注入动画事务、
+                // 页眉数字跟着交叉淡入重影
                 Image(uiImage: scene).resizable().aspectRatio(contentMode: .fit)
                     .frame(width: 244, height: 125)
-                    .id("s5curtain-\(fxOn || plugged)")
-                    .transition(.opacity)
             } else if let img {
                 // 五段/T5 透明侧面图放进与场景图同一舞台（218×122），
                 // 胎底落点与场景图一致，切换特效/车型车不跳。
@@ -2445,11 +2462,8 @@ struct ChargeCarAnim: View {
                         .blur(radius: Prefs.isT5 ? 1.4 : 1)
                 }
                 .frame(width: w, height: 122, alignment: .top)
-                .id(variantKey)
-                .transition(.opacity)
             }
         }
-        .animation(.easeInOut(duration: 0.35), value: variantKey)
         .allowsHitTesting(false)
     }
 }
@@ -3518,6 +3532,8 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.3.9", "2026-12-21",
+         "充电页车图一高一矮、数字重影真修复（Yard 视频反馈）。问题一：两张车图明明同尺寸，切换演示时车身一高一矮、车顶一高一低。实测原图：两张都是 1179×663，车身同尺寸，未充电图整车位置右移约 12px、下移约 15px（车顶 y196 对 181，玻璃、尾翼、尾灯标志点同量偏移）。根源在上一版加工：两图各自按内容框裁切再拉到同一 720×368 画布，未充电图亮地面被抠掉、内容框更矮，纵向被多拉伸约 8%（纵向比例 0.886 对充电图 0.817，横向同为约 0.82），外框车顶/轮底看着对齐，玻璃下沿、尾灯、尾翼却低了 8–10px。改法：两图改用同一裁切尺寸、同一等比缩放，未充电图裁切原点按标志点偏移平移对齐。实测新图标志点：车顶 y23 对 23、玻璃下沿 122 对 124、尾灯上沿 117 对 118、尾翼 85–98 对 85–98、轮底 291 对 291、车身宽 685 对 682，切换只换带枪/不带枪，车身大小位置不变。问题二：切换演示数字仍重影（272 与 38.2、71 与 10 叠在一起），v1.3.8 只在页眉加 transaction 没挡住——同一次更新里演示开关、车图淡入、功率卡配色动画都在注入动画事务，数字在动画里交叉淡入。改法：开关与特效切换改无动画事务写入，车图改瞬时换图，功率卡去掉充电状态动画，续航/百分比/倒影数字加 identity 内容过渡。原理：这次更新不带任何动画，数字只能直接换、没有可重影的过渡帧。五段光影、小组件、T5 未动。待实机确认：反复开关演示车身纹丝不动、只换充电枪，数字无重影。"),
         ("v1.3.8", "2026-12-21",
          "充电页切换状态不再跳（Yard 视频反馈）。问题：充电中和未充电两种状态的车图切换时依然会跳——开始充电/开演示后，左上侧充电数据显示样式和未充电不一样（未充电是续航+副行+电量行，充电/演示是续航小数+演示标签+进度线+设置按钮），整块高度变矮，把右侧车图和电量百分比一起往上顶，关掉又落回去；切换瞬间续航和百分比数字还新旧重影叠在一起。改法：一、左上数据区中段固定高度（取未充电两行的高度，未充电版式与以前完全一致），两种状态内容只在固定框内换，不再顶动下面。二、车图顶距锚死、两种状态同一个值，切换时只交叉淡入换图（带枪/不带枪），位置大小完全不动，百分比基线也固定。三、页眉去掉数字过渡动画，数字直接换、不渐变不位移，不再重影。原理：布局高度与状态无关，状态切换只换内容不换几何，车图和百分比就没有可跳的量。五段光影、小组件、T5 未动（T5 等新图再改）。待实机确认：开关演示/插拔枪切换时车图和百分比纹丝不动、只换带枪图，数字无重影，充电按钮和进度线位置正常。"),
         ("v1.3.7", "2026-12-21",
