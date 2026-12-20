@@ -601,7 +601,7 @@ private func classMaterials(cfg: CarSceneConfig, isT5: Bool,
 
 // MARK: - Metal 渲染器
 
-private final class CarMetalRenderer: NSObject, MTKViewDelegate {
+fileprivate final class CarMetalRenderer: NSObject, MTKViewDelegate {
     let device: MTLDevice
     private let queue: MTLCommandQueue
     private var opaquePipeline: MTLRenderPipelineState?

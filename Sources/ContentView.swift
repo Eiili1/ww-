@@ -3119,6 +3119,8 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.1.72", "2026-12-20",
+         "问题：v1.1.71 Metal 自写渲染首版编译不过——CarMetalView.swift:1148 协调器里的 renderer 属性是内部可见，但它的类型 CarMetalRenderer 声明为 private，Swift 不允许内部属性暴露私有类型。改法：CarMetalRenderer 由 private 改 fileprivate（同文件内可见），其他代码未动。原理：fileprivate 让同文件协调器能引用该类型，又不扩大到其他文件。待打包实机确认 Metal 渲染效果。"),
         ("v1.1.71", "2026-12-20",
          "问题：参数逐项对齐后效果仍达不到原软件——原软件是网页 Three.js 渲染，咱们是苹果 SceneKit，引擎不同：SceneKit 没有 ACES 色调曲线（只能曝光偏移近似，白色仍过曝）、没有 PMREM 灯箱环境采样、清漆反射口径也不同。Yard 拍板换 Metal 自写渲染。改法：3D 页渲染层整套换自写 Metal——照原管线复刻 ACESFilmic 色调映射（曝光 0.98 原式）、灯箱场景烘焙成浮点环境图按粗糙度采样（近似 PMREM 模糊）、GGX PBR+清漆层+虹彩薄膜+金属漆片扰动、半球光+主/补方向光，9 色/6 膜面/3 光影/玻璃/灯罩/日行灯/尾灯/黑顶/卡钳/轮毂参数照原表；旋转缩放惯性、底部面板、彩绘相册、涂鸦、部位点击（车门/玻璃/车尾/车灯）、保存车图（离屏黑白双底抠图）全部保留，部位命中改射线求交。原理：明暗与高光滚降由自写 shader 按原公式决定，不再受 SceneKit 近似限制。已知差距：环境采样为 mipmap 近似非真 PMREM 预过滤、虹彩为薄膜近似、地面阴影光池为程序化渐变近似。其他功能未动。待实机对比原软件确认。"),
         ("v1.1.70", "2026-12-20",
