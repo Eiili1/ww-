@@ -1795,8 +1795,9 @@ struct ChargePage: View {
         }
         .background {
             // 竖线光帘（默认，照 Gemini 效果图）/ 五段光影（整页按电量变色）
-            if fxOn && fxStyle == "curtain" {
-                ChargeCurtainBg(soc: displaySoc).ignoresSafeArea()
+            if fxStyle == "curtain" {
+                // 光帘款未充电也在（代码 idle 光柱 opacity .45 不呼吸），与场景车图同底
+                ChargeCurtainBg(soc: displaySoc, active: fxOn).ignoresSafeArea()
             } else if fxOn {
                 ChargeBgLight(soc: displaySoc).ignoresSafeArea()
             } else {
@@ -1857,7 +1858,8 @@ struct ChargeContentView: View {
         // 100% 三位数比两位数宽一截，车图按电量收窄让位，免得盖住百分号
         ChargeCarAnim(charging: car.charging == true, plugged: car.plugged == true,
                           soc: displaySoc, fxOn: fxOn, fxStyle: fxStyle, demo: demo)
-            .padding(.top, 76)  // 压缩布局后车身与左侧百分比数字同高平行
+            // 光帘场景图跨续航/电量两行右侧；旧侧面图与百分比同高
+            .padding(.top, fxStyle == "curtain" && !Prefs.isT5 ? 2 : 76)
         }
         .onAppear { startLiveRefresh(); syncDemoTask() }
         .onDisappear { liveTask?.cancel(); liveTask = nil
@@ -2287,9 +2289,31 @@ struct ChargeCarAnim: View {
     private var accent: Color { ChargeStage.accent(soc: soc, scheme: scheme) }
     /// 点阵色随电量连续平滑过渡（跨段不硬切），与整页五段背景同色不打架
     private var dotAccent: Color { ChargeStage.accentSmooth(soc: soc, scheme: scheme) }
+    /// 光帘款 S5 场景图（充电/未充电 × 深浅 4 张，带光柱背景与地面倒影）；
+    /// 已插枪未充电也用充电图（枪已插上），演示用充电图。T5 无此图走旧侧面图。
+    private var sceneImg: UIImage? {
+        guard fxStyle == "curtain", !Prefs.isT5 else { return nil }
+        let on = fxOn || plugged
+        if on { return scheme == .dark ? CarCurtainImages.chargingDark
+                                       : CarCurtainImages.chargingLight }
+        return scheme == .dark ? CarCurtainImages.idleDark
+                               : CarCurtainImages.idleLight
+    }
     var body: some View {
         Group {
-            if let img {
+            if let scene = sceneImg {
+                // 照 Gemini 代码 car-box：椭圆羽化遮罩（86%×82%、68% 实心→边缘透明）
+                // 把场景图边缘融进页面光帘底，不留矩形边
+                let w: CGFloat = soc >= 99.5 ? 178 : 204
+                Image(uiImage: scene).resizable().aspectRatio(contentMode: .fill)
+                    .frame(width: w, height: w * 405 / 720)
+                    .clipped()
+                    .mask(RadialGradient(colors: [.black, .black, .clear],
+                                         center: UnitPoint(x: 0.52, y: 0.52),
+                                         startRadius: w * 0.30, endRadius: w * 0.54))
+                    .id("scene-\(fxOn || plugged)-\(scheme == .dark)")
+                    .transition(.opacity)
+            } else if let img {
                 ZStack(alignment: .topLeading) {
                     carLayer(img)
                         .offset(x: imgX, y: imgY)
@@ -2391,6 +2415,7 @@ enum ChargeStage {
 struct ChargeCurtainBg: View {
     @Environment(\.colorScheme) private var scheme
     var soc: Double?
+    var active: Bool = true  // 充电/演示呼吸；未充电照代码 opacity .45 静止
     /// 卡片/曲线强调色（Gemini 代码 --curve-stroke）
     static func accent(scheme: ColorScheme) -> Color {
         scheme == .dark ? Color(red: 0x26/255, green: 0xc2/255, blue: 0x81/255)
@@ -2405,8 +2430,8 @@ struct ChargeCurtainBg: View {
                     let phase = (t.truncatingRemainder(dividingBy: 3.2)) / 3.2
                     let tri = phase < 0.5 ? phase * 2 : (1 - phase) * 2
                     let eased = tri * tri * (3 - 2 * tri)
-                    let breath = 0.55 + 0.45 * eased
-                    let scaleY = 1.0 + 0.04 * eased
+                    let breath = active ? 0.55 + 0.45 * eased : 0.45
+                    let scaleY = active ? 1.0 + 0.04 * eased : 1.0
                     // 底色（代码 --bg）
                     gc.fill(Path(CGRect(origin: .zero, size: size)),
                             with: .color(scheme == .dark
@@ -3387,6 +3412,8 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.1.98", "2026-12-20",
+         "充电页用上 4 张场景车图（充电中/未充电 × 深色/浅色）。改法：光帘款（默认）S5 车图换这 4 张——真充电/演示/已插枪用充电图（插枪带线、光柱亮），未充电用未充图（无枪、光柱淡），深浅色自动跟随；照 Gemini 代码 car-box 用椭圆羽化遮罩把图边缘融进页面光帘底，不留矩形边，图内地面倒影保留不再叠加旧倒影。未充电时页面光帘照代码保留（opacity .45 静止不呼吸），与未充图同底。T5 没有这套图，仍用原侧面图；五段光影款也不变。原理：4 张原图等比例缩到 720 宽嵌入包内，按充电状态与深浅色四选一，切换淡入淡出。其他功能未动。待实机确认：四种组合图对、边缘融合无硬边、车图不压百分比与控件。"),
         ("v1.1.97", "2026-12-20",
          "竖线光帘照 Gemini 代码（s5-charge.html）参数重做。问题：上一版光帘是凭效果图估的（线距 9pt、每列随机亮度、带辉光和地面光带），与代码原参数对不上。改法：底色深 #070d16/浅 #f4f7fb；光柱 16pt 一组、2pt 亮线 rgba(34,158,255,.28)（浅 .26）+间隙微光 .06（浅白 .05）；竖向遮罩顶部 .95→75% 处 .35→底部透明，只铺页面上半舞台区；呼吸照代码 pillarBreath 3.2 秒（透明度 .55↔1、纵向拉伸 1↔1.04）；去掉自加的辉光/地面光带/随机亮度/随电量变亮；卡片曲线色照代码改绿 #26c281（浅 #12a16b）。原理：逐项对齐代码的 CSS 变量与关键帧，Canvas 按同样色值/间距/遮罩/周期绘制。其他功能未动。待实机确认：光帘疏密亮度与 Gemini 预览一致、呼吸节奏自然、深浅色都对。"),
         ("v1.1.96", "2026-12-20",
