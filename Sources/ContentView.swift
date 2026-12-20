@@ -1870,8 +1870,7 @@ struct ChargeContentView: View {
             // 切换只换背景与强调色，画面比例不再跳（Yard 反馈）
             chargeHeader(car)
             chargeFxControls
-            Text("充电功率曲线").font(.subheadline).foregroundColor(Theme.ink3)
-            // 功率曲线+充电数据合并一张卡：一页看完，不用上下滑动找
+            // 功率曲线+充电数据合并一张卡（卡内已有标题，外面不再重复一行）：一页看完，不用上下滑动找
             chargeMergedCard(car, fx: fxOn)
         }
         .zIndex(1)  // 文字层在车图覆盖层之上，窄屏时百分号也不被车头盖住
@@ -1966,10 +1965,13 @@ struct ChargeContentView: View {
                         .frame(width: 168 * min(max(displaySoc, 0), 100) / 100, height: 3)
                 }
                 HStack(spacing: 10) {
+                    // 演示未真充电不显示停止充电，免得误以为在充
+                    if charging {
                     Button("停止充电") { showStopChargeNote = true }
                         .font(.subheadline).foregroundColor(Theme.ink)
                         .padding(.horizontal, 14).padding(.vertical, 7)
                         .liquidGlass(cornerRadius: 9, interactive: true)
+                    }
                     Menu {
                         ForEach(Array(stride(from: 60, through: 100, by: 5)), id: \.self) { pct in
                             Button("充电上限 \(pct)%") {
@@ -2016,13 +2018,22 @@ struct ChargeContentView: View {
                     Text("%").font(.system(size: 24, weight: .semibold))
                 }
                 .foregroundColor(socColor)
+                // 翻转后数字底边不在盒顶：64pt 字盒高约76、基线约60，
+                // 翻转后基线落在盒内约16处。旧版 offset62+只裁顶部26，
+                // 只露出数字底部一小截且与大字隔着空白，成了两团模糊块。
+                // 现在整盒上移使翻转基线贴住大字基线，倒影从基线向下
+                // 完整展开约30pt 再渐隐，百分号倒影一并露出。
                 .scaleEffect(x: 1, y: -1)
-                .blur(radius: 2.2)
-                .opacity(scheme == .dark ? 0.36 : 0.18)
-                .mask(LinearGradient(colors: [.black.opacity(0.85), .clear],
-                                     startPoint: .top, endPoint: .bottom))
-                .frame(height: 26, alignment: .top).clipped()
-                .offset(y: 62)
+                .blur(radius: 1.6)
+                .opacity(scheme == .dark ? 0.52 : 0.30)
+                .mask(LinearGradient(stops: [
+                            .init(color: .clear, location: 0),
+                            .init(color: .black.opacity(0.95), location: 0.21),
+                            .init(color: .black.opacity(0.42), location: 0.55),
+                            .init(color: .clear, location: 0.88)],
+                            startPoint: .top, endPoint: .bottom))
+                .frame(height: 48, alignment: .top).clipped()
+                .offset(y: 46)
                 .allowsHitTesting(false)
             }
             .padding(.top, 2)
@@ -2046,11 +2057,9 @@ struct ChargeContentView: View {
                         fxStyle = tag; Prefs.chargeFxStyle = tag
                     }
                     .font(.subheadline.weight(fxStyle == tag ? .semibold : .regular))
-                    .foregroundColor(fxStyle == tag
-                        ? (fxOn ? .white : Theme.ink) : Theme.ink3)
+                    .foregroundColor(fxStyle == tag ? .white : Theme.ink3)
                     .padding(.horizontal, 14).padding(.vertical, 7)
-                    .liquidGlassCapsule(tint: !fxOn ? Theme.mint.opacity(0.35)
-                                : tag == "curtain"
+                    .liquidGlassCapsule(tint: tag == "curtain"
                                     ? Color(red: 0.05, green: 0.55, blue: 1.0)
                                     : ChargeStage.accent(soc: displaySoc, scheme: scheme),
                         interactive: true, enabled: fxStyle == tag)
@@ -2072,8 +2081,9 @@ struct ChargeContentView: View {
         let samples = state.chargeSamples
         let charging = fx
         // 光帘款整卡跟光帘同色（电蓝），五段款跟电量段色，未充电薄荷绿
-        let accent = !charging ? Theme.mint
-            : fxStyle == "curtain" ? ChargeCurtainBg.accent(scheme: scheme)
+        // 光帘款未充电也用电蓝（旧版未充电薄荷绿，曲线/小格与蓝光柱打架）
+        let accent = fxStyle == "curtain" ? ChargeCurtainBg.accent(scheme: scheme)
+            : !charging ? Theme.mint
             : ChargeStage.accent(soc: displaySoc, scheme: scheme)
         let rowAccent: Color? = charging ? accent : nil
         return VStack(alignment: .leading, spacing: 8) {
@@ -2169,7 +2179,7 @@ struct ChargeContentView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
         .liquidGlass(cornerRadius: 24,
-                     tint: charging ? accent.opacity(scheme == .dark ? 0.20 : 0.16) : nil)
+                     tint: charging ? accent.opacity(scheme == .dark ? 0.14 : 0.12) : nil)
         .animation(.easeInOut(duration: 1.4), value: ChargeStage.index(soc: displaySoc))
         .animation(.easeInOut(duration: 0.6), value: charging)
     }
@@ -2235,7 +2245,7 @@ struct ChargeContentView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 10).padding(.vertical, 8)
         .liquidGlass(cornerRadius: 12,
-                     tint: (accent ?? Theme.ink2).opacity(0.22))
+                     tint: (accent ?? Theme.ink2).opacity(0.12))
     }
 
 }
@@ -2372,7 +2382,7 @@ struct ChargeCarAnim: View {
                     // 充电图本身比未充图亮一截，压到未充档，
                     // 切换时整页不突然变亮、图内背景也不跳方块
                     .brightness((fxOn || plugged)
-                                ? (scheme == .dark ? -0.16 : -0.05) : 0)
+                                ? (scheme == .dark ? -0.08 : -0.05) : 0)
                     .saturation((fxOn || plugged) ? 0.88 : 1)
                     .mask(LinearGradient(stops: [
                                 .init(color: .clear, location: 0),
@@ -3482,6 +3492,8 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.2.7", "2026-12-20",
+         "对比三张图修充电页。\n一、电量百分比玻璃倒影。问题：倒影只剩大字下方两团模糊块、百分号倒影看不见，与预览图整段镜像倒影对不上。根源：64pt 字盒高约76、基线约在60处，翻转后基线落在盒内约16处，旧版把倒影盒放在62处又只裁顶部26，只露数字底部一小截且中间隔着空白。改法：倒影盒上移到翻转基线贴住大字基线，倒影从基线向下完整展开约30pt，遮罩在基线处最实、向下渐隐，模糊减小、透明度提高，百分号倒影一并露出。原理：镜像倒影的起点必须是数字基线，裁剪范围要包含翻转后的整段字形。\n二、车模黑色长方形阴影。问题：充电图车身下方一整块黑色长方形盖住页面光柱，左缘和地平线都很硬，未充图同样有一块浅色地面矩形。根源：场景图地面本身是不透明的纯黑/浅色平面，边缘羽化只能淡边、淡不掉整块地面。改法：4 张场景图地面区重新绘制——地面底色换成与页面同相位的光柱图案，只保留原图地面细节（车身倒影、充电线、轮胎边缘的高频细节叠回去），地平线上下渐变过渡；充电图压暗也减半，地面不再压成死黑。原理：地面与页面同底同光柱就不存在矩形，细节层保住倒影和充电线不丢。本地已模拟合成验证光柱贯通地面、倒影充电线保留，实机为准。\n三、顺带三处：演示未真充电时不再显示「停止充电」按钮（免得误以为在充，设置保留）；光帘款未充电时特效选中胶囊和功率曲线改回电蓝（旧版薄荷绿与蓝光柱打架）；卡片上方与卡内重复的「充电功率曲线」标题去掉一行，数据小格和卡片染色再减淡（充电时小格整片亮蓝抢字）。其他功能未动。待实机确认：倒影贴基线完整渐隐、车图地面无黑长方形且倒影充电线还在、演示无停止充电、未充电配色统一。"),
         ("v1.2.6", "2026-12-20",
          "三项。\n一、充电卡片改电蓝。问题：光帘款充电时下方功率卡片整卡变绿，与电蓝光柱底色不搭。根源：卡片强调色照 Gemini 代码取的绿色 #26c281，玻璃染色后整卡发绿。改法：强调色改与光柱同色电蓝（曲线/端点/图标/小格一起），玻璃染色减淡。\n二、充电不再突然变亮、车图方块去掉。问题：未充电页面暗、一切到充电突然亮一截，右侧车图背景切换时明显跳出一个方块。根源：充电光柱亮度是未充电的两倍左右，充电场景图本身也比未充图亮，边缘羽化不够宽。改法：充电光柱亮度降到未充电档、只留微呼吸，浅色底色充电/未充电统一；充电场景图压暗降饱和到未充档，顶/左/右羽化加宽，图内光柱渐隐进页面光柱，地面倒影保留。原理：两种状态同亮度同底色，切换只剩内容变化，不再跳亮跳方块。\n三、小组件虚线框对准实际元素。问题：调节预览里虚线框位置大小与元素实际位置不一致，电量框在上、数字在下，车图框比车大一圈，调的时候车图容易压住电量续航。根源：虚线框是估算坐标，没算贴纸签高度、行内居中和车图等比留白。改法：按预览真实排版逐项算框——贴纸签高、电量/续航实测字宽字高、数据列与车图同行居中、缩放锚点与偏移、车图等比后的实际范围，胎压面板/票据款同样口径。原理：框和元素同一套排版参数算出来，框住的就是元素实际占的像素。其他功能未动。待实机确认：充电卡片电蓝与底色搭、充电/未充电切换不跳亮无方块、虚线框贴合车图/电量/续航/按钮。"),
         ("v1.2.5", "2026-12-20",
