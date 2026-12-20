@@ -475,7 +475,7 @@ struct Car3DPage: View {
             CarSceneView(config: sceneConfig,
                          onPartTap: { handlePartTap($0, at: $1) },
                          onWindowSwipe: { open, pt in
-                             confirmPoint = pt; confirm = .window(open)
+                             showConfirm(.window(open), at: pt)
                          },
                          onGraffitiSaved: { graffitiNote = "涂鸦已保存" },
                          onCustomImageSaved: { ok in
@@ -547,24 +547,29 @@ struct Car3DPage: View {
                     let cx = min(max(confirmPoint.x, bw / 2 + 10),
                                  geo.size.width - bw / 2 - 10)
                     let cy = max(confirmPoint.y - bh / 2 - 16, bh / 2 + 12)
+                    // 箭头尖在气泡内的横向位置：弹出缩放以箭头尖
+                    // 为锚点，气泡像从点到的部位长出来
+                    let arrowOffset = min(max(confirmPoint.x - cx,
+                                              -bw / 2 + 26), bw / 2 - 26)
+                    let anchor = UnitPoint(x: 0.5 + arrowOffset / bw, y: 1)
                     ZStack {
                         Color.clear.contentShape(Rectangle())
-                            .onTapGesture { confirm = nil }
-                        VStack(spacing: 0) {
-                            confirmPopover
-                                .background(.ultraThinMaterial,
-                                            in: RoundedRectangle(cornerRadius: 22))
-                                .shadow(color: .black.opacity(0.18),
-                                        radius: 14, y: 6)
-                            Triangle()
-                                .fill(.ultraThinMaterial)
-                                .frame(width: 22, height: 12)
-                                .offset(x: min(max(confirmPoint.x - cx,
-                                                   -bw / 2 + 26), bw / 2 - 26))
-                        }
-                        .frame(width: bw)
-                        .position(x: cx, y: cy)
+                            .onTapGesture { dismissConfirm() }
+                        confirmPopover
+                            .frame(width: bw, height: bh, alignment: .top)
+                            .confirmBubbleGlass(arrowOffset: arrowOffset)
+                            .shadow(color: .black.opacity(0.16),
+                                    radius: 14, y: 6)
+                            .transition(.asymmetric(
+                                insertion: .scale(scale: 0.5, anchor: anchor)
+                                    .combined(with: .opacity),
+                                removal: .scale(scale: 0.8, anchor: anchor)
+                                    .combined(with: .opacity)))
+                            .position(x: cx, y: cy)
                     }
+                    .animation(.spring(response: 0.38,
+                                       dampingFraction: 0.78),
+                               value: confirm?.id)
                 }
             }
             .ignoresSafeArea()
@@ -1042,12 +1047,27 @@ struct Car3DPage: View {
 
     // MARK: 控车确认弹窗（跟随点击部位，箭头指回部位）
 
+    /// 弹出确认气泡：弹簧动画驱动插入过渡（以箭头尖为锚点
+    /// 缩放+淡入）；已弹出时换部位，位置和箭头平滑移过去
+    private func showConfirm(_ kind: ConfirmKind, at point: CGPoint) {
+        withAnimation(.spring(response: 0.38, dampingFraction: 0.78)) {
+            confirmPoint = point
+            confirm = kind
+        }
+    }
+
+    private func dismissConfirm() {
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+            confirm = nil
+        }
+    }
+
     private func handlePartTap(_ part: String, at point: CGPoint) {
-        confirmPoint = point
         switch part {
-        case "door": confirm = .lockToggle
-        case "window": confirm = .window(!(car?.windowOpen ?? false))
-        case "trunk": confirm = .trunk
+        case "door": showConfirm(.lockToggle, at: point)
+        case "window":
+            showConfirm(.window(!(car?.windowOpen ?? false)), at: point)
+        case "trunk": showConfirm(.trunk, at: point)
         case "headlight":
             state.statusText = "车灯没有远程开关接口，右上角按钮只开关模型车灯"
         default: break
@@ -1080,7 +1100,7 @@ struct Car3DPage: View {
         VStack(spacing: 12) {
             Text(confirmTitle).font(.subheadline.weight(.semibold))
             HStack(spacing: 10) {
-                Button("取消") { confirm = nil }
+                Button("取消") { dismissConfirm() }
                     .font(.subheadline)
                     .padding(.horizontal, 16).padding(.vertical, 8)
                     .background(Color.primary.opacity(0.08), in: Capsule())
@@ -1095,10 +1115,10 @@ struct Car3DPage: View {
     }
 
     private func runConfirm() {
-        guard let confirm else { return }
-        self.confirm = nil
+        guard let kind = confirm else { return }
+        dismissConfirm()
         Task {
-            switch confirm {
+            switch kind {
             case .lockToggle:
                 let target = state.lockStateStale
                     ? true : !(car?.locked ?? true)
@@ -1112,14 +1132,54 @@ struct Car3DPage: View {
     }
 }
 
-private struct Triangle: Shape {
+/// 确认气泡整体形状：圆角本体+底部箭头一条轮廓，
+/// 液态玻璃才能把本体和箭头当一块玻璃渲染（旧法本体
+/// 圆角矩形和箭头三角分开填毛玻璃，拼缝明显、不是液态玻璃）
+private struct ConfirmBubbleShape: Shape {
+    var arrowOffset: CGFloat
+    var animatableData: CGFloat {
+        get { arrowOffset }
+        set { arrowOffset = newValue }
+    }
     func path(in rect: CGRect) -> Path {
+        let r: CGFloat = 22
+        let arrowH: CGFloat = 12
+        let bodyH = rect.height - arrowH
+        let ax = min(max(rect.midX + arrowOffset, 26), rect.width - 26)
         var p = Path()
-        p.move(to: CGPoint(x: rect.minX, y: rect.minY))
-        p.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
-        p.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
+        p.move(to: CGPoint(x: r, y: 0))
+        p.addLine(to: CGPoint(x: rect.width - r, y: 0))
+        p.addQuadCurve(to: CGPoint(x: rect.width, y: r),
+                       control: CGPoint(x: rect.width, y: 0))
+        p.addLine(to: CGPoint(x: rect.width, y: bodyH - r))
+        p.addQuadCurve(to: CGPoint(x: rect.width - r, y: bodyH),
+                       control: CGPoint(x: rect.width, y: bodyH))
+        p.addLine(to: CGPoint(x: ax + 11, y: bodyH))
+        p.addLine(to: CGPoint(x: ax, y: rect.height))
+        p.addLine(to: CGPoint(x: ax - 11, y: bodyH))
+        p.addLine(to: CGPoint(x: r, y: bodyH))
+        p.addQuadCurve(to: CGPoint(x: 0, y: bodyH - r),
+                       control: CGPoint(x: 0, y: bodyH))
+        p.addLine(to: CGPoint(x: 0, y: r))
+        p.addQuadCurve(to: CGPoint(x: r, y: 0),
+                       control: CGPoint(x: 0, y: 0))
         p.closeSubpath()
         return p
+    }
+}
+
+private extension View {
+    /// 气泡液态玻璃背景（iOS 26 真玻璃，旧系统降级毛玻璃+描边）
+    @ViewBuilder
+    func confirmBubbleGlass(arrowOffset: CGFloat) -> some View {
+        let shape = ConfirmBubbleShape(arrowOffset: arrowOffset)
+        if #available(iOS 26, *) {
+            self.glassEffect(.regular, in: shape)
+        } else {
+            self.background(.ultraThinMaterial, in: shape)
+                .overlay(shape.stroke(Color.white.opacity(0.35),
+                                      lineWidth: 1))
+        }
     }
 }
 
