@@ -135,7 +135,7 @@ final class AppState: ObservableObject {
 
     /// 刷新成功提示只显示 3 秒就消失（非静默手动刷新），
     /// 不常显在顶部——从 3D 页返回时不再弹旧提示显得动画不流畅。
-    private func showTransientStatus(_ text: String) {
+    func showTransientStatus(_ text: String) {
         statusText = text
         statusHideTask?.cancel()
         statusHideTask = Task { [weak self] in

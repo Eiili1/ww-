@@ -1878,7 +1878,7 @@ struct ChargeContentView: View {
         }
         // 百分比行右侧车图（覆盖层，不占布局）：S5 竖线光帘用
         // Yard 新图放大到 244×125 靠右、轮底对齐百分比基线；
-        // 五段/T5 保持 218×122 舞台不动。车图下方不叠黑色
+        // 五段保持 218×122 舞台不动。车图下方不叠黑色
         // 地面阴影，图内倒影保留、边缘羽化
         ChargeCarAnim(charging: car.charging == true, plugged: car.plugged == true,
                           soc: displaySoc, fxOn: fxOn, fxStyle: fxStyle, demo: demo)
@@ -1887,7 +1887,7 @@ struct ChargeContentView: View {
             // 页眉高度又随状态变，车图和百分比一起被顶动。现在页眉
             // 中段固定高度（见 chargeHeader），车图顶距也固定，切换
             // 只交叉淡入换图（带枪/不带枪），位置大小完全不动
-            .padding(.top, (fxStyle == "curtain" && !Prefs.isT5) ? 68 : 48)
+            .padding(.top, fxStyle == "curtain" ? 68 : 48)
             .offset(x: 10)
         }
         .onAppear { startLiveRefresh(); syncDemoTask() }
@@ -2423,7 +2423,17 @@ struct ChargeCarAnim: View {
     /// （枪已插上），演示用充电图。T5 先不动（等 Yard 发 T5
     /// 充电车图再改），仍走下方透明 T5 车图 218×122 舞台。
     private var sceneImg: UIImage? {
-        guard fxStyle == "curtain", !Prefs.isT5 else { return nil }
+        guard fxStyle == "curtain" else { return nil }
+        if Prefs.isT5 {
+            // T5 四图按深浅色×充电状态取图（v1.4.0 Yard 提供），
+            // 四图已对齐同一画布，切换不跳；已插枪/演示用充电图
+            if fxOn || plugged {
+                return scheme == .dark ? CarCurtainImages.t5DarkCharging
+                                       : CarCurtainImages.t5LightCharging
+            }
+            return scheme == .dark ? CarCurtainImages.t5DarkIdle
+                                   : CarCurtainImages.t5LightIdle
+        }
         return (fxOn || plugged) ? CarCurtainImages.s5Charging
                                  : CarCurtainImages.s5Idle
     }
@@ -2432,8 +2442,7 @@ struct ChargeCarAnim: View {
             if let scene = sceneImg {
                 // 透明车图放大到 244×125（原场景图舞台 218×122 里
                 // 车只占一部分、偏小，与左侧大字比例不协调）；车尾
-                // 靠右、轮底对齐百分比基线（顶距在 ChargeContentView
-                // 按充电/未充电分别给）。两张图同一画布同一框，
+                // 靠右、轮底对齐百分比基线（顶距固定）。两张图同一画布同一框，
                 // 切换只换图、车身位置大小完全一致
                 // 瞬时换图不做交叉淡入（v1.3.9）：两图几何已对齐，
                 // 淡入只会让车身在过渡帧里看着一高一矮，且
@@ -3450,7 +3459,7 @@ struct MorePage: View {
                         }.padding(.vertical, 10).contentShape(Rectangle())
                     }
                     menuDivider()
-                    Button { state.statusText = "尾翼暂无远程接口（只有蓝牙控制）" } label: {
+                    Button { state.showTransientStatus("尾翼暂无远程接口（只有蓝牙控制）") } label: {
                         menuRow(icon: "wind", title: "尾翼", note: "暂无远程接口")
                     }
                     menuDivider()
@@ -3532,6 +3541,8 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.4.0", "2026-12-21",
+         "T5 充电页竖线光帘换新车图、提示条自动消失。问题一：T5 竖线光帘一直用旧透明侧面图小舞台，与 S5 新图大小位置不一致。改法：换 Yard 提供的 T5 四张图（深色充电中/浅色充电中/深色未充电/浅色未充电），按深浅色和充电状态自动取图，已插枪/演示用充电图；去白底、保留车底阴影倒影、边缘羽化融进光帘，与 S5 同一显示框 244×125、车尾靠右、轮底对齐百分比基线。四张原图车身位置大小不一，加工时先等比缩放加平移对齐到同一坐标系、再同一裁切同一缩放出图（吸取 S5 纵向拉伸的教训，不拉伸），成品车顶四图同高、尾灯位置差几像素，切换充电和深浅色车身不跳。五段光影 T5、S5、小组件未动。问题二：「车灯没有远程开关接口」提示一直显示不消失。根源：这条和尾翼提示是直接写状态文字、没走自动消失的提示通道。改法：改走统一的短暂提示，显示 3 秒自动消失，与其他回执提示一致。待实机确认：T5 四态车图大小位置一致、无白边、阴影倒影自然；点车灯/尾翼提示 3 秒后消失。"),
         ("v1.3.9", "2026-12-21",
          "充电页车图一高一矮、数字重影真修复（Yard 视频反馈）。问题一：两张车图明明同尺寸，切换演示时车身一高一矮、车顶一高一低。实测原图：两张都是 1179×663，车身同尺寸，未充电图整车位置右移约 12px、下移约 15px（车顶 y196 对 181，玻璃、尾翼、尾灯标志点同量偏移）。根源在上一版加工：两图各自按内容框裁切再拉到同一 720×368 画布，未充电图亮地面被抠掉、内容框更矮，纵向被多拉伸约 8%（纵向比例 0.886 对充电图 0.817，横向同为约 0.82），外框车顶/轮底看着对齐，玻璃下沿、尾灯、尾翼却低了 8–10px。改法：两图改用同一裁切尺寸、同一等比缩放，未充电图裁切原点按标志点偏移平移对齐。实测新图标志点：车顶 y23 对 23、玻璃下沿 122 对 124、尾灯上沿 117 对 118、尾翼 85–98 对 85–98、轮底 291 对 291、车身宽 685 对 682，切换只换带枪/不带枪，车身大小位置不变。问题二：切换演示数字仍重影（272 与 38.2、71 与 10 叠在一起），v1.3.8 只在页眉加 transaction 没挡住——同一次更新里演示开关、车图淡入、功率卡配色动画都在注入动画事务，数字在动画里交叉淡入。改法：开关与特效切换改无动画事务写入，车图改瞬时换图，功率卡去掉充电状态动画，续航/百分比/倒影数字加 identity 内容过渡。原理：这次更新不带任何动画，数字只能直接换、没有可重影的过渡帧。五段光影、小组件、T5 未动。待实机确认：反复开关演示车身纹丝不动、只换充电枪，数字无重影。"),
         ("v1.3.8", "2026-12-21",

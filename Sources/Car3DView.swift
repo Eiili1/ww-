@@ -1123,7 +1123,7 @@ struct Car3DPage: View {
             showConfirm(.window(!(car?.windowOpen ?? false)), at: point)
         case "trunk": showConfirm(.trunk, at: point)
         case "headlight":
-            state.statusText = "车灯没有远程开关接口，右上角按钮只开关模型车灯"
+            state.showTransientStatus("车灯没有远程开关接口，右上角按钮只开关模型车灯")
         default: break
         }
     }
