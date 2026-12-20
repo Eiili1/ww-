@@ -1147,24 +1147,41 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         self.view = view
         lastClearToken = clearToken
         lastSaveToken = saveToken
-        if view.gestureRecognizers?.isEmpty ?? true {
+        // SCNView 初始化自带相机控制手势（allowsCameraControl=false 时
+        // 也不移除），不能用 gestureRecognizers.isEmpty 判断是否装过
+        // 自定义手势——那样永远装不上、车模转不动。用 name 标记自有手势。
+        view.isUserInteractionEnabled = true
+        if !(view.gestureRecognizers ?? []).contains(where: { $0.name == "wcar.pan" }) {
             let pan = UIPanGestureRecognizer(target: self,
                                              action: #selector(handlePan))
+            pan.name = "wcar.pan"
             pan.maximumNumberOfTouches = 1
+            pan.delegate = self
             view.addGestureRecognizer(pan)
             let pinch = UIPinchGestureRecognizer(
                 target: self, action: #selector(handlePinch))
+            pinch.name = "wcar.pinch"
+            pinch.delegate = self
             view.addGestureRecognizer(pinch)
             let tap = UITapGestureRecognizer(target: self,
                                              action: #selector(handleTap))
+            tap.name = "wcar.tap"
             let doubleTap = UITapGestureRecognizer(
                 target: self, action: #selector(handleDoubleTap))
+            doubleTap.name = "wcar.doubleTap"
             doubleTap.numberOfTapsRequired = 2
             tap.require(toFail: doubleTap)
             view.addGestureRecognizer(tap)
             view.addGestureRecognizer(doubleTap)
         }
         startInertia()
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+        // 拖动旋转与双指缩放可同时进行；点按仍等双击失败
+        let names: Set<String?> = ["wcar.pan", "wcar.pinch"]
+        return names.contains(gestureRecognizer.name) && names.contains(other.name)
     }
 
     func detach(view: SCNView) {
