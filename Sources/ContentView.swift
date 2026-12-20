@@ -1882,8 +1882,12 @@ struct ChargeContentView: View {
         // 地面阴影，图内倒影保留、边缘羽化
         ChargeCarAnim(charging: car.charging == true, plugged: car.plugged == true,
                           soc: displaySoc, fxOn: fxOn, fxStyle: fxStyle, demo: demo)
-            .padding(.top, (fxStyle == "curtain" && !Prefs.isT5)
-                     ? (fxOn ? 63 : 68) : (fxOn ? 58 : 48))
+            // 车图顶距锚死、两种状态同一个值（v1.3.8，Yard 视频反馈
+            // 切换充电/演示时车图上下跳）：以前按 fxOn 给两个顶距，
+            // 页眉高度又随状态变，车图和百分比一起被顶动。现在页眉
+            // 中段固定高度（见 chargeHeader），车图顶距也固定，切换
+            // 只交叉淡入换图（带枪/不带枪），位置大小完全不动
+            .padding(.top, (fxStyle == "curtain" && !Prefs.isT5) ? 68 : 48)
             .offset(x: 10)
         }
         .onAppear { startLiveRefresh(); syncDemoTask() }
@@ -1941,7 +1945,6 @@ struct ChargeContentView: View {
                     Text(fxOn && displayRange != nil
                          ? String(format: "%.1f", displayRange!) : intText(displayRange))
                         .font(.system(size: 34, weight: .bold))
-                        .contentTransition(.numericText())
                     Text("km").font(.system(size: 15, weight: .medium))
                         .foregroundColor(Theme.ink3)
                 }
@@ -1956,7 +1959,15 @@ struct ChargeContentView: View {
                 }
                 Spacer(minLength: 0)
             }
+            // 页眉中段固定高度区（v1.3.8，Yard 视频反馈）：充电/演示
+            // 是进度线+按钮、未充电是续航副行+电量行，两边自然高度
+            // 差约 6pt，以前直接排进 VStack，切换时把百分比和右侧
+            // 车图一起顶上顶下。现在中段框高固定 48（取未充电两行
+            // 的高度，未充电版式与以前完全一致），内容只在框内换，
+            // 百分比基线和车图位置两种状态纹丝不动
+            ZStack(alignment: .topLeading) {
             if fxOn {
+              VStack(alignment: .leading, spacing: 8) {
                 // 电量进度线：蓝填充随电量，尾部渐隐（预览图同款）
                 ZStack(alignment: .leading) {
                     Capsule().fill(Theme.ink3.opacity(0.18)).frame(width: 168, height: 3)
@@ -1993,15 +2004,19 @@ struct ChargeContentView: View {
                             .liquidGlass(cornerRadius: 9, interactive: true)
                     }
                 }
+              }
             } else {
+              VStack(alignment: .leading, spacing: 8) {
                 Text("续航里程 · 总里程 \(intText(car.odoKm)) km")
                     .font(.subheadline).foregroundColor(Theme.ink3)
-            }
-            if !fxOn {
                 // 未充电行放百分比上方：以前在百分比下方，正压住电量倒影
                 Text("电量 · \(car.plugged == true ? "已插枪未充电" : "未充电")")
                     .font(.subheadline).foregroundColor(Theme.ink3)
+              }
             }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(height: 48, alignment: .topLeading)
             // 大电量 + 镜像倒影（v1.2.6 版式：64pt 粗体、百分号
             // 26pt 同基线；倒影优化保留——贴基线完整镜像渐隐，
             // 不再只剩下方两团模糊块、百分号倒影一并露出）
@@ -2009,7 +2024,6 @@ struct ChargeContentView: View {
                 HStack(alignment: .firstTextBaseline, spacing: 2) {
                     Text(intText(displaySoc))
                         .font(.system(size: 64, weight: .bold))
-                        .contentTransition(.numericText())
                     Text("%").font(.system(size: 26, weight: .semibold))
                 }
                 .foregroundColor(socColor)
@@ -2053,6 +2067,10 @@ struct ChargeContentView: View {
             // 给倒影留出高度完整露出，不被下方控件盖住
             .frame(height: 106, alignment: .top)
         }
+        // 页眉内不做布局/数字动画（v1.3.8）：切换充电/演示时数字
+        // 直接换、不渐变不位移，免得新旧数字重影叠在一起；车图
+        // 交叉淡入在页眉外，不受影响
+        .transaction { $0.animation = nil }
         .alert("暂无远程停止充电", isPresented: $showStopChargeNote) {
             Button("知道了", role: .cancel) {}
         } message: {
@@ -3500,6 +3518,8 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.3.8", "2026-12-21",
+         "充电页切换状态不再跳（Yard 视频反馈）。问题：充电中和未充电两种状态的车图切换时依然会跳——开始充电/开演示后，左上侧充电数据显示样式和未充电不一样（未充电是续航+副行+电量行，充电/演示是续航小数+演示标签+进度线+设置按钮），整块高度变矮，把右侧车图和电量百分比一起往上顶，关掉又落回去；切换瞬间续航和百分比数字还新旧重影叠在一起。改法：一、左上数据区中段固定高度（取未充电两行的高度，未充电版式与以前完全一致），两种状态内容只在固定框内换，不再顶动下面。二、车图顶距锚死、两种状态同一个值，切换时只交叉淡入换图（带枪/不带枪），位置大小完全不动，百分比基线也固定。三、页眉去掉数字过渡动画，数字直接换、不渐变不位移，不再重影。原理：布局高度与状态无关，状态切换只换内容不换几何，车图和百分比就没有可跳的量。五段光影、小组件、T5 未动（T5 等新图再改）。待实机确认：开关演示/插拔枪切换时车图和百分比纹丝不动、只换带枪图，数字无重影，充电按钮和进度线位置正常。"),
         ("v1.3.7", "2026-12-21",
          "充电页删底图叠字、S5 车图换新图、竖线左暗右亮（Yard 定）。问题：底图叠字效果不好；竖线款右侧车图偏小、和左侧续航/百分比比例不协调看着怪；整页竖线一个亮度没层次。改法：一、删掉「底图叠字」特效，只保留竖线光帘和五段光影，以前选了底图叠字的自动切到竖线光帘。二、竖线款 S5 车图换 Yard 新发的两张（充电中带枪/未充电）：去白底、保留车底倒影并向下渐隐、边缘羽化融进光帘，无白框无黑长方形，深浅色共用；两张按车头/车尾/车顶/轮底对齐同一画布，显示大小位置完全一样，切换充电状态车身不跳不缩放；车图放大到 244×125、车尾靠右、轮底对齐百分比基线，和左侧大字比例协调。三、竖线背景明暗从左到右过渡：左侧数字区最暗、往右逐渐变亮、右侧车图区最亮，底色同步左暗右亮。原理：透明图压整页光帘背景，背景图案只有一套、不再有图内背景接缝；竖线亮度按横坐标包络渐变。五段光影、小组件、T5 车图未动（T5 等新图再改）。待实机确认：两张车图切换位置大小一致、车图大小比例顺眼、轮底对齐百分比基线、白底去净无白边、倒影自然、竖线左暗右亮过渡自然、深浅色都对。"),
         ("v1.3.6", "2026-12-20",
