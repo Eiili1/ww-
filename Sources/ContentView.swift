@@ -1817,10 +1817,10 @@ struct ChargePage: View {
         .background {
             // 竖线光帘（默认，照 Gemini 效果图）/ 五段光影（整页按电量变色）
             if fxStyle == "poster" {
-                // 底图叠字（Gemini 方案一）：静态场景底图整幅打底
+                // 底图叠字（Gemini 方案一）：静态场景底图缩小靠右打底
                 // （光柱/车/地面倒影都在图里），续航/百分比/倒影
                 // 是上层动态文字，数字切换只重绘文字、不卡顿；
-                // 底图下方渐隐进光帘底，整页仍全覆盖
+                // 底图四边羽化进光帘底，整页仍全覆盖
                 ZStack(alignment: .top) {
                     ChargeCurtainBg(soc: displaySoc, active: fxOn)
                     ChargePosterBg(charging: state.car?.charging == true,
@@ -2463,10 +2463,16 @@ struct ChargeCarAnim: View {
 }
 
 /// 底图叠字底图层：S5 用 4 张场景图（充电/未充电 × 深浅）
-/// 整幅铺满页宽打底，车/光柱/地面倒影都在图里，上层只叠
-/// 动态文字；底部渐隐进光帘底，不留矩形边/黑长方形。
+/// 缩小靠右打底，车/光柱/地面倒影都在图里，上层只叠
+/// 动态文字；四边羽化渐隐进光帘底，不留矩形边/黑长方形。
 /// T5 无场景图，底图层为空（透明 T5 车图仍走 ChargeCarAnim
 /// 压光帘底，口径不变、不串 S5 图）。
+/// 尺寸口径（Yard 实机反馈车太大压文字后定）：场景图里车身
+/// 约占图宽 12%–87%、车顶约 33% 高、轮底约 84% 高。底图取
+/// 页宽 68%（393pt 屏约 267×150）、右缘探出 10pt、顶 y=148，
+/// 车身实际约 x168–368（左侧续航/100% 文字区在 x≤~160，
+/// 不压字）、车顶约 y198（续航行下方）、轮底约 y274
+/// （与百分比基线同线），底边约 y298 在特效控制行上方。
 struct ChargePosterBg: View {
     @Environment(\.colorScheme) private var scheme
     var charging: Bool
@@ -2483,19 +2489,33 @@ struct ChargePosterBg: View {
     var body: some View {
         GeometryReader { geo in
             if let img {
+                // 缩小右移：不再整幅铺满页宽（车会放大到压住左侧
+                // 续航/百分比文字），取页宽 68% 等比缩小、靠右对齐，
+                // 车身落在右侧文字区之外；fit 不裁切，车头车尾完整
+                let w = geo.size.width * 0.68
                 Image(uiImage: img).resizable()
-                    .aspectRatio(contentMode: .fill)
-                    .frame(width: geo.size.width, height: 360)
-                    .clipped()
+                    .aspectRatio(contentMode: .fit)
+                    .frame(width: w, height: w * 405 / 720)
                     .brightness((charging || plugged || demo)
                                 ? (scheme == .dark ? -0.08 : -0.05) : 0)
                     .saturation((charging || plugged || demo) ? 0.88 : 1)
+                    // 四边羽化融进整页光帘：左缘在车头前渐隐、
+                    // 顶在车顶前渐隐、底在轮底下渐隐（地面倒影
+                    // 保留一段再淡出），不留矩形边/黑长方形
                     .mask(LinearGradient(stops: [
-                                .init(color: .black, location: 0),
-                                .init(color: .black, location: 0.72),
+                                .init(color: .clear, location: 0),
+                                .init(color: .black, location: 0.22),
+                                .init(color: .black, location: 0.86),
                                 .init(color: .clear, location: 1)],
                                 startPoint: .top, endPoint: .bottom))
-                    .offset(y: 64)
+                    .mask(LinearGradient(stops: [
+                                .init(color: .clear, location: 0),
+                                .init(color: .black, location: 0.14),
+                                .init(color: .black, location: 0.94),
+                                .init(color: .clear, location: 1)],
+                                startPoint: .leading, endPoint: .trailing))
+                    .frame(width: geo.size.width, alignment: .trailing)
+                    .offset(x: 10, y: 148)
                     .id("poster-\(charging || plugged || demo)-\(scheme == .dark)")
                     .transition(.opacity)
             }
@@ -3562,6 +3582,8 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.3.6", "2026-12-20",
+         "充电页底图叠字缩小右移。问题：v1.3.5 底图整幅铺满页宽，场景图里的车被放大到横贯整页，压住左侧续航和电量百分比文字（Yard 实机截图）。改法：底图改页宽 68% 等比缩小（393pt 屏约 267×150）、靠右对齐右缘探出 10pt、顶 y=148，车身落在右侧约 x168–368，左侧文字区不被压，100% 三位数也不压；车顶约在续航行下方、轮底与百分比基线同线，底边在特效控制行上方。四边羽化（左缘车头前、顶车顶前、底轮底下渐隐）融进整页光帘，不留矩形边/黑长方形，地面倒影保留。原理：场景图车身约占图宽 12%–87%，按这个占比反算底图宽度和位置，车自然落在右侧空区；fit 等比不裁切，车头车尾完整。T5 无场景图口径不变。其他功能未动。待实机确认：车不压续航/百分比、位置对齐、充电/未充电×深浅色四态都对、无矩形边。"),
         ("v1.3.5", "2026-12-20",
          "充电页底图叠字试行（Gemini 方案一）。问题：纯代码画光柱/车/地面与效果图差距大，几版都达不到。改法：新增「底图叠字」特效并设默认——S5 用 4 张场景图（充电/未充电×深浅）整幅铺满页宽打底，光柱/车/地面倒影都在图里，续航/百分比/倒影是上层动态文字；底图底部渐隐进光帘底，整页仍全覆盖、无黑长方形。竖线光帘/五段光影保留可切回并记住。T5 无场景图不硬凑，仍透明 T5 车图压光帘底、不串 S5 图。原理：静态底图只画一次，电量数字切换只重绘上层文字，不卡顿；真充电/演示/深浅色自动切对应底图。待实机确认：底图与文字位置对齐、百分比不被车盖住、数字切换流畅、深浅色与充电/未充电四态都对。"),
         ("v1.3.4", "2026-12-20",
