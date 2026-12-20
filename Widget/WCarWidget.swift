@@ -361,9 +361,10 @@ struct WCarWidgetView: View {
                 Image(uiImage: img)
                     .resizable()
                     .scaledToFit()
-                    .frame(width: isSmall ? 66 : (isMedium ? 136 : 148),
-                           height: isSmall ? 42 : (isMedium ? 51 : 59))
-                    // 车图略放大并上提，轮底与电量条留间隙不重合
+                    .frame(width: isSmall ? 88 : (isMedium ? 184 : 148),
+                           height: isSmall ? 52 : (isMedium ? 66 : 59))
+                    // 车图占满右侧可用区（scaledToFit 等比不裁切），
+                    // 轮底与电量条留间隙不重合
                     .offset(y: isSmall ? 3 : (isMedium ? 4 : 5))
             }
         }
