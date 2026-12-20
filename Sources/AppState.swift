@@ -186,7 +186,7 @@ final class AppState: ObservableObject {
         switch control {
         case .lock: return "lock"
         case .ac: return "ac"
-        case .window, .windowVent: return "window"
+        case .window: return "window"
         case .trunk: return "trunk"
         case .find: return "find"
         case .seatHeat, .seatVent, .wheelHeat, .frontDefrost, .rearDefrost, .chargeLimit: return nil
@@ -864,7 +864,6 @@ final class AppState: ObservableObject {
         case .lock(let l): guardKey = "lock"; guardValue = l
         case .ac(let on, _): guardKey = "ac"; guardValue = on
         case .window(let o): guardKey = "window"; guardValue = o
-        case .windowVent: guardKey = "window"; guardValue = true
         case .trunk(let o): guardKey = "trunk"; guardValue = o
         case .find, .seatHeat, .seatVent, .wheelHeat, .frontDefrost, .rearDefrost, .chargeLimit:
             guardKey = nil; guardValue = nil
@@ -881,7 +880,6 @@ final class AppState: ObservableObject {
             case .ac(let on, _): c.acOn = on
             case .lock(let l): c.locked = l
             case .window(let o): c.windowOpen = o
-            case .windowVent: c.windowOpen = true
             case .trunk(let o): trunkOpen = o
             case .find: break
             case .seatHeat, .seatVent, .wheelHeat, .frontDefrost, .rearDefrost: break
@@ -898,7 +896,6 @@ final class AppState: ObservableObject {
             case .lock(let l): snap.locked = l
             case .ac(let on, _): snap.acOn = on
             case .window(let o): snap.windowOpen = o
-            case .windowVent: snap.windowOpen = true
             case .trunk(let o): snap.trunkOpen = o
             default: break
             }
@@ -920,7 +917,7 @@ final class AppState: ObservableObject {
             if seat == 2 { seatHeatPassenger = level } else { seatHeatDriver = level }
         case .seatVent(let level, let seat):
             if seat == 2 { seatVentPassenger = level } else { seatVentDriver = level }
-        case .ac, .lock, .window, .windowVent, .find, .trunk, .frontDefrost, .rearDefrost, .chargeLimit: break
+        case .ac, .lock, .window, .find, .trunk, .frontDefrost, .rearDefrost, .chargeLimit: break
         }
         do {
             let result = try await ArcApi.operate(control, vin: Prefs.vin) { [weak self] s in
@@ -961,7 +958,7 @@ final class AppState: ObservableObject {
                     switch control {
                     case .ac: c.acOn = prevCar?.acOn
                     case .lock: c.locked = prevCar?.locked
-                    case .window, .windowVent: c.windowOpen = prevCar?.windowOpen
+                    case .window: c.windowOpen = prevCar?.windowOpen
                     case .chargeLimit: c.chargeLimit = prevCar?.chargeLimit
                     default: break
                     }
@@ -973,7 +970,7 @@ final class AppState: ObservableObject {
                     switch control {
                     case .lock: snap.locked = prevSnap.locked
                     case .ac: snap.acOn = prevSnap.acOn
-                    case .window, .windowVent: snap.windowOpen = prevSnap.windowOpen
+                    case .window: snap.windowOpen = prevSnap.windowOpen
                     case .trunk: snap.trunkOpen = prevSnap.trunkOpen; trunkOpen = prevSnap.trunkOpen
                     default: break
                     }
@@ -1005,8 +1002,7 @@ final class AppState: ObservableObject {
                 case .lock(let l): snap.locked = l
                 case .ac(let on, _): snap.acOn = on
                 case .window(let o): snap.windowOpen = o
-                case .windowVent: snap.windowOpen = true
-                case .trunk(let o): snap.trunkOpen = o
+                    case .trunk(let o): snap.trunkOpen = o
                 default: break
                 }
                 snap.pendingKey = nil
@@ -1071,7 +1067,7 @@ final class AppState: ObservableObject {
                 switch control {
                 case .ac: c.acOn = prevCar?.acOn
                 case .lock: c.locked = prevCar?.locked
-                case .window, .windowVent: c.windowOpen = prevCar?.windowOpen
+                case .window: c.windowOpen = prevCar?.windowOpen
                 case .chargeLimit: c.chargeLimit = prevCar?.chargeLimit
                 default: break
                 }
@@ -1083,7 +1079,7 @@ final class AppState: ObservableObject {
                 switch control {
                 case .lock: snap.locked = prevSnap.locked
                 case .ac: snap.acOn = prevSnap.acOn
-                case .window, .windowVent: snap.windowOpen = prevSnap.windowOpen
+                case .window: snap.windowOpen = prevSnap.windowOpen
                 case .trunk: snap.trunkOpen = prevSnap.trunkOpen; trunkOpen = prevSnap.trunkOpen
                 default: break
                 }
