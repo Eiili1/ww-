@@ -482,7 +482,8 @@ struct Car3DPage: View {
             .padding(.top, 8)
             .padding(.bottom, 12)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .environment(\.colorScheme, dark ? .dark : .light)
+            .environment(\.colorScheme,
+                         dark ? ColorScheme.dark : ColorScheme.light)
         }
         .statusBarHidden(true)
         .toolbar(.hidden, for: .navigationBar)
@@ -651,8 +652,8 @@ struct Car3DPage: View {
     }
 
     private func swatchRow<T: Identifiable>(
-        _ items: [T], selected: Int, name: (T) -> String,
-        hex: (T) -> UInt32, pick: @escaping (T) -> Void) -> some View
+        _ items: [T], selected: Int, name: @escaping (T) -> String,
+        hex: @escaping (T) -> UInt32, pick: @escaping (T) -> Void) -> some View
         where T.ID == Int {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 14) {
@@ -677,7 +678,7 @@ struct Car3DPage: View {
     }
 
     private func capsuleRow<T: Identifiable>(
-        _ items: [T], selected: Int, name: (T) -> String,
+        _ items: [T], selected: Int, name: @escaping (T) -> String,
         pick: @escaping (T) -> Void) -> some View where T.ID == Int {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
