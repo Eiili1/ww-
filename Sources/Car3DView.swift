@@ -589,23 +589,6 @@ struct Car3DPage: View {
                 .frame(height: 38)
                 .liquidGlass(cornerRadius: 19, interactive: true)
             }
-            Button {
-                mode = mode == .draw ? .viewControl : .draw
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: mode == .draw
-                          ? "checkmark" : "paintbrush.pointed.fill")
-                        .font(.system(size: 13, weight: .semibold))
-                    Text(mode == .draw ? "完成" : "涂鸦")
-                        .font(.footnote.weight(.semibold))
-                }
-                .foregroundColor(mode == .draw ? .white : ink)
-                .padding(.horizontal, 12)
-                .frame(height: 38)
-                .liquidGlass(cornerRadius: 19,
-                             tint: mode == .draw ? Theme.mint : nil,
-                             interactive: true)
-            }
         }
         .opacity(0.92)
     }
@@ -632,24 +615,24 @@ struct Car3DPage: View {
 
     private var bottomPanel: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if mode == .draw {
-                brushControls
-            } else {
-                customizeTabs
+            customizeTabs
                 if panelExpanded {
                     switch customizeTab {
                     case 1: caliperWheelControls
                     case 2: lightControls
                     case 3:
                         wrapRow
+                        graffitiToggle
+                        if mode == .draw { brushControls }
                         customImageControls
                     default: paintControls
                     }
-                    Text("拖动旋转 · 点车门锁/解锁 · 点玻璃升降车窗 · 点车尾开后备箱")
-                        .font(.caption2).foregroundColor(subInk)
-                        .frame(maxWidth: .infinity, alignment: .center)
+                    if mode != .draw {
+                        Text("拖动旋转 · 点车门锁/解锁 · 点玻璃升降车窗 · 点车尾开后备箱")
+                            .font(.caption2).foregroundColor(subInk)
+                            .frame(maxWidth: .infinity, alignment: .center)
+                    }
                 }
-            }
         }
         .padding(.horizontal, 14).padding(.vertical, 10)
         .liquidGlass(cornerRadius: 22)
@@ -660,13 +643,13 @@ struct Car3DPage: View {
         .simultaneousGesture(
             DragGesture(minimumDistance: 24)
                 .onEnded { v in
-                    guard mode != .draw,
-                          abs(v.translation.height)
+                    guard abs(v.translation.height)
                             > abs(v.translation.width) else { return }
                     if v.translation.height < -24 {
                         panelExpanded = true
                     } else if v.translation.height > 24 {
                         panelExpanded = false
+                        mode = .viewControl
                     }
                 })
     }
@@ -680,7 +663,9 @@ struct Car3DPage: View {
                     // 展开时点当前页签收起，点其他页签只切换
                     if panelExpanded && customizeTab == i {
                         panelExpanded = false
+                        mode = .viewControl
                     } else {
+                        if i != 3 { mode = .viewControl }
                         customizeTab = i
                         panelExpanded = true
                     }
@@ -694,7 +679,7 @@ struct Car3DPage: View {
                 }
             }
             Spacer()
-            Button { panelExpanded.toggle() } label: {
+            Button { panelExpanded.toggle(); if !panelExpanded { mode = .viewControl } } label: {
                 Image(systemName: panelExpanded
                       ? "chevron.down" : "chevron.up")
                     .font(.system(size: 12, weight: .semibold))
@@ -895,6 +880,29 @@ struct Car3DPage: View {
             if !customNote.isEmpty {
                 Text(customNote).font(.caption2).foregroundColor(subInk)
             }
+        }
+    }
+
+    private var graffitiToggle: some View {
+        HStack(spacing: 10) {
+            Button {
+                mode = mode == .draw ? .viewControl : .draw
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: mode == .draw
+                          ? "checkmark" : "paintbrush.pointed.fill")
+                        .font(.system(size: 12, weight: .semibold))
+                    Text(mode == .draw ? "完成涂鸦" : "涂鸦")
+                        .font(.caption.weight(.semibold))
+                }
+                .foregroundColor(mode == .draw ? .white : ink)
+                .padding(.horizontal, 14).padding(.vertical, 8)
+                .background(mode == .draw ? Theme.mint : ink.opacity(0.10),
+                            in: Capsule())
+            }
+            Text(mode == .draw ? "在车身上拖动涂鸦" : "画笔/贴纸画在车身上")
+                .font(.caption2).foregroundColor(subInk)
+            Spacer()
         }
     }
 
@@ -1116,12 +1124,17 @@ enum CarSceneCache {
             photoVersion: 0, mode: .viewControl, brushIndex: 0,
             brushSize: 8, sticker: nil, locked: true, charging: false,
             clearToken: 0, saveToken: 0)
-        cached.coordinator.apply(config, callbacks: .none)
-        if let scene = cached.view.scene {
-            _ = cached.view.prepare(scene, shouldAbortBlock: nil)
+        // 几何解码（base64+解压+逐顶点还原）是最重的一步，放后台
+        // 线程做，不卡主页；解码完回主线程组装场景+编译 shader。
+        // 用户抢先点进 3D 时 apply 会同步解码兜底并缓存，不重复做。
+        cached.coordinator.preloadGeometry(isT5: Prefs.isT5) {
+            cached.coordinator.apply(config, callbacks: .none)
+            if let scene = cached.view.scene {
+                _ = cached.view.prepare(scene, shouldAbortBlock: nil)
+            }
+            _ = cached.view.snapshot()
+            cached.coordinator.detach(view: cached.view)
         }
-        _ = cached.view.snapshot()
-        cached.coordinator.detach(view: cached.view)
     }
 }
 
@@ -1489,6 +1502,20 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         if cfg.saveToken != lastSaveToken {
             lastSaveToken = cfg.saveToken
             saveCustomCarImage()
+        }
+    }
+
+    /// 后台预解码几何进缓存，completion 回主线程
+    func preloadGeometry(isT5: Bool, completion: @escaping () -> Void) {
+        if geometryCache[isT5] != nil { completion(); return }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let geometry = CarModelData.makeGeometry(isT5: isT5)
+            DispatchQueue.main.async { [weak self] in
+                if let geometry, self?.geometryCache[isT5] == nil {
+                    self?.geometryCache[isT5] = geometry
+                }
+                completion()
+            }
         }
     }
 
