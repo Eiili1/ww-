@@ -2,12 +2,12 @@ name: b
 on: [push, workflow_dispatch]
 jobs:
   b:
-    runs-on: macos-15-intel
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
       - run: bash build.sh
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ipa
-          path: out/*.ipa
+          name: WCar-ipa
+          path: build/WCar.ipa
