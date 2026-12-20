@@ -45,6 +45,9 @@ struct CarSnapshot: Codable, Equatable {
     /// / ticket 票据(中) / tire 胎压(大) / sticker 贴纸(小)，nil=经典。
     /// 尺寸不匹配时回经典布局，不裁剪硬套。
     var widgetLayout: String?
+    /// 按尺寸（small/medium/large）的小组件自定义：样式/车图大小/
+    /// 按钮大小/显示数据开关。nil 时回退旧 widgetLayout 单选口径。
+    var widgetSizeConfigs: [String: WidgetSizeConfig]?
     /// 小组件每个钮各自的点按计数（lock/ac/trunk/find/window）。
     /// 只递增被点的那个钮，视图拿它当单钮动画触发值：
     /// 其它钮计数不变，timeline 刷新时不会跟着一起动（防串钮动画）。
@@ -120,5 +123,53 @@ extension CarSnapshot {
     var lockStateStale: Bool {
         guard locked != nil, let at = vehicleReportedAt else { return true }
         return Date().timeIntervalSince(at) > 180
+    }
+}
+
+/// 单个尺寸小组件的自定义配置（软件内二级菜单里改）。
+struct WidgetSizeConfig: Codable, Equatable {
+    var layout: String?
+    /// 车图缩放 0.7–1.25，nil=1
+    var carScale: Double?
+    /// 按钮缩放 0.8–1.25，nil=1
+    var buttonScale: Double?
+    /// 显示开关：soc/range/bar/status/address/tire/odo/car/buttons，
+    /// 缺省（nil 或无此键）=显示
+    var show: [String: Bool]?
+
+    func shows(_ key: String) -> Bool { show?[key] ?? true }
+    var carScaleValue: CGFloat { CGFloat(min(max(carScale ?? 1, 0.7), 1.25)) }
+    var buttonScaleValue: CGFloat { CGFloat(min(max(buttonScale ?? 1, 0.8), 1.25)) }
+}
+
+extension CarSnapshot {
+    /// 各尺寸可选样式（经典款各尺寸都有）
+    static func widgetLayouts(forSize size: String) -> [String] {
+        switch size {
+        case "small": return ["classic", "diagonal", "sticker"]
+        case "medium": return ["classic", "capsule", "ticket"]
+        default: return ["classic", "tire"]
+        }
+    }
+    static func widgetLayoutName(_ layout: String) -> String {
+        ["classic": "经典", "capsule": "胶囊", "diagonal": "斜切渐变",
+         "ticket": "票据", "tire": "胎压面板", "sticker": "贴纸"][layout] ?? layout
+    }
+    /// 取某尺寸配置：有新配置用新配置；没有则把旧单选样式
+    /// （尺寸匹配时）当该尺寸样式，其余默认，保证升级不丢选择。
+    func widgetConfig(size: String) -> WidgetSizeConfig {
+        if var c = widgetSizeConfigs?[size] {
+            if let l = c.layout,
+               !Self.widgetLayouts(forSize: size).contains(l) {
+                c.layout = "classic"
+            }
+            return c
+        }
+        var c = WidgetSizeConfig()
+        if let l = widgetLayout,
+           Self.widgetLayouts(forSize: size).contains(l) {
+            c.layout = l
+        }
+        return c
     }
 }

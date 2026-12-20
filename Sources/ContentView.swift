@@ -3315,6 +3315,8 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.1.91", "2026-12-20",
+         "问题：新增的五款小组件样式没有预览，只能选名字猜样子；小/中/大三种尺寸共用一个样式选择，选了中号胶囊小号就回经典，没法各尺寸各选；车图、按钮大小和显示哪些数据都不能调。改法：「桌面小组件」页改二级菜单——小号、中号、大号分别点进去自定义：每页顶部实时预览（用当前车况示意排版），样式列表每款带小预览图点选；车图大小（70%–125%）和按钮大小（80%–125%）滑杆调节；电量、续航、电量条、状态行、位置、胎压、总里程、车图、快捷按钮逐项开关（按该尺寸实际显示的数据给开关，不摆假开关）。原理：配置按尺寸存进共享快照，小组件渲染时按自己尺寸取对应配置，三个尺寸互不影响；旧版单选样式自动迁移到对应尺寸不丢选择；车图等比缩放整车完整不裁剪，回执提示不受状态行开关影响。其他功能未动。待实机确认：三尺寸预览与桌面实际一致、滑杆大小生效、关掉的数据不显示。"),
         ("v1.1.90", "2026-12-20",
          "问题：空调页「通风留缝」用不了。查明：它发的是车窗 CMD=6 C=3，这个编码只在官方 SDK 映射表里出现过、语义从未核实，当初按留缝猜的，实测接口不同、车不执行；官方包里车窗只有开/关两个入口，映射表里也没有其它留缝编码。改法：撤掉通风留缝按钮和 C=3 指令，不再下发未核实编码，也不猜新编码冒充；一键降窗/关窗（CMD=6 C=1/2，已核实）不受影响。原理：没有核实过的接口就不发，宁可没这个功能，不拿猜的编码碰车。其他功能未动。待实机确认：空调页只剩开/关空调与一键降窗/关窗两个按钮，降窗关窗正常。"),
         ("v1.1.89", "2026-12-20",
@@ -3534,8 +3536,6 @@ struct WidgetStatusPage: View {
         CarSnapshot.load().widgetButtons ?? ["lock", "ac", "trunk", "find"]
     @State private var style: String =
         CarSnapshot.load().widgetStyle ?? "smart"
-    @State private var layout: String =
-        CarSnapshot.load().widgetLayout ?? "classic"
 
     private let options: [(key: String, title: String, icon: String)] = [
         ("lock", "锁车 / 解锁", "lock.fill"),
@@ -3555,6 +3555,33 @@ struct WidgetStatusPage: View {
                 Button("立即同步并刷新车况") {
                     Task { await state.refresh() }
                 }.buttonStyle(PrimaryButton()).disabled(state.busy)
+            }.card()
+            VStack(spacing: 0) {
+                Text("按尺寸自定义").font(.headline)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.bottom, 4)
+                Text("小号、中号、大号分别选样式、调车图/按钮大小、开关要显示的数据，点进去有实时预览。")
+                    .font(.subheadline).foregroundColor(Theme.ink2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.bottom, 6)
+                MenuLink(icon: "square", title: "小号小组件",
+                         note: CarSnapshot.widgetLayoutName(
+                            CarSnapshot.load().widgetConfig(size: "small").layout ?? "classic")) {
+                    WidgetSizePage(size: "small", title: "小号小组件")
+                }
+                menuDivider()
+                MenuLink(icon: "rectangle", title: "中号小组件",
+                         note: CarSnapshot.widgetLayoutName(
+                            CarSnapshot.load().widgetConfig(size: "medium").layout ?? "classic")) {
+                    WidgetSizePage(size: "medium", title: "中号小组件")
+                }
+                menuDivider()
+                MenuLink(icon: "square.grid.2x2", title: "大号小组件",
+                         note: CarSnapshot.widgetLayoutName(
+                            CarSnapshot.load().widgetConfig(size: "large").layout ?? "classic")) {
+                    WidgetSizePage(size: "large", title: "大号小组件")
+                }
             }.card()
             VStack(alignment: .leading, spacing: 10) {
                 Text("快捷按钮").font(.headline)
@@ -3608,21 +3635,6 @@ struct WidgetStatusPage: View {
                 Text("透明：无背景、白色文字带阴影，融进壁纸；智能：深浅色跟随系统。改完桌面小组件立即刷新，不用删了重加。")
                     .font(.subheadline).foregroundColor(Theme.ink2)
                     .fixedSize(horizontal: false, vertical: true)
-                Divider()
-                Text("样式").font(.headline)
-                Picker("样式", selection: $layout) {
-                    Text("经典").tag("classic")
-                    Text("胶囊 · 中号").tag("capsule")
-                    Text("斜切渐变 · 小号").tag("diagonal")
-                    Text("票据 · 中号").tag("ticket")
-                    Text("胎压面板 · 大号").tag("tire")
-                    Text("贴纸 · 小号").tag("sticker")
-                }
-                .pickerStyle(.menu).tint(Theme.mint)
-                .onChange(of: layout) { save() }
-                Text("新样式按尺寸生效：胶囊/票据是中号，斜切/贴纸是小号，胎压面板是大号；尺寸对不上时自动回经典布局，不会裁剪硬套。数据、按钮和回执与经典款同一套。")
-                    .font(.subheadline).foregroundColor(Theme.ink2)
-                    .fixedSize(horizontal: false, vertical: true)
             }.card()
             VStack(alignment: .leading, spacing: 8) {
                 Text("怎么添加").font(.headline)
@@ -3659,9 +3671,465 @@ struct WidgetStatusPage: View {
         var snap = CarSnapshot.load()
         snap.widgetButtons = buttons
         snap.widgetStyle = style
-        snap.widgetLayout = layout
         snap.save()
         WidgetCenter.shared.reloadTimelines(ofKind: "WCarWidget")
+    }
+}
+
+/// 单个尺寸小组件的自定义页（二级菜单）：样式预览+选择、
+/// 车图/按钮大小、显示数据开关。改动即存共享快照并刷新桌面。
+struct WidgetSizePage: View {
+    var size: String
+    var title: String
+    @State private var cfg: WidgetSizeConfig
+    @State private var carScale: Double
+    @State private var buttonScale: Double
+    private let snap = CarSnapshot.load()
+
+    init(size: String, title: String) {
+        self.size = size
+        self.title = title
+        let c = CarSnapshot.load().widgetConfig(size: size)
+        _cfg = State(initialValue: c)
+        _carScale = State(initialValue: c.carScale ?? 1)
+        _buttonScale = State(initialValue: c.buttonScale ?? 1)
+    }
+
+    private var layout: String { cfg.layout ?? "classic" }
+
+    /// 本尺寸可开关的数据（与小组件实际渲染对应，不摆假开关）
+    private var dataOptions: [(key: String, title: String)] {
+        // 只给当前样式实际会渲染的数据开关，不摆假开关
+        var opts: [(String, String)] = [
+            ("soc", "电量百分比"), ("range", "续航里程"),
+        ]
+        if ["classic", "capsule", "ticket"].contains(layout) {
+            opts.append(("bar", "电量条"))
+        }
+        opts.append(("status", "状态行（锁车/驻车）"))
+        if (size == "medium" && layout != "capsule")
+            || (size == "large" && layout == "classic") {
+            opts.append(("address", "车辆位置"))
+        }
+        if (size == "medium" && layout != "capsule")
+            || layout == "sticker" || layout == "tire" {
+            opts.append(("tire", "胎压"))
+        }
+        if size == "large" && layout == "classic" {
+            opts.append(("odo", "总里程"))
+        }
+        if layout != "tire" { opts.append(("car", "车图")) }
+        if layout != "diagonal" { opts.append(("buttons", "快捷按钮")) }
+        return opts
+    }
+
+    var body: some View {
+        DetailPage(title: title) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("预览").font(.headline)
+                WidgetPreview(size: size, cfg: cfg, snap: snap)
+                    .frame(maxWidth: .infinity)
+                Text("预览用当前车况数据示意排版，桌面上以小组件实际渲染为准。")
+                    .font(.footnote).foregroundColor(Theme.ink3)
+                    .fixedSize(horizontal: false, vertical: true)
+            }.card()
+            VStack(alignment: .leading, spacing: 4) {
+                Text("样式").font(.headline).padding(.bottom, 4)
+                ForEach(CarSnapshot.widgetLayouts(forSize: size), id: \.self) { l in
+                    Button {
+                        cfg.layout = l
+                        save()
+                    } label: {
+                        HStack(spacing: 12) {
+                            WidgetPreview(size: size,
+                                          cfg: previewCfg(layout: l),
+                                          snap: snap, mini: true)
+                            Text(CarSnapshot.widgetLayoutName(l))
+                                .foregroundColor(Theme.ink)
+                            Spacer()
+                            if layout == l {
+                                Image(systemName: "checkmark")
+                                    .foregroundColor(Theme.mint)
+                                    .font(.system(size: 15, weight: .bold))
+                            }
+                        }
+                        .padding(.vertical, 6)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    if l != CarSnapshot.widgetLayouts(forSize: size).last {
+                        Divider()
+                    }
+                }
+            }.card()
+            VStack(alignment: .leading, spacing: 12) {
+                Text("大小").font(.headline)
+                HStack {
+                    Text("车图大小")
+                    Spacer()
+                    Text("\(Int((carScale * 100).rounded()))%")
+                        .foregroundColor(Theme.ink2)
+                        .font(.system(.body, design: .rounded))
+                }
+                Slider(value: $carScale, in: 0.7...1.25, step: 0.05)
+                    .tint(Theme.mint)
+                    .onChange(of: carScale) { v in cfg.carScale = v; save() }
+                HStack {
+                    Text("按钮大小")
+                    Spacer()
+                    Text("\(Int((buttonScale * 100).rounded()))%")
+                        .foregroundColor(Theme.ink2)
+                        .font(.system(.body, design: .rounded))
+                }
+                Slider(value: $buttonScale, in: 0.8...1.25, step: 0.05)
+                    .tint(Theme.mint)
+                    .onChange(of: buttonScale) { v in cfg.buttonScale = v; save() }
+                Text("车图等比缩放、整车完整不裁剪；调太大时小组件内其它内容会自动让位。")
+                    .font(.footnote).foregroundColor(Theme.ink3)
+                    .fixedSize(horizontal: false, vertical: true)
+            }.card()
+            VStack(alignment: .leading, spacing: 4) {
+                Text("显示数据").font(.headline).padding(.bottom, 4)
+                ForEach(dataOptions, id: \.key) { opt in
+                    HStack {
+                        Text(opt.title)
+                        Spacer()
+                        Toggle("", isOn: Binding(
+                            get: { cfg.shows(opt.key) },
+                            set: { on in
+                                var show = cfg.show ?? [:]
+                                show[opt.key] = on
+                                cfg.show = show
+                                save()
+                            }))
+                            .labelsHidden().tint(Theme.mint)
+                    }
+                    .padding(.vertical, 5)
+                    if opt.key != dataOptions.last?.key { Divider() }
+                }
+                Text("关掉的数据在桌面小组件上不显示；回执提示不受状态行开关影响，操作后仍会短暂显示。快捷按钮的种类和顺序在上一页「快捷按钮」里改。")
+                    .font(.footnote).foregroundColor(Theme.ink3)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 6)
+            }.card()
+            Button("恢复本尺寸默认") {
+                cfg = WidgetSizeConfig()
+                carScale = 1
+                buttonScale = 1
+                save()
+            }
+            .font(.subheadline).foregroundColor(Theme.mint)
+            .frame(maxWidth: .infinity)
+        }
+    }
+
+    private func previewCfg(layout l: String) -> WidgetSizeConfig {
+        var c = cfg
+        c.layout = l
+        return c
+    }
+
+    private func save() {
+        var s = CarSnapshot.load()
+        var all = s.widgetSizeConfigs ?? [:]
+        all[size] = cfg
+        s.widgetSizeConfigs = all
+        // 旧单选字段同步最近改的样式，降级/旧版读取不丢选择
+        s.widgetLayout = cfg.layout
+        s.save()
+        WidgetCenter.shared.reloadTimelines(ofKind: "WCarWidget")
+    }
+}
+
+/// 小组件样式预览（软件内示意渲染，与桌面同数据同开关）：
+/// 按样式画标志性排版——斜切斜面/票据齿孔印章/胎压深绿面板/
+/// 贴纸签/胶囊钮/经典电量条，车图与按钮大小跟随滑杆。
+struct WidgetPreview: View {
+    var size: String
+    var cfg: WidgetSizeConfig
+    var snap: CarSnapshot
+    var mini: Bool = false
+    @Environment(\.colorScheme) private var scheme
+
+    private var layout: String { cfg.layout ?? "classic" }
+    private var dark: Bool { scheme == .dark }
+    private var ink: Color { dark ? .white : .black }
+    private var ink2: Color { ink.opacity(0.65) }
+    private var w: CGFloat {
+        mini ? (size == "small" ? 56 : 92) : (size == "small" ? 168 : 330)
+    }
+    private var h: CGFloat {
+        mini ? (size == "large" ? 72 : 46)
+             : (size == "large" ? 330 : 164)
+    }
+    private var socText: String {
+        snap.soc.map { "\(Int($0.rounded()))" } ?? "--"
+    }
+    private var rangeText: String {
+        snap.rangeKm.map { "\(Int($0.rounded())) km" } ?? "-- km"
+    }
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            RoundedRectangle(cornerRadius: mini ? 10 : 22, style: .continuous)
+                .fill(dark ? Color.black : Color.white)
+            if layout == "diagonal" {
+                Path { p in
+                    p.move(to: CGPoint(x: w * 0.42, y: h))
+                    p.addLine(to: CGPoint(x: w, y: h * 0.08))
+                    p.addLine(to: CGPoint(x: w, y: h))
+                    p.closeSubpath()
+                }
+                .fill(LinearGradient(
+                    colors: [Theme.mint.opacity(0.45),
+                             Color(red: 0.55, green: 0.92, blue: 0.78)],
+                    startPoint: .top, endPoint: .bottom))
+                .clipShape(RoundedRectangle(cornerRadius: mini ? 10 : 22,
+                                            style: .continuous))
+            }
+            content
+                .padding(mini ? 6 : 14)
+        }
+        .frame(width: w, height: h)
+        .overlay(RoundedRectangle(cornerRadius: mini ? 10 : 22,
+                                  style: .continuous)
+            .stroke(Theme.stroke, lineWidth: 1))
+        .shadow(color: .black.opacity(mini ? 0 : 0.10), radius: 10, y: 4)
+    }
+
+    @ViewBuilder private var content: some View {
+        if layout == "tire" && cfg.shows("tire") {
+            HStack(spacing: mini ? 4 : 12) {
+                tirePanel
+                rightColumn
+            }
+        } else {
+            VStack(alignment: .leading, spacing: mini ? 2 : 5) {
+                if layout == "sticker" && cfg.shows("status") {
+                    Text(snap.locked == true ? "锁车" : "未锁")
+                        .font(.system(size: mini ? 7 : 12, weight: .bold))
+                        .foregroundColor(snap.locked == true ? Theme.mint : Theme.socLow)
+                        .padding(.horizontal, mini ? 4 : 10)
+                        .padding(.vertical, mini ? 1 : 4)
+                        .background((snap.locked == true ? Theme.mint : Theme.socLow)
+                            .opacity(0.16))
+                        .clipShape(Capsule())
+                        .rotationEffect(.degrees(-3))
+                }
+                HStack(alignment: .center, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        if cfg.shows("soc") {
+                            HStack(alignment: .firstTextBaseline, spacing: 1) {
+                                Text(socText)
+                                    .font(.system(size: mini ? 13 : 32,
+                                                  weight: .semibold, design: .rounded))
+                                    .foregroundColor(ink)
+                                Text("%")
+                                    .font(.system(size: mini ? 7 : 15,
+                                                  weight: .semibold, design: .rounded))
+                                    .foregroundColor(ink2)
+                            }.lineLimit(1)
+                        }
+                        if cfg.shows("range") {
+                            Text(rangeText)
+                                .font(.system(size: mini ? 8 : 15,
+                                              weight: .medium, design: .rounded))
+                                .foregroundColor(ink2).lineLimit(1)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    if layout == "ticket" {
+                        ticketRight
+                    } else {
+                        carImage
+                    }
+                }
+                if cfg.shows("bar") && layout != "diagonal" && layout != "sticker" {
+                    Capsule().fill(ink.opacity(0.12))
+                        .frame(width: (w - (mini ? 12 : 28)) * 0.62,
+                               height: mini ? 3 : 5)
+                        .overlay(alignment: .leading) {
+                            Capsule().fill(Theme.mint)
+                                .frame(width: (w - (mini ? 12 : 28)) * 0.62
+                                       * CGFloat(min(max(snap.soc ?? 0, 0), 100)) / 100,
+                                       height: mini ? 3 : 5)
+                        }
+                }
+                if cfg.shows("status") && layout != "sticker" {
+                    Text((snap.charging == true ? "充电中" : "已驻车")
+                         + (snap.locked == true ? " · 已锁车" : " · 未锁车"))
+                        .font(.system(size: mini ? 7 : 12))
+                        .foregroundColor(ink2).lineLimit(1)
+                }
+                if cfg.shows("address") && size != "small" {
+                    Text(snap.address?.isEmpty == false ? snap.address! : "车辆位置")
+                        .font(.system(size: mini ? 7 : 12))
+                        .foregroundColor(ink2).lineLimit(1)
+                }
+                if cfg.shows("tire") && size == "medium" && layout != "ticket" {
+                    Text("胎压 \(tireText(0))  \(tireText(1))  \(tireText(2))  \(tireText(3)) bar")
+                        .font(.system(size: mini ? 7 : 11, design: .rounded))
+                        .foregroundColor(ink2).lineLimit(1)
+                }
+                if cfg.shows("odo") && size == "large" {
+                    Text(snap.odoKm.map { "总里程 \(Int($0.rounded())) km" } ?? "总里程 --")
+                        .font(.system(size: mini ? 7 : 12))
+                        .foregroundColor(ink2).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                if cfg.shows("buttons") {
+                    buttonRow
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var carImage: some View {
+        if cfg.shows("car"),
+           let img = CustomCarImage.load(isT5: Prefs.isT5)
+            ?? (Prefs.isT5 ? CarT5Image.front45
+                : (dark ? CarFront45Image.front45Dark
+                        : CarFront45Image.front45)) {
+            Image(uiImage: img).resizable().scaledToFit()
+                .frame(width: (mini ? w * 0.42 : (size == "small" ? 92 : 150))
+                       * cfg.carScaleValue,
+                       height: (mini ? h * 0.4 : 62) * cfg.carScaleValue)
+        }
+    }
+
+    private var ticketRight: some View {
+        HStack(spacing: mini ? 3 : 8) {
+            VStack(spacing: mini ? 2 : 5) {
+                ForEach(0..<(mini ? 6 : 10), id: \.self) { _ in
+                    Circle().fill(ink.opacity(0.22))
+                        .frame(width: 3, height: 3)
+                }
+            }
+            VStack(alignment: .trailing, spacing: 2) {
+                ZStack(alignment: .bottomTrailing) {
+                    carImage
+                    Text(snap.locked == true ? "已锁车" : "未锁车")
+                        .font(.system(size: mini ? 6 : 11, weight: .bold))
+                        .foregroundColor(snap.locked == true ? Theme.mint : Theme.socLow)
+                        .padding(.horizontal, 4).padding(.vertical, 1)
+                        .overlay(RoundedRectangle(cornerRadius: 4)
+                            .stroke(snap.locked == true ? Theme.mint : Theme.socLow,
+                                    lineWidth: 1.2))
+                        .rotationEffect(.degrees(-10))
+                }
+                if cfg.shows("tire") {
+                    Text("胎压 \(tireText(0)) \(tireText(1))")
+                        .font(.system(size: mini ? 7 : 11, design: .rounded))
+                        .foregroundColor(ink2).lineLimit(1)
+                }
+            }
+        }
+    }
+
+    private var tirePanel: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: mini ? 8 : 18, style: .continuous)
+                .fill(Color(red: 0.10, green: 0.23, blue: 0.20))
+            VStack(spacing: mini ? 2 : 8) {
+                HStack { tirePill(0); Spacer(); tirePill(1) }
+                RoundedRectangle(cornerRadius: mini ? 10 : 30, style: .continuous)
+                    .stroke(Color.white.opacity(0.55), lineWidth: 1.4)
+                    .frame(width: mini ? 22 : 66,
+                           height: mini ? 34 : 150)
+                HStack { tirePill(2); Spacer(); tirePill(3) }
+                if !mini {
+                    Text("胎压").font(.caption).foregroundColor(.white.opacity(0.85))
+                }
+            }.padding(mini ? 4 : 12)
+        }
+        .frame(width: mini ? 40 : 150)
+    }
+    private func tirePill(_ i: Int) -> some View {
+        Text(tireText(i))
+            .font(.system(size: mini ? 6 : 11, weight: .semibold, design: .rounded))
+            .foregroundColor(.white)
+            .padding(.horizontal, mini ? 3 : 7).padding(.vertical, 2)
+            .background(Theme.mint.opacity(0.75))
+            .clipShape(Capsule()).lineLimit(1)
+    }
+    private func tireText(_ i: Int) -> String {
+        guard let t = snap.tiresKpa, i < t.count, let v = t[i] else { return "--" }
+        return String(format: "%.2f", v / 100)
+    }
+
+    private var rightColumn: some View {
+        VStack(alignment: .leading, spacing: mini ? 3 : 10) {
+            if cfg.shows("soc") || cfg.shows("range") {
+                HStack(alignment: .firstTextBaseline, spacing: 2) {
+                    if cfg.shows("soc") {
+                        Text("\(socText)%")
+                            .font(.system(size: mini ? 12 : 28,
+                                          weight: .semibold, design: .rounded))
+                            .foregroundColor(ink)
+                    }
+                    Spacer(minLength: 0)
+                    if cfg.shows("range") {
+                        Text(rangeText)
+                            .font(.system(size: mini ? 7 : 13, design: .rounded))
+                            .foregroundColor(ink2)
+                    }
+                }.lineLimit(1)
+            }
+            if cfg.shows("status") {
+                Text(snap.locked == true ? "已锁车" : "未锁车")
+                    .font(.system(size: mini ? 7 : 14, weight: .semibold))
+                    .foregroundColor(ink)
+                Text(snap.acOn == true ? "空调开" : "空调关")
+                    .font(.system(size: mini ? 7 : 14, weight: .semibold))
+                    .foregroundColor(ink2)
+            }
+            Spacer(minLength: 0)
+            if cfg.shows("buttons") { buttonRow }
+        }
+    }
+
+    private var buttonRow: some View {
+        let keys = Array((snap.widgetButtons ?? ["lock", "ac", "trunk", "find"])
+            .prefix(size == "small" ? 3 : 4))
+        return HStack(spacing: mini ? 4 : 8) {
+            ForEach(keys, id: \.self) { key in
+                HStack(spacing: 4) {
+                    if key == "trunk" {
+                        TrunkIcon(open: snap.trunkOpen == true, color: ink)
+                            .scaleEffect((mini ? 0.5 : 0.72) * cfg.buttonScaleValue)
+                            .frame(width: (mini ? 14 : 22) * cfg.buttonScaleValue,
+                                   height: (mini ? 10 : 18) * cfg.buttonScaleValue)
+                    } else if key == "window" {
+                        WindowIcon(up: snap.windowOpen != true, color: ink)
+                            .scaleEffect((mini ? 0.55 : 0.8) * cfg.buttonScaleValue)
+                            .frame(width: (mini ? 13 : 20) * cfg.buttonScaleValue,
+                                   height: (mini ? 10 : 18) * cfg.buttonScaleValue)
+                    } else {
+                        Image(systemName: key == "lock"
+                              ? (snap.locked == true ? "lock.fill" : "lock.open.fill")
+                              : key == "ac" ? "fan.fill" : "speaker.wave.2.fill")
+                            .font(.system(size: (mini ? 9 : 15) * cfg.buttonScaleValue,
+                                          weight: .semibold))
+                    }
+                    if layout == "capsule" || layout == "ticket" || layout == "tire" {
+                        Text(["lock": snap.locked == true ? "解锁" : "锁车",
+                              "ac": "空调", "trunk": "后备箱",
+                              "find": "寻车", "window": "车窗"][key] ?? key)
+                            .font(.system(size: (mini ? 7 : 13) * cfg.buttonScaleValue,
+                                          weight: .semibold))
+                            .lineLimit(1)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .frame(height: (mini ? 16 : 36) * cfg.buttonScaleValue)
+                .background(ink.opacity(0.08))
+                .foregroundColor(ink)
+                .clipShape(layout == "classic" || layout == "sticker"
+                           ? AnyShape(RoundedRectangle(cornerRadius: mini ? 5 : 12,
+                                                       style: .continuous))
+                           : AnyShape(Capsule()))
+            }
+        }
     }
 }
 
