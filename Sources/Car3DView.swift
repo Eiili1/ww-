@@ -430,8 +430,9 @@ struct Car3DPage: View {
     @State private var customNote = ""
     @State private var customExists = false
     @State private var confirm: ConfirmKind?
+    // confirmPoint 是手势当刻换算好的全局（窗口）坐标，
+    // 不再依赖场景视图的布局帧，避免背景撑宽时帧偏移带偏锚点
     @State private var confirmPoint: CGPoint = .zero
-    @State private var sceneGlobalFrame: CGRect = .zero
     @State private var brushIndex = 0
     @State private var brushSize: Double = 8
     @State private var sticker: String?
@@ -484,17 +485,6 @@ struct Car3DPage: View {
                          })
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .ignoresSafeArea()
-                .background {
-                    GeometryReader { geo in
-                        Color.clear
-                            .onAppear {
-                                sceneGlobalFrame = geo.frame(in: .global)
-                            }
-                            .onChange(of: geo.frame(in: .global)) { _, f in
-                                sceneGlobalFrame = f
-                            }
-                    }
-                }
             VStack(spacing: 10) {
                 topBar
                 Spacer().allowsHitTesting(false)
@@ -508,6 +498,10 @@ struct Car3DPage: View {
             .environment(\.colorScheme,
                          dark ? ColorScheme.dark : ColorScheme.light)
         }
+        // 根布局锁死在屏幕尺寸内：五段光带等子视图再宽也只在
+        // 层内裁剪，不能把整页（含弹窗锚点层）撑宽偏移
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .clipped()
         .statusBarHidden(true)
         .toolbar(.hidden, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
@@ -540,16 +534,17 @@ struct Car3DPage: View {
         .onDisappear { state.immersive3D = false }
         .overlay {
             GeometryReader { geo in
-                // confirmPoint 是 SCNView 坐标（全屏含安全区），弹窗层
-                // 在安全区内、原点下移了一个安全区高度，直接用会让
-                // 箭头低一截落到车门。统一换算到全局坐标再减弹窗层
-                // 原点，箭头尖正对实际点击处。
+                // confirmPoint 已是手势当刻的全局坐标（见手势处理
+                // view.convert(_:to: nil)），这里只减弹窗层自身原点
+                // 换到层内坐标。旧法拿 SCNView 坐标加场景布局帧原点，
+                // 五段背景把整页撑宽后布局帧原点偏出屏外、且帧更新
+                // 有时序差，箭头就偏离点击处落到车门。
                 let origin = geo.frame(in: .global).origin
                 Color.clear
                     .frame(width: 1, height: 1)
                     .position(
-                        x: sceneGlobalFrame.minX + confirmPoint.x - origin.x,
-                        y: sceneGlobalFrame.minY + confirmPoint.y - origin.y)
+                        x: confirmPoint.x - origin.x,
+                        y: confirmPoint.y - origin.y)
                     .popover(isPresented: Binding(
                         get: { confirm != nil },
                         set: { if !$0 { confirm = nil } }),
@@ -1922,8 +1917,10 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
                partAt(panStartPoint) == "window" {
                 windowSwipeFired = true
                 // 弹窗锚点用手势起始点（实际点在玻璃上的位置），
-                // 不能用滑动后的 point，否则箭头落到车门上
-                callbacks.onWindowSwipe(dy > 0, panStartPoint)
+                // 不能用滑动后的 point，否则箭头落到车门上；
+                // 传全局坐标，弹窗层不再依赖布局帧换算
+                callbacks.onWindowSwipe(dy > 0,
+                                        view.convert(panStartPoint, to: nil))
                 return
             }
             yaw = panStartYaw - dx * 0.008
@@ -1958,7 +1955,8 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         guard let view, config?.mode == .viewControl else { return }
         let point = gesture.location(in: view)
         if let part = partAt(point) {
-            callbacks.onPartTap(part, point)
+            // 传全局坐标给弹窗锚点（partAt 仍用视图坐标做命中）
+            callbacks.onPartTap(part, view.convert(point, to: nil))
         }
     }
 
