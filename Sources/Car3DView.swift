@@ -1331,15 +1331,37 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         shadowNode.opacity = 0.82
         scene.rootNode.addChildNode(shadowNode)
 
-        // 前光池：双光斑暖白，加色混合（§10）
-        let frontImg = radialImage(stops: [
-            (0, UIColor(red: 1, green: 0.992, blue: 0.973, alpha: 0.9)),
-            (0.55, UIColor(red: 0.85, green: 0.90, blue: 1, alpha: 0.35)),
-            (1, .clear),
-        ], twin: true)
-        poolFront = groundPlane(width: 9.6, depth: 6,
-                                image: frontImg, additive: true)
-        poolFront.position = SCNVector3(5.55, 0.012, 0)
+        // 前车灯：左右两束放散型扇形光束，近灯亮、远端渐隐（非整片光池）
+        let beamImg = UIGraphicsImageRenderer(
+            size: CGSize(width: 512, height: 256)).image { ctx in
+            let c = ctx.cgContext
+            let path = CGMutablePath()
+            path.move(to: CGPoint(x: 0, y: 108))
+            path.addLine(to: CGPoint(x: 512, y: 8))
+            path.addLine(to: CGPoint(x: 512, y: 248))
+            path.addLine(to: CGPoint(x: 0, y: 148))
+            path.closeSubpath()
+            c.addPath(path); c.clip()
+            let colors = [UIColor(red: 1, green: 0.99, blue: 0.96,
+                                  alpha: 0.95).cgColor,
+                          UIColor(red: 0.85, green: 0.90, blue: 1,
+                                  alpha: 0.38).cgColor,
+                          UIColor.clear.cgColor] as CFArray
+            if let grad = CGGradient(
+                colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                colors: colors, locations: [0, 0.55, 1]) {
+                c.drawLinearGradient(grad, start: .zero,
+                                     end: CGPoint(x: 512, y: 0), options: [])
+            }
+        }
+        poolFront = SCNNode()
+        for side in [-1.0, 1.0] {
+            let beam = groundPlane(width: 5.4, depth: 1.7,
+                                   image: beamImg, additive: true)
+            beam.position = SCNVector3(4.9, 0.012, Float(side * 0.72))
+            beam.eulerAngles.y = Float(-side * 0.07)
+            poolFront.addChildNode(beam)
+        }
         scene.rootNode.addChildNode(poolFront)
 
         let rearImg = radialImage(stops: [
