@@ -624,12 +624,12 @@ fileprivate final class CarMetalRenderer: NSObject, MTKViewDelegate {
                           texture: MTLTexture)] = []
     var envTexture: MTLTexture?
     var wrapTexture: MTLTexture?
-    var frame = FrameUniforms(
+    fileprivate var frame = FrameUniforms(
         viewProj: matrix_identity_float4x4, camPos: .zero,
         mainDir: .zero, mainColor: .zero, fillDir: .zero,
         fillColor: .zero, hemiSky: .zero, hemiGround: .zero,
         misc: SIMD4(0.98, 0, 0, 0))
-    var materials: [Int: ClassDraw] = [:]
+    fileprivate var materials: [Int: ClassDraw] = [:]
     var shadowOpacity: Float = 0.82
     var poolFrontOpacity: Float = 0
     var poolRearOpacity: Float = 0
@@ -1145,7 +1145,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     }
 
     private weak var view: MTKView?
-    let renderer: CarMetalRenderer?
+    fileprivate let renderer: CarMetalRenderer?
     private var decodedCache: [Bool: CarModelData.Decoded] = [:]
     private var currentIsT5: Bool?
     private var config: CarSceneConfig?

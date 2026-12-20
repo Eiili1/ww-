@@ -3119,6 +3119,8 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.1.73", "2026-12-20",
+         "问题：v1.1.72 只把 CarMetalRenderer 类型改 fileprivate 还不够，编译仍报 CarMetalView.swift:1148——协调器是内部类，它的 renderer 属性默认内部可见，内部属性不能暴露 fileprivate 类型。改法：renderer 属性加 fileprivate；全文件扫同类，渲染器里的 frame（FrameUniforms 私有类型）和 materials（ClassDraw 私有类型）两个属性同样加 fileprivate，三处都在同文件内使用，不影响其他文件。原理：属性可见范围不能大于其类型的可见范围，属性和类型都收在文件内就对齐了。其他代码未动。待打包实机确认 Metal 渲染效果。"),
         ("v1.1.72", "2026-12-20",
          "问题：v1.1.71 Metal 自写渲染首版编译不过——CarMetalView.swift:1148 协调器里的 renderer 属性是内部可见，但它的类型 CarMetalRenderer 声明为 private，Swift 不允许内部属性暴露私有类型。改法：CarMetalRenderer 由 private 改 fileprivate（同文件内可见），其他代码未动。原理：fileprivate 让同文件协调器能引用该类型，又不扩大到其他文件。待打包实机确认 Metal 渲染效果。"),
         ("v1.1.71", "2026-12-20",
