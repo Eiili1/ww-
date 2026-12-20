@@ -534,28 +534,39 @@ struct Car3DPage: View {
         }
         .onDisappear { state.immersive3D = false }
         .overlay {
+            // 自绘确认气泡：与场景视图同为全屏 ignoresSafeArea，
+            // confirmPoint 直接用手势在 SCNView 内的本地坐标，
+            // 两者原点同为屏幕左上角，不做窗口/全局/安全区换算。
+            // 旧法系统 popover + 全局坐标减弹窗层原点，安全区
+            // 原点差叠加后箭头偏到车门下方（v1.1.83/84 实机）。
             GeometryReader { geo in
-                // confirmPoint 已是手势当刻的全局坐标（见手势处理
-                // view.convert(_:to: nil)），这里只减弹窗层自身原点
-                // 换到层内坐标。旧法拿 SCNView 坐标加场景布局帧原点，
-                // 五段背景把整页撑宽后布局帧原点偏出屏外、且帧更新
-                // 有时序差，箭头就偏离点击处落到车门。
-                let origin = geo.frame(in: .global).origin
-                Color.clear
-                    .frame(width: 1, height: 1)
-                    .position(
-                        x: confirmPoint.x - origin.x,
-                        y: confirmPoint.y - origin.y)
-                    .popover(isPresented: Binding(
-                        get: { confirm != nil },
-                        set: { if !$0 { confirm = nil } }),
-                        attachmentAnchor: .point(UnitPoint(x: 0.5, y: 0.5)),
-                        arrowEdge: .bottom) {
-                        confirmPopover
+                if confirm != nil {
+                    let bw: CGFloat = 236
+                    let bh: CGFloat = 112
+                    let cx = min(max(confirmPoint.x, bw / 2 + 10),
+                                 geo.size.width - bw / 2 - 10)
+                    let cy = max(confirmPoint.y - bh / 2 - 16, bh / 2 + 12)
+                    ZStack {
+                        Color.clear.contentShape(Rectangle())
+                            .onTapGesture { confirm = nil }
+                        VStack(spacing: 0) {
+                            confirmPopover
+                                .background(.ultraThinMaterial,
+                                            in: RoundedRectangle(cornerRadius: 22))
+                                .shadow(color: .black.opacity(0.18),
+                                        radius: 14, y: 6)
+                            Triangle()
+                                .fill(.ultraThinMaterial)
+                                .frame(width: 22, height: 12)
+                                .offset(x: min(max(confirmPoint.x - cx,
+                                                   -bw / 2 + 26), bw / 2 - 26))
+                        }
+                        .frame(width: bw)
+                        .position(x: cx, y: cy)
                     }
+                }
             }
             .ignoresSafeArea()
-            .allowsHitTesting(false)
         }
     }
 
@@ -1043,7 +1054,6 @@ struct Car3DPage: View {
             }
         }
         .padding(16)
-        .presentationCompactAdaptation(.popover)
     }
 
     private func runConfirm() {
@@ -1061,6 +1071,17 @@ struct Car3DPage: View {
                 _ = await state.operate(.trunk(open: true))
             }
         }
+    }
+}
+
+private struct Triangle: Shape {
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: rect.minX, y: rect.minY))
+        p.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+        p.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
+        p.closeSubpath()
+        return p
     }
 }
 
@@ -1921,7 +1942,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
                 // 不能用滑动后的 point，否则箭头落到车门上；
                 // 传全局坐标，弹窗层不再依赖布局帧换算
                 callbacks.onWindowSwipe(dy > 0,
-                                        view.convert(panStartPoint, to: nil))
+                                        panStartPoint)
                 return
             }
             yaw = panStartYaw - dx * 0.008
@@ -1957,7 +1978,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         let point = gesture.location(in: view)
         if let part = partAt(point) {
             // 传全局坐标给弹窗锚点（partAt 仍用视图坐标做命中）
-            callbacks.onPartTap(part, view.convert(point, to: nil))
+            callbacks.onPartTap(part, point)
         }
     }
 
