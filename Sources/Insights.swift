@@ -3,6 +3,8 @@ import SwiftUI
 import UserNotifications
 import MapKit
 import CoreLocation
+import UIKit
+import CoreImage
 
 /// 充电提醒：本地通知。无推送服务器，只能在 App/小组件刷新拿到
 /// 新车况时判断并提醒；App 长时间不打开、车辆状态变化不会实时
@@ -391,12 +393,20 @@ struct TripCalendarCard: View {
     }
 }
 
-/// 行程路线地图：轨迹点（WGS-84 转 GCJ-02 与苹果中国区地图对齐，
-/// 同车辆位置页口径）连线 + 起终点标记。点在刷新时记录，稀疏时
-/// 是点间直线、不是真实道路轨迹，页内如实说明，不冒充。
+/// 行程路线地图：轨迹点（GCJ-02 口径，同车辆位置页）连线 + 起终点
+/// 标记。点在刷新时记录，稀疏时是点间直线、不是真实道路轨迹，
+/// 页内如实说明，不冒充。
+///
+/// 底图不用 SwiftUI Map 的苹果瓦片：实机多次整页灰网格（轨迹线在、
+/// 底图瓦片取不到，苹果中国区瓦片走其 CDN、取不到就只剩占位网格，
+/// 软件侧无重试也无兜底）。改 MKMapView + 高德栅格瓦片层
+/// （MKTileOverlay，canReplaceMapContent 替换苹果底图）：高德瓦片
+/// 本身就是 GCJ-02，与轨迹坐标同口径不偏移，国内 CDN 直连；
+/// 深色模式把浅色瓦片反色+色相旋转成深色底图。瓦片带内存缓存，
+/// 失败自动换子域名重试一次。
 struct TripRoutePage: View {
     var trip: TripRecord
-    @State private var camera: MapCameraPosition = .automatic
+    @Environment(\.colorScheme) private var scheme
 
     private var coords: [CLLocationCoordinate2D] {
         // 车端坐标是 WGS-84，要转 GCJ-02；手机 GPS 在中国区
@@ -414,28 +424,25 @@ struct TripRoutePage: View {
         Group {
             if trip.hasRoute {
                 ZStack(alignment: .bottom) {
-                    Map(position: $camera) {
-                        MapPolyline(coordinates: coords)
-                            .stroke(Theme.mint,
-                                    style: StrokeStyle(lineWidth: 4,
-                                                       lineCap: .round,
-                                                       lineJoin: .round))
-                        if let first = coords.first {
-                            Annotation("起点", coordinate: first) {
-                                routeMarker("起", color: Theme.mint)
-                            }
+                    TripRouteMapView(coords: coords,
+                                     dark: scheme == .dark)
+                        .ignoresSafeArea(edges: .bottom)
+                    // 底图数据出处（高德瓦片层替换苹果底图后，
+                    // 系统 Legal 标注之外再明示数据来源）
+                    VStack {
+                        HStack {
+                            Spacer()
+                            Text("地图数据 © 高德地图")
+                                .font(.caption2)
+                                .foregroundColor(Theme.ink2)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(.ultraThinMaterial,
+                                            in: Capsule())
                         }
-                        if let last = coords.last, coords.count > 1 {
-                            Annotation("终点", coordinate: last) {
-                                routeMarker("终", color: .orange)
-                            }
-                        }
+                        Spacer()
                     }
-                    .mapControls {
-                        MapCompass()
-                        MapScaleView()
-                    }
-                    .ignoresSafeArea(edges: .bottom)
+                    .padding(.top, 8).padding(.horizontal, 12)
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
                             Text(trip.startText).font(.headline)
@@ -457,7 +464,6 @@ struct TripRoutePage: View {
                     .liquidGlass(cornerRadius: 16)
                     .padding(.horizontal, 16).padding(.bottom, 18)
                 }
-                .onAppear { fitCamera() }
             } else {
                 DetailPage(title: "行程路线") {
                     VStack(alignment: .leading, spacing: 8) {
@@ -479,33 +485,314 @@ struct TripRoutePage: View {
         .navigationTitle("行程路线")
         .navigationBarTitleDisplayMode(.inline)
     }
+}
 
-    private func routeMarker(_ text: String, color: Color) -> some View {
-        Text(text)
-            .font(.caption.weight(.bold)).foregroundColor(.white)
-            .frame(width: 26, height: 26)
-            .background(color, in: Circle())
-            .overlay(Circle().stroke(.white, lineWidth: 2))
-            .shadow(radius: 2)
+/// 高德栅格瓦片层：标准电子底图（style=8，道路名+POI，z≤18）。
+/// 自己发请求而不是用 urlTemplate，是为了失败换子域名重试、
+/// 深色反色和内存缓存；校验 HTTP 200 且是真图片才交图，
+/// 免得把错误页当瓦片画成花屏。
+final class GaodeTileOverlay: MKTileOverlay {
+    private let dark: Bool
+    private static let cache = NSCache<NSString, NSData>()
+    private static let ciContext = CIContext()
+
+    init(dark: Bool) {
+        self.dark = dark
+        super.init(urlTemplate: nil)
+        canReplaceMapContent = true
+        minimumZ = 3
+        maximumZ = 18   // style=8 到 z18，z19 是空白图
+        tileSize = CGSize(width: 256, height: 256)
     }
 
-    /// 相机框住全部轨迹点，四周留边距
-    private func fitCamera() {
-        let cs = coords
-        guard let first = cs.first else { return }
-        var minLat = first.latitude, maxLat = first.latitude
-        var minLon = first.longitude, maxLon = first.longitude
-        for c in cs {
-            minLat = min(minLat, c.latitude); maxLat = max(maxLat, c.latitude)
-            minLon = min(minLon, c.longitude); maxLon = max(maxLon, c.longitude)
+    override func loadTile(at path: MKTileOverlayPath,
+                           result: @escaping (Data?, Error?) -> Void) {
+        let key = "\(dark ? "d" : "l")-\(path.z)-\(path.x)-\(path.y)"
+            as NSString
+        if let cached = Self.cache.object(forKey: key) {
+            result(cached as Data, nil)
+            return
         }
-        let center = CLLocationCoordinate2D(
-            latitude: (minLat + maxLat) / 2,
-            longitude: (minLon + maxLon) / 2)
-        let span = MKCoordinateSpan(
-            latitudeDelta: max((maxLat - minLat) * 1.4, 0.005),
-            longitudeDelta: max((maxLon - minLon) * 1.4, 0.005))
-        camera = .region(MKCoordinateRegion(center: center, span: span))
+        fetch(path: path, attempt: 0, key: key, result: result)
+    }
+
+    private func fetch(path: MKTileOverlayPath, attempt: Int,
+                       key: NSString,
+                       result: @escaping (Data?, Error?) -> Void) {
+        let host = (path.x + path.y + attempt) % 4 + 1
+        guard let url = URL(string:
+            "https://webrd0\(host).is.autonavi.com/appmaptile"
+            + "?lang=zh_cn&size=1&scale=1&style=8"
+            + "&x=\(path.x)&y=\(path.y)&z=\(path.z)") else {
+            result(nil, URLError(.badURL))
+            return
+        }
+        var req = URLRequest(url: url,
+                             cachePolicy: .returnCacheDataElseLoad,
+                             timeoutInterval: 15)
+        req.setValue("WCar (iOS)", forHTTPHeaderField: "User-Agent")
+        URLSession.shared.dataTask(with: req) { [weak self] data, resp, err in
+            guard let self else {
+                result(nil, err ?? URLError(.cancelled))
+                return
+            }
+            let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            if let data, status == 200, UIImage(data: data) != nil {
+                let out = self.dark ? (Self.darkened(data) ?? data) : data
+                Self.cache.setObject(out as NSData, forKey: key)
+                result(out, nil)
+            } else if attempt == 0 {
+                // 换一个子域名再试一次，单点故障不整页灰
+                self.fetch(path: path, attempt: 1, key: key,
+                           result: result)
+            } else {
+                result(nil, err ?? URLError(.badServerResponse))
+            }
+        }.resume()
+    }
+
+    /// 浅色瓦片反色成深色：反色+色相转 180° 保住道路/水系色相，
+    /// 再压一点亮度饱和度，贴合 App 纯黑深色底
+    private static func darkened(_ data: Data) -> Data? {
+        guard let cg = UIImage(data: data)?.cgImage else { return nil }
+        var ci = CIImage(cgImage: cg)
+        if let f = CIFilter(name: "CIColorInvert") {
+            f.setValue(ci, forKey: kCIInputImageKey)
+            ci = f.outputImage ?? ci
+        }
+        if let f = CIFilter(name: "CIHueAdjust") {
+            f.setValue(ci, forKey: kCIInputImageKey)
+            f.setValue(NSNumber(value: Float.pi),
+                       forKey: kCIInputAngleKey)
+            ci = f.outputImage ?? ci
+        }
+        if let f = CIFilter(name: "CIColorControls") {
+            f.setValue(ci, forKey: kCIInputImageKey)
+            f.setValue(NSNumber(value: -0.04),
+                       forKey: kCIInputBrightnessKey)
+            f.setValue(NSNumber(value: 0.92),
+                       forKey: kCIInputContrastKey)
+            f.setValue(NSNumber(value: 0.75),
+                       forKey: kCIInputSaturationKey)
+            ci = f.outputImage ?? ci
+        }
+        guard let out = ciContext.createCGImage(ci, from: ci.extent)
+        else { return nil }
+        return UIImage(cgImage: out).pngData()
+    }
+}
+
+/// 起/终点标记（MKAnnotationView 画圆+字，与旧 SwiftUI 标记同样子）
+final class RouteEndAnnotation: NSObject, MKAnnotation {
+    let coordinate: CLLocationCoordinate2D
+    let isStart: Bool
+    init(coordinate: CLLocationCoordinate2D, isStart: Bool) {
+        self.coordinate = coordinate
+        self.isStart = isStart
+    }
+}
+
+/// 首次布局后回调一次：setVisibleMapRect 要等视图有真实尺寸，
+/// 框选边距（底部信息卡+标签栏）才算得准
+final class TripMKMapView: MKMapView {
+    var onFirstLayout: (() -> Void)?
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if bounds.width > 0, let cb = onFirstLayout {
+            onFirstLayout = nil
+            cb()
+        }
+    }
+}
+
+/// 行程地图本体：高德瓦片底图 + 轨迹线 + 起终点，可拖动缩放。
+/// 记录中的行程点数增长时线和终点跟着更新，相机不跳。
+struct TripRouteMapView: UIViewRepresentable {
+    var coords: [CLLocationCoordinate2D]
+    var dark: Bool
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> TripMKMapView {
+        let map = TripMKMapView()
+        let c = context.coordinator
+        map.delegate = c
+        map.mapType = .standard
+        map.showsCompass = true
+        map.showsScale = true
+        map.isPitchEnabled = false
+        map.pointOfInterestFilter = .excludingAll
+        map.overrideUserInterfaceStyle = dark ? .dark : .light
+        c.install(on: map, coords: coords, dark: dark)
+        // 先给一个能看的区域兜底，布局完成后再按边距精确框选
+        if let first = coords.first {
+            var minLat = first.latitude, maxLat = first.latitude
+            var minLon = first.longitude, maxLon = first.longitude
+            for p in coords {
+                minLat = min(minLat, p.latitude)
+                maxLat = max(maxLat, p.latitude)
+                minLon = min(minLon, p.longitude)
+                maxLon = max(maxLon, p.longitude)
+            }
+            map.setRegion(MKCoordinateRegion(
+                center: CLLocationCoordinate2D(
+                    latitude: (minLat + maxLat) / 2,
+                    longitude: (minLon + maxLon) / 2),
+                span: MKCoordinateSpan(
+                    latitudeDelta: max((maxLat - minLat) * 1.6, 0.012),
+                    longitudeDelta: max((maxLon - minLon) * 1.6, 0.012))),
+                animated: false)
+        }
+        map.onFirstLayout = { [weak map, weak c] in
+            guard let map, let c else { return }
+            c.fit(on: map)
+        }
+        return map
+    }
+
+    func updateUIView(_ map: TripMKMapView, context: Context) {
+        context.coordinator.update(on: map, coords: coords, dark: dark)
+    }
+
+    final class Coordinator: NSObject, MKMapViewDelegate {
+        private var tile: GaodeTileOverlay?
+        private var line: MKPolyline?
+        private var ends: [RouteEndAnnotation] = []
+        private var dark = false
+        private var coords: [CLLocationCoordinate2D] = []
+
+        private var mint: UIColor {
+            dark ? UIColor(red: 0.169, green: 0.749, blue: 0.561,
+                           alpha: 1)
+                 : UIColor(red: 0.122, green: 0.659, blue: 0.482,
+                           alpha: 1)
+        }
+
+        func install(on map: MKMapView,
+                     coords: [CLLocationCoordinate2D], dark: Bool) {
+            self.dark = dark
+            self.coords = coords
+            let t = GaodeTileOverlay(dark: dark)
+            tile = t
+            map.addOverlay(t, level: .aboveRoads)
+            rebuildRoute(on: map)
+        }
+
+        func update(on map: MKMapView,
+                    coords: [CLLocationCoordinate2D], dark: Bool) {
+            map.overrideUserInterfaceStyle = dark ? .dark : .light
+            if dark != self.dark {
+                self.dark = dark
+                if let old = tile { map.removeOverlay(old) }
+                let t = GaodeTileOverlay(dark: dark)
+                tile = t
+                map.addOverlay(t, level: .aboveRoads)
+                rebuildRoute(on: map)   // 轨迹线重加，保证压在瓦片上
+                self.coords = coords
+                return
+            }
+            // 记录中点数/终点变了才重画线，相机不动
+            if coords.count != self.coords.count
+                || coords.last?.latitude != self.coords.last?.latitude
+                || coords.last?.longitude != self.coords.last?.longitude {
+                self.coords = coords
+                rebuildRoute(on: map)
+            }
+        }
+
+        private func rebuildRoute(on map: MKMapView) {
+            if let old = line { map.removeOverlay(old) }
+            map.removeAnnotations(ends)
+            ends = []
+            guard coords.count >= 2 else { line = nil; return }
+            var cs = coords
+            let poly = MKPolyline(coordinates: &cs, count: cs.count)
+            line = poly
+            map.addOverlay(poly, level: .aboveLabels)
+            if let first = coords.first {
+                ends.append(RouteEndAnnotation(coordinate: first,
+                                               isStart: true))
+            }
+            if let last = coords.last {
+                ends.append(RouteEndAnnotation(coordinate: last,
+                                               isStart: false))
+            }
+            map.addAnnotations(ends)
+        }
+
+        /// 框住全部轨迹：顶部留导航栏、底部留信息卡+标签栏，
+        /// 起终点不再被压住；短行程最小框 1.4km 不过度放大
+        func fit(on map: MKMapView) {
+            guard coords.count >= 2 else { return }
+            var cs = coords
+            let poly = MKPolyline(coordinates: &cs, count: cs.count)
+            var rect = poly.boundingMapRect
+            let centerLat = MKMapPoint(x: rect.midX, y: rect.midY)
+                .coordinate.latitude
+            let perMeter = MKMapPointsPerMeterAtLatitude(centerLat)
+            let minSize = 1400 * perMeter
+            if rect.width < minSize {
+                rect.origin.x -= (minSize - rect.width) / 2
+                rect.size.width = minSize
+            }
+            if rect.height < minSize {
+                rect.origin.y -= (minSize - rect.height) / 2
+                rect.size.height = minSize
+            }
+            map.setVisibleMapRect(
+                rect,
+                edgePadding: UIEdgeInsets(top: 70, left: 40,
+                                          bottom: 260, right: 40),
+                animated: false)
+        }
+
+        func mapView(_ mapView: MKMapView,
+                     rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
+            if let t = overlay as? MKTileOverlay {
+                return MKTileOverlayRenderer(tileOverlay: t)
+            }
+            if let p = overlay as? MKPolyline {
+                let r = MKPolylineRenderer(polyline: p)
+                r.strokeColor = mint
+                r.lineWidth = 4
+                r.lineCap = .round
+                r.lineJoin = .round
+                return r
+            }
+            return MKOverlayRenderer(overlay: overlay)
+        }
+
+        func mapView(_ mapView: MKMapView,
+                     viewFor annotation: MKAnnotation)
+            -> MKAnnotationView? {
+            guard let a = annotation as? RouteEndAnnotation
+            else { return nil }
+            let id = a.isStart ? "routeStart" : "routeEnd"
+            if let v = mapView.dequeueReusableAnnotationView(
+                withIdentifier: id) {
+                v.annotation = a
+                return v
+            }
+            let v = MKAnnotationView(annotation: a,
+                                     reuseIdentifier: id)
+            v.frame = CGRect(x: 0, y: 0, width: 26, height: 26)
+            v.backgroundColor = a.isStart ? mint : .orange
+            v.layer.cornerRadius = 13
+            v.layer.borderColor = UIColor.white.cgColor
+            v.layer.borderWidth = 2
+            v.layer.shadowColor = UIColor.black.cgColor
+            v.layer.shadowOpacity = 0.3
+            v.layer.shadowRadius = 2
+            v.layer.shadowOffset = CGSize(width: 0, height: 1)
+            let label = UILabel(frame: v.bounds)
+            label.text = a.isStart ? "起" : "终"
+            label.font = .boldSystemFont(ofSize: 12)
+            label.textColor = .white
+            label.textAlignment = .center
+            v.addSubview(label)
+            v.canShowCallout = false
+            return v
+        }
     }
 }
 
