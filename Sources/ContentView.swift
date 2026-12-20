@@ -2496,8 +2496,9 @@ struct ChargeCurtainBg: View {
                                 : active
                                     ? Color(red: 0xe0/255, green: 0xf2/255, blue: 0xfc/255)
                                     : Color(red: 0xf4/255, green: 0xf7/255, blue: 0xfb/255)))
-                    // 光柱舞台区：页面上半（续航/电量/车图区），遮罩在区内渐隐
-                    let stageH = size.height * 0.58 * scaleY
+                    // 光柱铺满全页高（含底部导航区，Yard 反馈动画没延伸到底）：
+                    // 上段保持原亮度与车图融合，向下渐淡但不归零，底部仍有色
+                    let stageH = size.height * scaleY
                     let pillarA = scheme == .dark
                         ? Color(red: 34/255, green: 158/255, blue: 255/255)
                         : Color(red: 45/255, green: 168/255, blue: 255/255)
@@ -2507,14 +2508,22 @@ struct ChargeCurtainBg: View {
                         ? Color(red: 14/255, green: 72/255, blue: 148/255)
                         : Color.white
                     let aB = (scheme == .dark ? 0.06 : 0.05) * breath
-                    // 间隙微光整片（遮罩 .95→.35@75%→0）
+                    // 底部辉光：导航区也带电蓝，不再是纯黑一块
+                    gc.fill(Path(CGRect(origin: .zero, size: size)),
+                            with: .linearGradient(
+                                Gradient(stops: [
+                                    .init(color: .clear, location: 0.45),
+                                    .init(color: pillarA.opacity((scheme == .dark ? 0.16 : 0.10) * breath), location: 1)]),
+                                startPoint: .zero,
+                                endPoint: CGPoint(x: 0, y: size.height)))
+                    // 间隙微光整片（全高渐淡、底部保留）
                     gc.fill(Path(CGRect(x: 0, y: 0, width: size.width, height: stageH)),
                             with: .linearGradient(
                                 Gradient(stops: [
                                     .init(color: pillarB.opacity(aB), location: 0),
-                                    .init(color: pillarB.opacity(aB * 0.85), location: 0.55),
-                                    .init(color: pillarB.opacity(aB * 0.35), location: 0.85),
-                                    .init(color: .clear, location: 1)]),
+                                    .init(color: pillarB.opacity(aB * 0.85), location: 0.4),
+                                    .init(color: pillarB.opacity(aB * 0.55), location: 0.7),
+                                    .init(color: pillarB.opacity(aB * 0.4), location: 1)]),
                                 startPoint: .zero,
                                 endPoint: CGPoint(x: 0, y: stageH)))
                     // 2pt 亮线、7.5pt 一组，与场景图内光柱同密度
@@ -2527,9 +2536,9 @@ struct ChargeCurtainBg: View {
                                 with: .linearGradient(
                                     Gradient(stops: [
                                         .init(color: pillarA.opacity(aA * hFade), location: 0),
-                                        .init(color: pillarA.opacity(aA * 0.85 * hFade), location: 0.55),
-                                        .init(color: pillarA.opacity(aA * 0.35 * hFade), location: 0.85),
-                                        .init(color: .clear, location: 1)]),
+                                        .init(color: pillarA.opacity(aA * 0.85 * hFade), location: 0.4),
+                                        .init(color: pillarA.opacity(aA * 0.55 * hFade), location: 0.7),
+                                        .init(color: pillarA.opacity(aA * 0.38 * hFade), location: 1)]),
                                     startPoint: CGPoint(x: x, y: 0),
                                     endPoint: CGPoint(x: x, y: stageH)))
                         x += 7.5
@@ -2627,12 +2636,13 @@ struct ChargeBgLight: View {
         ZStack {
             // 深空底（浅色保持纯白，只透淡色光晕）
             if scheme == .dark {
-                LinearGradient(colors: pal.base,
+                // 底色不再渐到纯黑：底部导航区保留段色（Yard 反馈动画没覆盖到底）
+                LinearGradient(colors: [pal.base[0], pal.base[1], pal.base[1]],
                                startPoint: .top, endPoint: .bottom)
             } else {
                 // 浅色融合底：纯白向段色淡染渐变，光带融进底色不贴片
                 LinearGradient(colors: [Theme.bg, pal.curtain.opacity(0.12),
-                                        pal.bands[1].opacity(0.07), Theme.bg],
+                                        pal.bands[1].opacity(0.07), pal.curtain.opacity(0.10)],
                                startPoint: .top, endPoint: .bottom)
             }
             // 光带：长椭圆斜铺，缓慢漂移+呼吸；倾角/周期随分段变
@@ -2646,8 +2656,12 @@ struct ChargeBgLight: View {
                        x: drift ? -90 : -10, y: drift ? 40 : -30,
                        opacity: scheme == .dark ? 0.26 : 0.08)
             auroraBand(pal.bands[3], width: 520, height: 170, angle: pal.angle + 4,
-                       x: drift ? 60 : -50, y: drift ? 330 : 270,
+                       x: drift ? 60 : -50, y: drift ? 380 : 320,
                        opacity: scheme == .dark ? 0.20 : 0.07)
+            // 底部光带：覆盖卡片下沿到导航区，整页都有色
+            auroraBand(pal.bands[1], width: 580, height: 200, angle: pal.angle - 6,
+                       x: drift ? -70 : 40, y: drift ? 520 : 460,
+                       opacity: scheme == .dark ? 0.22 : 0.08)
             // 光幕细纹：竖向半透明光柱组，缓慢横移
             HStack(spacing: 26) {
                 ForEach(0..<9, id: \.self) { i in
@@ -2656,11 +2670,11 @@ struct ChargeBgLight: View {
                                                 .opacity(scheme == .dark ? (i % 2 == 0 ? 0.16 : 0.08) : 0.04),
                                             .clear],
                                    startPoint: .top, endPoint: .bottom)
-                        .frame(width: i % 2 == 0 ? 34 : 18, height: 620)
+                        .frame(width: i % 2 == 0 ? 34 : 18, height: geo.size.height * 1.5)
                 }
             }
             .rotationEffect(.degrees(14))
-            .offset(x: drift ? 46 : -46, y: -190)
+            .offset(x: drift ? 46 : -46, y: -40)
             .blur(radius: 16)
             // 点缀：余烬火星上升 / 星云星点闪烁（位置由序号确定，不随机跳）
             if pal.sparkle && scheme == .dark {
@@ -2669,7 +2683,7 @@ struct ChargeBgLight: View {
                         .fill(pal.curtain.opacity(0.55))
                         .frame(width: i % 3 == 0 ? 3.5 : 2, height: i % 3 == 0 ? 3.5 : 2)
                         .offset(x: CGFloat((i * 67) % 340) - 170,
-                                y: CGFloat((i * 113) % 640) - 360
+                                y: CGFloat((i * 113) % 920) - 460
                                    + (stage == 0 ? (drift ? -46 : 46) : 0))
                         .opacity(i % 2 == 0 ? (drift ? 0.25 : 0.8) : (drift ? 0.8 : 0.25))
                 }
@@ -3464,6 +3478,8 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.2.3", "2026-12-20",
+         "充电动画背景延伸覆盖全页。问题：充电时特效只在上半截——竖线光帘光柱在页面 58% 高度处渐隐成透明、五段光影底色渐到纯黑，底部导航按钮那一块没有颜色覆盖，整页像只做了一半。改法：光帘光柱改铺满全页高（上段亮度不变、与车图融合照旧，向下渐淡但不归零，底部再加一层电蓝辉光）；五段底色不再渐到纯黑、底部保留段色，光带下移并新增一条底部光带覆盖卡片下沿到导航区，光幕细纹与火星/星点范围同步拉满全高，浅色底部同样保留淡段色。原理：背景层本来就忽略安全区铺满屏幕，缺的只是绘制范围——把渐隐终点从半页改到页底、底色终点从纯黑改段色，导航区自然被动画覆盖；3D 页五段背景共用同一层，一并延伸。其他功能未动。待实机确认：两种特效底部导航区都有颜色、光柱透过玻璃卡不抢字、车图接缝不回退。"),
         ("v1.2.2", "2026-12-20",
          "修编译错误。问题：v1.2.1 车图四向羽化用了 SwiftUI 不存在的 BlendMode.destinationIn，打包编译不过。改法：竖向、横向两个羽化遮罩改为先后叠加两层 mask，交集效果相同。原理：两层 mask 依次裁剪即取交集，不需要混合模式。其他功能与 v1.2.1 完全一致。待实机确认同 v1.2.1。"),
         ("v1.2.1", "2026-12-20",
