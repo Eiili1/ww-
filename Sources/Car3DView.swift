@@ -25,11 +25,11 @@ struct StudioPaint: Identifiable {
 }
 
 let studioPaints: [StudioPaint] = [
-    StudioPaint(id: 0, name: "液态液银", hex: 0xA9B4C2, metal: 0.94, rough: 0.11, clearCoat: 1, clearCoatRough: 0.04, caliper: 1, wheel: 1),
+    StudioPaint(id: 0, name: "液态液银", hex: 0xD0D8E4, metal: 0.94, rough: 0.11, clearCoat: 1, clearCoatRough: 0.04, caliper: 1, wheel: 1),
     StudioPaint(id: 1, name: "幽灵幻紫", hex: 0x3B1F6E, metal: 0.85, rough: 0.10, clearCoat: 1, clearCoatRough: 0.04, caliper: 3, wheel: 0),
     StudioPaint(id: 2, name: "冰川极光绿", hex: 0x2FA890, metal: 0.72, rough: 0.14, clearCoat: 1, clearCoatRough: 0.05, caliper: 0, wheel: 2),
     StudioPaint(id: 3, name: "曜石黑", hex: 0x121418, metal: 0.88, rough: 0.12, clearCoat: 1, clearCoatRough: 0.04, caliper: 1, wheel: 1),
-    StudioPaint(id: 4, name: "陶瓷珍珠白", hex: 0xD3D8DF, metal: 0.20, rough: 0.28, clearCoat: 1, clearCoatRough: 0.06, caliper: 0, wheel: 2),
+    StudioPaint(id: 4, name: "陶瓷珍珠白", hex: 0xECEEF2, metal: 0.20, rough: 0.28, clearCoat: 1, clearCoatRough: 0.06, caliper: 0, wheel: 2),
     StudioPaint(id: 5, name: "钛空灰", hex: 0x6E7480, metal: 0.88, rough: 0.22, clearCoat: 0.8, clearCoatRough: 0.08, caliper: 2, wheel: 2),
     StudioPaint(id: 6, name: "赛道烈焰红", hex: 0xB3151C, metal: 0.86, rough: 0.11, clearCoat: 1, clearCoatRough: 0.04, caliper: 2, wheel: 2),
     StudioPaint(id: 7, name: "深海电光蓝", hex: 0x1B3A6B, metal: 0.86, rough: 0.10, clearCoat: 1, clearCoatRough: 0.04, caliper: 3, wheel: 1),
@@ -187,13 +187,13 @@ func bgFrame(hour: Double) -> BgKeyframe {
 
 /// 车灯光池时段系数（§10）：night1 evening.85 dusk.7 afternoon.22 morning.34 noon.14
 func poolFactor(hour: Double) -> Double {
+    // 原软件 slot: 5-11 morning .34 / 11-14 noon .14 /
+    // 14-18 afternoon .22 / 其余 evening .85（night 1 仅外部 setSlot）
     switch hour {
-    case 5..<7.5: return 1
-    case 7.5..<12: return 0.34
-    case 12..<15.5: return 0.14
-    case 15.5..<18: return 0.22
-    case 18..<20.5: return 0.7
-    default: return hour >= 20.5 ? 0.85 : 1
+    case 5..<11: return 0.34
+    case 11..<14: return 0.14
+    case 14..<18: return 0.22
+    default: return 0.85
     }
 }
 
@@ -1159,8 +1159,6 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     private var currentIsT5: Bool?
     private var mainLight = SCNNode()
     private var fillLight = SCNNode()
-    private var ambientLight = SCNNode()
-    private var rimLight = SCNNode()
     private var shadowNode = SCNNode()
     private var poolFront = SCNNode()
     private var poolRear = SCNNode()
@@ -1196,12 +1194,15 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         camera.fieldOfView = 50
         camera.projectionDirection = .vertical
         camera.zNear = 0.1
-        camera.zFar = 60
+        camera.zFar = 120
+        // 原 ACESFilmicToneMapping + exposure 0.98、无 bloom；
+        // SceneKit 无 ACES 曲线，用 HDR 固定曝光偏移 log2(0.98) 映射。
+        // fov 50 为竖屏适配（原横屏 35），其余照原参数。
         camera.wantsHDR = true
+        camera.wantsExposureAdaptation = false
+        camera.exposureOffset = CGFloat(log2(0.98))
         camera.wantsDepthOfField = false
-        camera.bloomIntensity = 0.03
-        camera.bloomThreshold = 1.0
-        camera.bloomBlurRadius = 4
+        camera.bloomIntensity = 0
         cameraNode.camera = camera
         scene.rootNode.addChildNode(cameraNode)
         scene.rootNode.addChildNode(carNode)
@@ -1266,154 +1267,201 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     // MARK: 灯光（原软件 §6：半球光+主/辅方向光+灯箱环境图）
 
     private func buildLights() {
-        let ambient = SCNLight()
-        ambient.type = .ambient
-        ambient.color = uiColor(0xFFFFFF)
-        ambient.intensity = 430
-        ambientLight.light = ambient
-        scene.rootNode.addChildNode(ambientLight)
-
+        // 原软件：HemisphereLight(#dce8ff/#161a24, .85) + 主/补
+        // DirectionalLight + PMREM 灯箱环境；无环境光/点光/轮廓光，
+        // 阴影关闭。SceneKit intensity 1000 ≙ Three 1.0。
+        // 坐标变换 x=-z_orig, z=x_orig。
+        // Hemisphere 分解：ambient=天空/地面均色×.85，顶部
+        // directional=色差×.425（朝上半球精确、朝下近似）。
+        let hemiAmbient = SCNLight()
+        hemiAmbient.type = .ambient
+        hemiAmbient.color = UIColor(red: 121 / 255.0, green: 129 / 255.0,
+                                    blue: 145.5 / 255.0, alpha: 1)
+        hemiAmbient.intensity = 850
+        let hemiAmbientNode = SCNNode()
+        hemiAmbientNode.light = hemiAmbient
+        scene.rootNode.addChildNode(hemiAmbientNode)
+        let hemiTop = SCNLight()
+        hemiTop.type = .directional
+        hemiTop.color = UIColor(red: 198 / 255.0, green: 206 / 255.0,
+                                blue: 219 / 255.0, alpha: 1)
+        hemiTop.intensity = 425
+        let hemiTopNode = SCNNode()
+        hemiTopNode.light = hemiTop
+        hemiTopNode.position = SCNVector3(0, 10, 0)
+        hemiTopNode.look(at: SCNVector3(0, 0, 0))
+        scene.rootNode.addChildNode(hemiTopNode)
+        // 主光原 (-5.5,8.5,-5) → (5,8.5,-5.5)，色/强随光影档
         let main = SCNLight()
         main.type = .directional
-        main.intensity = 940
         mainLight.light = main
-        mainLight.position = SCNVector3(5, 8, 4)
+        mainLight.position = SCNVector3(5, 8.5, -5.5)
         mainLight.look(at: SCNVector3(0, 0, 0))
         scene.rootNode.addChildNode(mainLight)
-
+        // 补光原 (6,4.5,6) → (-6,4.5,6)，色/强随光影档
         let fill = SCNLight()
-        fill.type = .omni
-        fill.intensity = 260
+        fill.type = .directional
         fillLight.light = fill
-        fillLight.position = SCNVector3(-6, 3, -5)
+        fillLight.position = SCNVector3(-6, 4.5, 6)
+        fillLight.look(at: SCNVector3(0, 0, 0))
         scene.rootNode.addChildNode(fillLight)
-
-        let rim = SCNLight()
-        rim.type = .directional
-        rim.intensity = 520
-        rim.color = uiColor(0xFFFFFF)
-        rimLight.light = rim
-        rimLight.position = SCNVector3(-7, 4, -6)
-        rimLight.look(at: SCNVector3(0, 0.6, 0))
-        scene.rootNode.addChildNode(rimLight)
     }
 
     private func applyLightEnv(_ env: StudioLightEnv) {
-        // 图一版（v1.1.32）管线原样：四盏灯固定总量（环境 430+主 940+
-        // 辅 260+轮廓 520，buildLights），灯色不染色；环境图=背景渐变图
-        // 同图，强度深色档 0.85/浅色档 0.65。三档光影入口保留，
-        // 只对应图一版三档背景调色板：摄影棚=雾面、日落=晚霞、赛博=深空。
-        let palette: (top: UIColor, mid: UIColor, bot: UIColor, dark: Bool)
-        let style: Int
-        func c(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat) -> UIColor {
-            UIColor(red: r, green: g, blue: b, alpha: 1)
-        }
+        // 原三档：environmentIntensity 摄影棚/日落 1.15、赛博 1.25；
+        // 主/补光色与强度逐档照原表。环境图=原灯箱平面解析烘焙
+        // （见 lightboxImage），8 位图按最大倍率归一化、强度补偿。
+        let mainColor: UInt32, mainI: CGFloat
+        let fillColor: UInt32, fillI: CGFloat
+        let envI: CGFloat
         switch env {
-        case .studio: // 图一版 mist 蓝灰雾面
-            palette = (c(0.42, 0.50, 0.60), c(0.62, 0.68, 0.75),
-                       c(0.36, 0.42, 0.50), false)
-            style = 1
-        case .sunset: // 图一版 sunset 紫粉晚霞（图一默认档）
-            palette = (c(0.16, 0.10, 0.30), c(0.78, 0.38, 0.36),
-                       c(0.20, 0.11, 0.18), true)
-            style = 0
-        case .cyber: // 图一版 deepSpace 纯黑展厅
-            palette = (c(0.02, 0.02, 0.02), c(0.07, 0.07, 0.07),
-                       c(0.01, 0.01, 0.01), true)
-            style = 2
+        case .studio:
+            mainColor = 0xFFFFFF; mainI = 2000
+            fillColor = 0x98CEFF; fillI = 1200; envI = 1.15
+        case .sunset:
+            mainColor = 0xFFB46B; mainI = 2300
+            fillColor = 0x88A8FF; fillI = 1100; envI = 1.15
+        case .cyber:
+            mainColor = 0xB8E6FF; mainI = 1700
+            fillColor = 0xFF33AA; fillI = 1600; envI = 1.25
         }
-        scene.lightingEnvironment.contents = gradientImage(palette,
-                                                           style: style)
-        scene.lightingEnvironment.intensity = palette.dark ? 0.85 : 0.65
+        mainLight.light?.color = uiColor(mainColor)
+        mainLight.light?.intensity = mainI
+        fillLight.light?.color = uiColor(fillColor)
+        fillLight.light?.intensity = fillI
+        let (image, maxMul) = Self.lightboxImage(env)
+        scene.lightingEnvironment.contents = image
+        scene.lightingEnvironment.intensity = envI * maxMul
     }
 
-    /// 图一版渐变环境图（512x256 竖向渐变+档位光效），逐行搬回。
-    /// 此前自创的蓝灰三段渐变（顶 0x8FA3B8）比图一版亮得多，
-    /// 清漆反射它把黑车洗成灰蓝、红车洗成粉。
-    private static var gradientCache: [Int: UIImage] = [:]
-    private func gradientImage(
-        _ palette: (top: UIColor, mid: UIColor, bot: UIColor, dark: Bool),
-        style: Int) -> UIImage {
-        if let cached = Self.gradientCache[style] { return cached }
-        let size = CGSize(width: 512, height: 256)
-        let img = UIGraphicsImageRenderer(size: size).image { ctx in
-            let colors = [palette.top.cgColor, palette.mid.cgColor,
-                          palette.bot.cgColor] as CFArray
-            let space = CGColorSpaceCreateDeviceRGB()
-            if let grad = CGGradient(colorsSpace: space, colors: colors,
-                                     locations: [0, 0.55, 1]) {
-                ctx.cgContext.drawLinearGradient(
-                    grad, start: .zero,
-                    end: CGPoint(x: 0, y: size.height), options: [])
-            }
-            let g = ctx.cgContext
-            switch style {
-            case 1: // 雾面：横向雾带+雾中淡日
-                var seed: UInt64 = 0x2545F4914F6CDD1D
-                func rand() -> CGFloat {
-                    seed = seed &* 6364136223846793005 &+ 1442695040888963407
-                    return CGFloat(seed >> 33) / CGFloat(1 << 31)
-                }
-                for i in 0..<26 {
-                    let w = 130 + rand() * 260
-                    let h = 12 + rand() * 26
-                    let x = rand() * size.width - w / 2
-                    let y = size.height * (0.30 + 0.62 * CGFloat(i) / 26)
-                        + rand() * 10
-                    g.setFillColor(UIColor.white
-                        .withAlphaComponent(0.05 + rand() * 0.10).cgColor)
-                    g.fillEllipse(in: CGRect(x: x, y: y, width: w, height: h))
-                }
-                let c = CGPoint(x: size.width * 0.70, y: size.height * 0.34)
-                g.setFillColor(UIColor.white.withAlphaComponent(0.35).cgColor)
-                g.fillEllipse(in: CGRect(x: c.x - 26, y: c.y - 26,
-                                         width: 52, height: 52))
-            case 0: // 晚霞：落日光晕+日轮+落叶粒子
-                let center = CGPoint(x: size.width * 0.72,
-                                     y: size.height * 0.62)
-                let glowColors = [
-                    UIColor(red: 1.0, green: 0.62, blue: 0.30,
-                            alpha: 0.85).cgColor,
-                    UIColor(red: 0.95, green: 0.40, blue: 0.35,
-                            alpha: 0.35).cgColor,
-                    UIColor(red: 0.90, green: 0.35, blue: 0.40,
-                            alpha: 0.0).cgColor,
-                ] as CFArray
-                if let glow = CGGradient(colorsSpace: space,
-                                         colors: glowColors,
-                                         locations: [0, 0.45, 1]) {
-                    g.drawRadialGradient(glow, startCenter: center,
-                                         startRadius: 0, endCenter: center,
-                                         endRadius: 190, options: [])
-                }
-                g.setFillColor(UIColor(red: 1.0, green: 0.78, blue: 0.45,
-                                       alpha: 0.95).cgColor)
-                g.fillEllipse(in: CGRect(x: center.x - 34, y: center.y - 34,
-                                         width: 68, height: 68))
-                var seed: UInt64 = 0x9E3779B97F4A7C15
-                func rand() -> CGFloat {
-                    seed = seed &* 6364136223846793005 &+ 1442695040888963407
-                    return CGFloat(seed >> 33) / CGFloat(1 << 31)
-                }
-                for _ in 0..<130 {
-                    let x = rand() * size.width
-                    let y = size.height * (0.42 + rand() * 0.56)
-                    let r = 1.2 + rand() * 2.6
-                    g.setFillColor(UIColor(red: 0.95,
-                                           green: 0.55 + rand() * 0.25,
-                                           blue: 0.22,
-                                           alpha: 0.25 + rand() * 0.5)
-                        .cgColor)
-                    g.fillEllipse(in: CGRect(x: x, y: y, width: r * 1.6,
-                                             height: r))
-                }
-            default:
-                break
-            }
-            // 环境高光带已移除：会被地面反射成大面积过曝白光柱（图一版注）
+    /// 原 PMREM 灯箱场景解析烘焙成 equirect 环境图：每像素方向
+    /// 与原坐标系灯箱平面求交，命中取 颜色×倍率（线性），
+    /// 未命中取场景底色。返回图与最大倍率（归一化补偿）。
+    private static var lightboxCache: [Int: (UIImage, CGFloat)] = [:]
+    private static func lightboxImage(
+        _ env: StudioLightEnv) -> (UIImage, CGFloat) {
+        if let cached = lightboxCache[env.rawValue] { return cached }
+        // (宽,高,中心,欧拉角,色,倍率) 原坐标系逐项照原软件
+        typealias Box = (w: Double, h: Double, c: (Double, Double, Double),
+                         r: (Double, Double, Double), hex: UInt32,
+                         mul: Double)
+        let pi = Double.pi
+        let boxes: [Box]
+        let bg: UInt32
+        switch env {
+        case .studio:
+            bg = 0x0B0E16
+            boxes = [
+                (14, 1.8, (0, 8.2, 0), (pi / 2, 0, 0), 0xFFFFFF, 2.5),
+                (12, 0.9, (0, 7.6, -4.8), (pi / 2.3, 0, 0), 0xE8F0FF, 2.0),
+                (12, 0.9, (0, 7.6, 4.8), (pi / 1.75, 0, 0), 0xFFF3E2, 1.8),
+                (14, 1.2, (-9, 3.2, 0), (0, pi / 2, 0), 0xD8E6FF, 1.9),
+                (14, 1.2, (9, 3.2, 0), (0, -pi / 2, 0), 0xFFE9D6, 1.8),
+                (10, 0.9, (0, 2.2, -9.8), (0, 0, 0), 0xFFFFFF, 1.6),
+                (10, 0.9, (0, 2.2, 9.8), (0, pi, 0), 0xDBE4FF, 1.4),
+            ]
+        case .cyber:
+            bg = 0x050611
+            boxes = [
+                (14, 1.1, (0, 8.2, 0), (pi / 2, 0, 0), 0xDCEAFF, 2.0),
+                (14, 1.4, (-8.5, 2.8, 0), (0, pi / 2, 0), 0x00F1FF, 2.9),
+                (14, 1.4, (8.5, 2.8, 0), (0, -pi / 2, 0), 0xFF2EA6, 2.7),
+                (10, 1, (0, 2.5, -9.5), (0, 0, 0), 0x3B82FF, 2.4),
+                (10, 1, (0, 2.5, 9.5), (0, pi, 0), 0xFF4D6D, 2.2),
+            ]
+        case .sunset:
+            bg = 0x1A101B
+            boxes = [
+                (18, 4.5, (0, 8.5, 0), (pi / 2, 0, 0), 0x7288FF, 1.6),
+                (18, 2.4, (-9, 2.6, -4), (0, pi / 3, 0), 0xFF9A3D, 3.2),
+                (14, 1.8, (0, 2, -9.8), (0, 0, 0), 0xFFB46B, 2.8),
+                (16, 1.8, (9, 2.8, 3), (0, -pi / 2.2, 0), 0x9B6BFF, 1.9),
+            ]
         }
-        Self.gradientCache[style] = img
-        return img
+        let maxMul = boxes.map { $0.mul }.max() ?? 1
+        func linear(_ hex: UInt32) -> (Double, Double, Double) {
+            func f(_ v: UInt32) -> Double {
+                let c = Double(v) / 255
+                return c <= 0.04045 ? c / 12.92
+                    : pow((c + 0.055) / 1.055, 2.4)
+            }
+            return (f((hex >> 16) & 0xFF), f((hex >> 8) & 0xFF),
+                    f(hex & 0xFF))
+        }
+        func encode(_ c: Double) -> UInt8 {
+            let v = min(max(c / maxMul, 0), 1)
+            let s = v <= 0.0031308 ? v * 12.92
+                : 1.055 * pow(v, 1 / 2.4) - 0.055
+            return UInt8(min(max(s, 0), 1) * 255)
+        }
+        // 平面基向量（单轴旋转）：u=宽向 v=高向 n=法线
+        func basis(_ r: (Double, Double, Double))
+            -> ((Double, Double, Double), (Double, Double, Double),
+                (Double, Double, Double)) {
+            let (cx, sx) = (cos(r.0), sin(r.0))
+            let (cy, sy) = (cos(r.1), sin(r.1))
+            // R = Rx * Ry（本表每项至多一轴非零）
+            func rot(_ v: (Double, Double, Double))
+                -> (Double, Double, Double) {
+                let y1 = (v.0 * cy + v.2 * sy, v.1, -v.0 * sy + v.2 * cy)
+                return (y1.0, y1.1 * cx - y1.2 * sx,
+                        y1.1 * sx + y1.2 * cx)
+            }
+            return (rot((1, 0, 0)), rot((0, 1, 0)), rot((0, 0, 1)))
+        }
+        let prepared = boxes.map { box in
+            (box: box, basis: basis(box.r), color: linear(box.hex))
+        }
+        let bgLinear = linear(bg)
+        let width = 512, height = 256
+        var px = [UInt8](repeating: 0, count: width * height * 4)
+        for y in 0..<height {
+            let lat = (0.5 - (Double(y) + 0.5) / Double(height)) * pi
+            for x in 0..<width {
+                let lon = ((Double(x) + 0.5) / Double(width) - 0.5)
+                    * 2 * pi
+                // 本坐标方向 → 原坐标方向 (x_orig=z, z_orig=-x)
+                let dOurs = (cos(lat) * cos(lon), sin(lat),
+                             cos(lat) * sin(lon))
+                let d = (dOurs.2, dOurs.1, -dOurs.0)
+                var bestT = Double.greatestFiniteMagnitude
+                var color = bgLinear
+                for item in prepared {
+                    let (u, v, n) = item.basis
+                    let denom = d.0 * n.0 + d.1 * n.1 + d.2 * n.2
+                    if abs(denom) < 1e-9 { continue }
+                    let c = item.box.c
+                    let t = (c.0 * n.0 + c.1 * n.1 + c.2 * n.2) / denom
+                    if t <= 0 || t >= bestT { continue }
+                    let hit = (d.0 * t - c.0, d.1 * t - c.1,
+                               d.2 * t - c.2)
+                    let a = hit.0 * u.0 + hit.1 * u.1 + hit.2 * u.2
+                    let b = hit.0 * v.0 + hit.1 * v.1 + hit.2 * v.2
+                    if abs(a) <= item.box.w / 2
+                        && abs(b) <= item.box.h / 2 {
+                        bestT = t
+                        color = (item.color.0 * item.box.mul,
+                                 item.color.1 * item.box.mul,
+                                 item.color.2 * item.box.mul)
+                    }
+                }
+                let i = (y * width + x) * 4
+                px[i] = encode(color.0)
+                px[i + 1] = encode(color.1)
+                px[i + 2] = encode(color.2)
+                px[i + 3] = 255
+            }
+        }
+        let ctx = CGContext(data: &px, width: width, height: height,
+                            bitsPerComponent: 8, bytesPerRow: width * 4,
+                            space: CGColorSpaceCreateDeviceRGB(),
+                            bitmapInfo: CGImageAlphaInfo
+                                .premultipliedLast.rawValue)
+        let image = ctx.flatMap { $0.makeImage() }
+            .map { UIImage(cgImage: $0) } ?? UIImage()
+        let result = (image, CGFloat(maxMul))
+        lightboxCache[env.rawValue] = result
+        return result
     }
 
     // MARK: 地面（接触阴影+车灯光池，无倒影 §10）
@@ -1457,73 +1505,92 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     }
 
     private func buildGround() {
-        // 接触阴影椭圆：原 3.9×6.6（长轴沿车身），竖屏横向放大到 4.4
+        // 接触阴影椭圆：原 3.9×6.6（长轴沿车身），照原尺寸
         let shadowImg = radialImage(stops: [
             (0, UIColor.black.withAlphaComponent(0.85)),
             (0.45, UIColor.black.withAlphaComponent(0.42)),
             (1, .clear),
         ])
-        shadowNode = groundPlane(width: 6.6, depth: 4.4,
+        shadowNode = groundPlane(width: 6.6, depth: 3.9,
                                  image: shadowImg, additive: false)
         shadowNode.position = SCNVector3(0, 0.004, 0)
         shadowNode.opacity = 0.82
         scene.rootNode.addChildNode(shadowNode)
 
-        // 前车灯：左右两束放散型扇形光束，近灯亮、远端渐隐（非整片光池）
-        let beamImg = UIGraphicsImageRenderer(
-            size: CGSize(width: 512, height: 256)).image { ctx in
+        // 前光池照原软件：单平面 6×9.6（原坐标，中心 z=-5.55
+        // → 本坐标 x=5.55、长 9.6 宽 6），双光斑贴图
+        // （33%/67% 横排、纵 52%、半径 143.36/512、纵向拉伸 1.3），
+        // 色标照原 canvas 渐变。叠加混合、depthWrite 关。
+        let frontImg = UIGraphicsImageRenderer(
+            size: CGSize(width: 512, height: 512)).image { ctx in
             let c = ctx.cgContext
-            c.translateBy(x: 256, y: 128)
-            c.scaleBy(x: 1, y: 0.42)
-            c.translateBy(x: -256, y: -128)
-            let colors = [UIColor(red: 1, green: 0.99, blue: 0.96,
-                                  alpha: 0.42).cgColor,
-                          UIColor(red: 0.85, green: 0.90, blue: 1,
-                                  alpha: 0.14).cgColor,
-                          UIColor.clear.cgColor] as CFArray
-            if let grad = CGGradient(
+            let stops: [(CGFloat, UIColor)] = [
+                (0, UIColor(red: 1, green: 253 / 255.0, blue: 248 / 255.0,
+                            alpha: 1)),
+                (0.28, UIColor(red: 236 / 255.0, green: 244 / 255.0,
+                               blue: 1, alpha: 0.62)),
+                (0.55, UIColor(red: 206 / 255.0, green: 224 / 255.0,
+                               blue: 1, alpha: 0.24)),
+                (0.78, UIColor(red: 180 / 255.0, green: 205 / 255.0,
+                               blue: 1, alpha: 0.07)),
+                (1, UIColor(red: 160 / 255.0, green: 190 / 255.0,
+                            blue: 1, alpha: 0)),
+            ]
+            let colors = stops.map { $0.1.cgColor } as CFArray
+            guard let grad = CGGradient(
                 colorsSpace: CGColorSpaceCreateDeviceRGB(),
-                colors: colors, locations: [0, 0.45, 1]) {
-                c.drawRadialGradient(grad,
-                    startCenter: CGPoint(x: 150, y: 128), startRadius: 0,
-                    endCenter: CGPoint(x: 150, y: 128), endRadius: 380,
-                    options: [])
-            }
-            // 近端渐隐遮罩：贴图左端（靠车头一侧）透明度归零，
-            // 向前约 1/4 处才升满，光束像从车头下漫出来，
-            // 不在前唇下方留一道突兀的白边
-            c.setBlendMode(.destinationIn)
-            let maskColors = [UIColor.clear.cgColor,
-                              UIColor.black.cgColor,
-                              UIColor.black.cgColor] as CFArray
-            if let mask = CGGradient(
-                colorsSpace: CGColorSpaceCreateDeviceRGB(),
-                colors: maskColors, locations: [0, 0.26, 1]) {
-                c.drawLinearGradient(mask,
-                    start: CGPoint(x: 0, y: 128),
-                    end: CGPoint(x: 512, y: 128), options: [])
+                colors: colors,
+                locations: stops.map { $0.0 }) else { return }
+            // 本平面 u=车长 v=车宽，原贴图横轴=车宽，故转置绘制
+            for fy in [0.33, 0.67] {
+                c.saveGState()
+                c.translateBy(x: 512 * 0.52, y: 512 * fy)
+                c.scaleBy(x: 1.3, y: 1)
+                c.drawRadialGradient(grad, startCenter: .zero,
+                                     startRadius: 0, endCenter: .zero,
+                                     endRadius: 143.36, options: [])
+                c.restoreGState()
             }
         }
-        poolFront = SCNNode()
-        for side in [-1.0, 1.0] {
-            let beam = groundPlane(width: 7.8, depth: 1.7,
-                                   image: beamImg, additive: true)
-            // 起点后移：平面近端藏进车头下方（车头约 x=2.41，
-            // 平面跨 x=1.6…9.4），配合近端渐隐衔接前唇
-            beam.position = SCNVector3(5.5, 0.012, Float(side * 0.85))
-            beam.eulerAngles.y = Float(-side * 0.13)
-            poolFront.addChildNode(beam)
-        }
+        poolFront = groundPlane(width: 9.6, depth: 6,
+                                image: frontImg, additive: true)
+        poolFront.position = SCNVector3(5.55, 0.012, 0)
         scene.rootNode.addChildNode(poolFront)
 
-        let rearImg = radialImage(stops: [
-            (0, UIColor(red: 1, green: 0.15, blue: 0.1, alpha: 0.36)),
-            (1, .clear),
-        ], twin: true)
-        // 横向贴合车尾：车宽方向（depth）铺开、车长方向收短
-        poolRear = groundPlane(width: 2.2, depth: 3.2,
+        // 后光池照原软件：平面 4.4×2.9（原中心 z=2.95 → 本
+        // x=-2.95、长 2.9 宽 4.4），双光斑（26%/74%、纵 55%、
+        // 半径 122.88/384、纵向压缩 .85），色标照原渐变。
+        let rearImg = UIGraphicsImageRenderer(
+            size: CGSize(width: 384, height: 384)).image { ctx in
+            let c = ctx.cgContext
+            let stops: [(CGFloat, UIColor)] = [
+                (0, UIColor(red: 1, green: 64 / 255.0, blue: 48 / 255.0,
+                            alpha: 0.95)),
+                (0.35, UIColor(red: 232 / 255.0, green: 26 / 255.0,
+                               blue: 26 / 255.0, alpha: 0.45)),
+                (0.75, UIColor(red: 180 / 255.0, green: 10 / 255.0,
+                               blue: 20 / 255.0, alpha: 0.12)),
+                (1, UIColor(red: 120 / 255.0, green: 0, blue: 10 / 255.0,
+                            alpha: 0)),
+            ]
+            let colors = stops.map { $0.1.cgColor } as CFArray
+            guard let grad = CGGradient(
+                colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                colors: colors,
+                locations: stops.map { $0.0 }) else { return }
+            for fy in [0.26, 0.74] {
+                c.saveGState()
+                c.translateBy(x: 384 * 0.55, y: 384 * fy)
+                c.scaleBy(x: 0.85, y: 1)
+                c.drawRadialGradient(grad, startCenter: .zero,
+                                     startRadius: 0, endCenter: .zero,
+                                     endRadius: 122.88, options: [])
+                c.restoreGState()
+            }
+        }
+        poolRear = groundPlane(width: 2.9, depth: 4.4,
                                image: rearImg, additive: true)
-        poolRear.position = SCNVector3(-3.0, 0.012, 0)
+        poolRear.position = SCNVector3(-2.95, 0.012, 0)
         scene.rootNode.addChildNode(poolRear)
 
         // 充电口小灯（真实充电状态回显，非原软件功能，保留）
@@ -1598,7 +1665,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             geometry = CarModelData.makeGeometry(isT5: isT5)
             if let geometry { geometryCache[isT5] = geometry }
         }
-        let materials = CarModelData.studioMaterials()
+        let materials = CarModelData.studioMaterials(isT5: isT5)
         mats = materials
         lastWrapIndex = -1
         lastPhotoVersion = -1
@@ -1609,88 +1676,94 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         carNode.addChildNode(node)
     }
 
-    /// 车漆 preset × 膜面质感覆写（§4/§5）+ 彩绘 UV 贴图
+    /// 车漆 preset × 膜面质感覆写，逐项照原软件 applyFinish：
+    /// 标准清漆=preset 本值 envInt 1.25；超亮镜面 metal
+    /// max(preset,.55) rough .09 clearcoat 1 ccRough .03 envInt 1.45；
+    /// 原厂质感 metal .55 rough .36 clearcoat .22 ccRough .30
+    /// envInt .75；液态电镀 metal .96 rough .07 clearcoat 1
+    /// ccRough .02 envInt 1.75；彩虹变色 metal .82 rough .10
+    /// clearcoat 1 ccRough .04 envInt 1.30；磨砂质感 metal
+    /// min(preset,.12) rough .78 clearcoat 0 ccRough .60 envInt .28。
+    /// iridescence/IOR SceneKit 无对应，省略（界面已标注近似）。
+    /// 纯色 diffuse=车漆色 multiply 白；彩绘 diffuse=贴图 multiply 白。
     private func applyPaint(_ cfg: CarSceneConfig,
                             mats: CarModelData.StudioMaterials) {
         let paint = studioPaints[min(max(cfg.paintIndex, 0), 8)]
         let m = mats.paint
-        // 图一版车漆是非金属漫反射（metal 0、rough 0.27、清漆 1）；
-        // 金属漆 preset（metal 0.85–0.94）叠灯箱环境图是过曝晃眼、
-        // 门缝消失的源头，故各档只改粗糙/清漆，金属度压到图一量级。
-        var metal: CGFloat = 0
-        var rough: CGFloat = 0.27
-        var clearCoat: CGFloat = 0.55
-        var clearCoatRough: CGFloat = 0.12
+        var metal = paint.metal
+        var rough = paint.rough
+        var clearCoat = paint.clearCoat
+        var clearCoatRough = paint.clearCoatRough
+        var envInt: CGFloat = 1.25
         switch cfg.finishIndex {
         case 1: // 超亮镜面
-            rough = 0.14; clearCoat = 0.75; clearCoatRough = 0.06
+            metal = max(paint.metal, 0.55); rough = 0.09
+            clearCoat = 1; clearCoatRough = 0.03; envInt = 1.45
         case 2: // 原厂质感
-            rough = 0.30; clearCoat = 0.40; clearCoatRough = 0.16
-        case 3: // 液态电镀（唯一保留金属感的档）
-            metal = 0.55; rough = 0.12; clearCoat = 0.65; clearCoatRough = 0.06
-        case 4: // 彩虹变色（无虹彩，近似）
-            metal = 0.25; rough = 0.16; clearCoat = 0.55; clearCoatRough = 0.08
-        case 5: // 磨砂质感
-            rough = 0.48; clearCoat = 0.35; clearCoatRough = 0.25
-        default: // 标准清漆 = 图一版参数
+            metal = 0.55; rough = 0.36
+            clearCoat = 0.22; clearCoatRough = 0.30; envInt = 0.75
+        case 3: // 液态电镀
+            metal = 0.96; rough = 0.07
+            clearCoat = 1; clearCoatRough = 0.02; envInt = 1.75
+        case 4: // 彩虹变色（虹彩省略，见上）
+            metal = 0.82; rough = 0.10
+            clearCoat = 1; clearCoatRough = 0.04; envInt = 1.30
+        case 5: // 磨砂质感（原软件默认档）
+            metal = min(paint.metal, 0.12); rough = 0.78
+            clearCoat = 0; clearCoatRough = 0.60; envInt = 0.28
+        default: // 标准清漆 = preset 本值
             break
         }
-        _ = paint.metal; _ = paint.rough
-        _ = paint.clearCoat; _ = paint.clearCoatRough
         m.metalness.contents = metal
         m.roughness.contents = rough
         m.clearCoat.contents = clearCoat
         m.clearCoatRoughness.contents = clearCoatRough
+        m.reflective.intensity = envInt
 
         if cfg.wrapIndex != lastWrapIndex
-            || cfg.photoVersion != lastPhotoVersion {
+            || cfg.photoVersion != lastPhotoVersion
+            || cfg.wrapIndex == 0 {
             lastWrapIndex = cfg.wrapIndex
             lastPhotoVersion = cfg.photoVersion
             switch cfg.wrapIndex {
             case 1...6:
                 m.diffuse.contents = WrapPattern.image(id: cfg.wrapIndex)
-                m.multiply.contents = UIColor.white
             case WrapPattern.photoId:
                 m.diffuse.contents = PhotoWrapStore.load()
-                m.multiply.contents = UIColor.white
             default:
-                m.diffuse.contents = UIColor(red: 0.90, green: 0.91,
-                                             blue: 0.92, alpha: 1)
+                m.diffuse.contents = uiColor(paint.hex)
             }
-        }
-        if cfg.wrapIndex == 0 {
-            // v1.1.68：multiply 不再除 0.94 增亮（浅色通道被钳到
-            // 1 后色相偏移、饱和色洗白），原色乘 0.90 底色。
-            m.multiply.contents = uiColor(paint.hex)
+            m.multiply.contents = UIColor.white
         }
     }
 
-    /// 车灯开关（§8 材质发光 + §10 光池时段透明度）
+    /// 车灯开关照原 setLights：开 前 #f5f9ff/emissive #eaf6ff×3.8，
+    /// 尾 #ff1408/emissive #ff0402×.4；关 前 #050607/emissive
+    /// #707070×1，尾 #4a0b0b/emissive #ff0402×.05。
+    /// 光池透明度照原公式（scale=1）：前 min(1,.34+.85×时段系数)，
+    /// 后 .1+.34×时段系数；关灯隐藏。
     private func applyLights(_ cfg: CarSceneConfig,
                              mats: CarModelData.StudioMaterials) {
         if cfg.lightsOn {
-            mats.lightWhite.diffuse.contents = uiColor(0xEBF5FF)
-            mats.lightWhite.emission.contents = uiColor(0xE0EDFF)
-            mats.lightWhite.emission.intensity = 3.2
-            mats.lightRed.diffuse.contents = uiColor(0x8C0808)
-            mats.lightRed.emission.contents = uiColor(0xE60D0A)
-            mats.lightRed.emission.intensity = 1.9
+            mats.lightWhite.diffuse.contents = uiColor(0xF5F9FF, alpha: 0.75)
+            mats.lightWhite.emission.contents = uiColor(0xEAF6FF)
+            mats.lightWhite.emission.intensity = 3.8
+            mats.lightRed.diffuse.contents = uiColor(0xFF1408)
+            mats.lightRed.emission.contents = uiColor(0xFF0402)
+            mats.lightRed.emission.intensity = 0.4
         } else {
-            // 关灯保留日行灯（图一效果）：光导仍亮、只是弱于开灯，
-            // 不再整片黑灰；地面光池仍随开关隐藏
-            // 日行灯常亮（图一版自发光 2.6 不随开关熄灭）
-            mats.lightWhite.diffuse.contents = uiColor(0xEBF5FF)
-            mats.lightWhite.emission.contents = uiColor(0xE0EDFF)
-            mats.lightWhite.emission.intensity = 2.6
-            mats.lightRed.diffuse.contents = uiColor(0x660A0A)
-            mats.lightRed.emission.contents = uiColor(0x99100D)
-            mats.lightRed.emission.intensity = 0.5
+            mats.lightWhite.diffuse.contents = uiColor(0x050607, alpha: 0.75)
+            mats.lightWhite.emission.contents = uiColor(0x707070)
+            mats.lightWhite.emission.intensity = 1
+            mats.lightRed.diffuse.contents = uiColor(0x4A0B0B)
+            mats.lightRed.emission.contents = uiColor(0xFF0402)
+            mats.lightRed.emission.intensity = 0.05
         }
         let factor = poolFactor(hour: bgHour(mode: cfg.bgMode))
         poolFront.isHidden = !cfg.lightsOn
         poolRear.isHidden = !cfg.lightsOn
-        poolFront.opacity = CGFloat(0.16 + 0.42 * factor)
-        poolRear.opacity = CGFloat(0.05 + 0.17 * factor)
+        poolFront.opacity = CGFloat(min(1, 0.34 + 0.85 * factor))
+        poolRear.opacity = CGFloat(0.1 + 0.34 * factor)
     }
 
     // MARK: 控车热区（透明盒，命中沿父链找部位名）

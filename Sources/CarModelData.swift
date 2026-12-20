@@ -40,10 +40,18 @@ enum CarModelData {
     /// 元素顺序：灯罩(2)/玻璃(1)放最后，半透明盖在内饰与灯组之上。
     static let elementOrder = [0, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 2, 1]
 
+    /// Three.js MeshPhysical/StandardMaterial → SceneKit PBR 映射：
+    /// color→diffuse、metalness/roughness/clearcoat(+Roughness) 同名、
+    /// envMapIntensity→reflective.intensity、reflectivity→specular.intensity、
+    /// opacity→diffuse alpha、side DoubleSide→isDoubleSided（FrontSide=false）、
+    /// depthWrite→writesToDepthBuffer。数值全部照原软件，不自创。
     static func pbr(_ hex: UInt32, rough: CGFloat, metal: CGFloat = 0,
                     alpha: CGFloat = 1, clearCoat: CGFloat = 0,
-                    clearCoatRough: CGFloat = 0.05,
-                    envIntensity: CGFloat = 1) -> SCNMaterial {
+                    clearCoatRough: CGFloat = 0,
+                    envIntensity: CGFloat = 1,
+                    reflectivity: CGFloat? = nil,
+                    doubleSided: Bool = false,
+                    depthWrite: Bool = true) -> SCNMaterial {
         let m = SCNMaterial()
         m.lightingModel = .physicallyBased
         m.diffuse.contents = UIColor(
@@ -52,32 +60,31 @@ enum CarModelData {
             blue: CGFloat(hex & 0xFF) / 255, alpha: alpha)
         m.roughness.contents = rough
         m.metalness.contents = metal
-        if clearCoat > 0 {
-            m.clearCoat.contents = clearCoat
-            m.clearCoatRoughness.contents = clearCoatRough
+        m.clearCoat.contents = clearCoat
+        m.clearCoatRoughness.contents = clearCoatRough
+        m.reflective.intensity = envIntensity
+        if let reflectivity { m.specular.intensity = reflectivity }
+        m.isDoubleSided = doubleSided
+        m.writesToDepthBuffer = depthWrite
+        if alpha < 1 {
+            m.transparencyMode = doubleSided ? .dualLayer : .singleLayer
         }
-        // 图一版 pbr 不设 reflective.intensity，保持默认。
-        _ = envIntensity
-        m.isDoubleSided = true
         return m
     }
 
-    /// 车漆材质实例（原软件 MeshPhysicalMaterial 等价参数，§4）：
-    /// 底色/金属/粗糙/清漆由车漆 preset×膜面质感在页面层套用；
-    /// 金属漆片法线用程序化噪声图 repeat 28（原 flake_normal.webp 等价自生成）。
+    /// 车漆材质本体（原 MeshPhysicalMaterial）：color 白、metalness .6、
+    /// roughness .16、clearcoat 1、clearcoatRoughness .06、
+    /// iridescence .2/IOR1.45（SceneKit 无虹彩，省略并明示）、
+    /// normalMap flake repeat28 normalScale .035、envMapIntensity 1.25、
+    /// side DoubleSide。底色/preset/膜面由页面层套用（applyPaint）。
     static func paintMaterial() -> SCNMaterial {
-        // 图一版（v1.1.32）车漆：非金属漫反射白底 rough0.27 + 清漆，
-        // 靠 multiply/底色换色。金属漆+灯箱亮带环境图会把浅色车漆
-        // 打成镜面纯白、门缝消失（v1.1.63/64 实测），故不用金属、
-        // 不用漆片法线、不调 reflective。
-        let m = pbr(0xF5F7FA, rough: 0.27, metal: 0,
-                    clearCoat: 0.55, clearCoatRough: 0.12)
-        // v1.1.68：清漆1+rough.05 的白色镜面反射叠在漫反射上，
-        // 把红洗成粉、蓝洗成青、白打到纯白。清漆减半、反射压低。
-        m.reflective.intensity = 0.38
-        m.specular.intensity = 0.35
-        m.diffuse.contents = UIColor(red: 0.90, green: 0.91, blue: 0.92,
-                                     alpha: 1)
+        let m = pbr(0xFFFFFF, rough: 0.16, metal: 0.6,
+                    clearCoat: 1, clearCoatRough: 0.06,
+                    envIntensity: 1.25, doubleSided: true)
+        m.normal.contents = flakeNormalImage()
+        m.normal.intensity = 0.035
+        m.normal.wrapS = .repeat; m.normal.wrapT = .repeat
+        m.normal.contentsTransform = SCNMatrix4MakeScale(28, 28, 1)
         m.diffuse.wrapS = .repeat; m.diffuse.wrapT = .repeat
         return m
     }
@@ -93,7 +100,6 @@ enum CarModelData {
             return Double(seed % 10000) / 10000
         }
         for i in 0..<(size * size) {
-            // 法线贴图底色 (128,128,255) 上叠细微随机倾斜 = 金属漆片
             px[i * 4] = UInt8(118 + rnd() * 20)
             px[i * 4 + 1] = UInt8(118 + rnd() * 20)
             px[i * 4 + 2] = 255
@@ -109,61 +115,64 @@ enum CarModelData {
         return img
     }
 
-    /// 16 类材质全套（原软件 §8/§9 重映射表）。paint/caliper/wheel/
-    /// lightWhite/lightRed 为页面层持有并改参数的实例，其余固定。
+    /// 16 类材质全套（原软件材质重映射逐项对齐）。
+    /// 合并类按车型取原材质：类2 S5=灯玻璃/T5=烟熏灯罩；
+    /// 类7 S5=轮胎黑件占多数/T5=胎面；类8 S5=黑件表/T5=GLB 黑饰件；
+    /// 类13 S5=深灰金属（黑件表）/T5=灯座。未匹配 GLB 原材质
+    /// （座椅/刹车盘/充电口盖）照 GLB baseColorFactor（线性→sRGB 换算）。
     struct StudioMaterials {
         let paint: SCNMaterial
         let caliper: SCNMaterial
         let wheel: SCNMaterial
         let lightWhite: SCNMaterial
         let lightRed: SCNMaterial
-        let all: [SCNMaterial] // 与 elementOrder 对应
+        let all: [SCNMaterial]
     }
 
-    static func studioMaterials() -> StudioMaterials {
+    static func studioMaterials(isT5: Bool) -> StudioMaterials {
         let paint = paintMaterial()
-        // 卡钳 §7：metal.65 rough.24 clearcoat.85，只换色
-        let caliper = pbr(0x4DB82E, rough: 0.30, metal: 0.2)
-        // 轮毂 §7：默认枪灰锻造
-        let wheel = pbr(0x292E36, rough: 0.30, metal: 0.75)
-        // 前灯 §8：rough.12 metal.1 clearcoat1，开关改色/自发光
-        // 日行灯图一版：PBR 自发光光导（旧 10 类），不是 constant
-        // 常亮、且写深度；constant+不写深度时被灯座/灯罩压住不亮。
-        let lightWhite = pbr(0xEBF5FF, rough: 0.15, metal: 0.1)
-        lightWhite.emission.contents = UIColor(red: 0.88, green: 0.93,
-                                               blue: 1, alpha: 1)
-        lightWhite.emission.intensity = 2.6
-        // 尾灯 §8：rough.15
-        let lightRed = pbr(0x8C0808, rough: 0.20, metal: 0.1)
-        lightRed.emission.contents = UIColor(red: 0.90, green: 0.05,
-                                             blue: 0.04, alpha: 1)
-        lightRed.emission.intensity = 1.9
-        // 玻璃 §9：隐私玻璃 level60，色 #161a24↔#04050a 插值≈#0B0E14，
-        // opacity .3+.62×.6=.67，envInt 2.2，depthWrite 关
-        // v1.1.68：玻璃 rough.05+清漆1+dualLayer 双层反射把车顶/
-        // 车窗反成一片白。粗糙抬高、清漆减半、改单层、环境反射压低。
-        let glass = pbr(0x0A0F14, rough: 0.14, alpha: 0.55,
-                        clearCoat: 0.35, clearCoatRough: 0.12)
-        glass.isDoubleSided = false
-        glass.writesToDepthBuffer = false
-        glass.transparencyMode = .singleLayer
-        glass.reflective.intensity = 0.22
-        glass.specular.intensity = 0.35
-        // 灯罩 §9：lamp_glass_smoke #353b44 透明.42 / 灯玻璃 #dde8f5 透明.24
-        // 两类并入一类取中间值
-        // v1.1.68 追加：前灯罩灰蒙蒙不透——深灰 diffuse+金属+
-        // 清漆1+dualLayer 双层把灯组盖住。改浅烟晶、alpha 0.12、
-        // 去金属、清漆减到 0.3、单层、反射压低，日行灯透出来。
-        let lampGlass = pbr(0x8FA3B5, rough: 0.10, metal: 0, alpha: 0.12,
-                            clearCoat: 0.3, clearCoatRough: 0.10)
-        lampGlass.isDoubleSided = false
-        lampGlass.writesToDepthBuffer = false
-        lampGlass.transparencyMode = .singleLayer
-        lampGlass.reflective.intensity = 0.20
-        lampGlass.specular.intensity = 0.35
-        let blackRoof = pbr(0x08090B, rough: 0.34, metal: 0)
-        blackRoof.reflective.intensity = 0.25
-        blackRoof.specular.intensity = 0.35
+        // 卡钳：metal .65 rough .24 clearcoat .85，只换色
+        let caliper = pbr(0xFF4F17, rough: 0.24, metal: 0.65,
+                          clearCoat: 0.85)
+        // 轮毂默认枪灰锻造 #454c59 metal .9 rough .22（MeshStandard）
+        let wheel = pbr(0x454C59, rough: 0.22, metal: 0.9)
+        // 前灯/日行灯：#f5f9ff emissive #eaf6ff×3.8 rough .12 metal .1
+        // 透明 .75 depthWrite 关 clearcoat 1 ccRough .05
+        let lightWhite = pbr(0xF5F9FF, rough: 0.12, metal: 0.1,
+                             alpha: 0.75, clearCoat: 1,
+                             clearCoatRough: 0.05, depthWrite: false)
+        lightWhite.emission.contents = UIColor(
+            red: 0xEA / 255.0, green: 0xF6 / 255.0, blue: 1, alpha: 1)
+        lightWhite.emission.intensity = 3.8
+        // 尾灯：#ff1408 emissive #ff0402×.4 rough .15（MeshStandard）
+        let lightRed = pbr(0xFF1408, rough: 0.15)
+        lightRed.emission.contents = UIColor(
+            red: 1, green: 0x04 / 255.0, blue: 0x02 / 255.0, alpha: 1)
+        lightRed.emission.intensity = 0.4
+        // 隐私玻璃 level60：色 #161d27→#04060a 按 min(1,.6×1.08)=.648
+        // 插值，metal .02 rough .035 clearcoat 1 ccRough .02
+        // reflectivity .9 envMapIntensity 2.2 opacity .3+.62×.6=.672
+        // depthWrite 关 side FrontSide（单面）
+        let glass = pbr(0x0A0E14, rough: 0.035, metal: 0.02,
+                        alpha: 0.672, clearCoat: 1,
+                        clearCoatRough: 0.02, envIntensity: 2.2,
+                        reflectivity: 0.9, depthWrite: false)
+        // 灯罩：S5 灯玻璃 #dde8f5 metal .08 rough .04 透明 .24
+        // clearcoat 1 ccRough .03 reflectivity .95 depthWrite 关；
+        // T5 烟熏 #353b44 metal .15 rough .05 透明 .42 clearcoat 1
+        // ccRough .03 reflectivity .9 depthWrite 关
+        let lampGlass = isT5
+            ? pbr(0x353B44, rough: 0.05, metal: 0.15, alpha: 0.42,
+                  clearCoat: 1, clearCoatRough: 0.03,
+                  reflectivity: 0.9, depthWrite: false)
+            : pbr(0xDDE8F5, rough: 0.04, metal: 0.08, alpha: 0.24,
+                  clearCoat: 1, clearCoatRough: 0.03,
+                  reflectivity: 0.95, depthWrite: false)
+        // 黑件表：#101216 metal .18 rough .58 clearcoat .25
+        // ccRough .35 envMapIntensity .45
+        let blackTrim = pbr(0x101216, rough: 0.58, metal: 0.18,
+                            clearCoat: 0.25, clearCoatRough: 0.35,
+                            envIntensity: 0.45)
         let byClass: [Int: SCNMaterial] = [
             0: paint,
             1: glass,
@@ -172,15 +181,41 @@ enum CarModelData {
             4: lightRed,
             5: caliper,
             6: wheel,
-            7: pbr(0x090A0B, rough: 0.62),                // 黑饰件/轮胎（图一 2 类）
-            8: pbr(0x090A0B, rough: 0.62),                // 黑件/底盘/灯座（图一 2 类）
-            9: blackRoof,    // 黑顶/亚克力黑（v1.1.68 压环境反射防偏白）
-            10: pbr(0xC7D1DB, rough: 0.18, metal: 0.9),   // 镀铬/车标（图一 3 类）
-            11: pbr(0x6B6963, rough: 0.60),               // 内饰座椅（图一 7 类）
-            12: pbr(0x242426, rough: 0.65),               // 内饰深色（图一 8 类）
-            13: pbr(0x9EA8B3, rough: 0.30, metal: 0.7),   // 内饰金属/窗框银饰（图一 9/13 类）
-            14: pbr(0x8C949E, rough: 0.32, metal: 0.7),   // 刹车盘（图一 13 类）
-            15: pbr(0xBFC4CC, rough: 0.35, metal: 0.4),   // 充电口盖/牌板（图一 12 类）
+            // 类7：S5 luntai #121316 metal .04 rough .84；
+            // T5 胎面 #1b1d20 metal .02 rough .9
+            7: isT5 ? pbr(0x1B1D20, rough: 0.9, metal: 0.02)
+                    : pbr(0x121316, rough: 0.84, metal: 0.04),
+            // 类8：S5 黑件表；T5 car_black_trim 未匹配保留 GLB：
+            // base (.06,.06,.07) 线性 metal .2 rough .6
+            8: isT5 ? pbr(0x45454A, rough: 0.6, metal: 0.2) : blackTrim,
+            // 黑顶/亚克力：#0b0d12 metal .35 rough .12 clearcoat 1
+            // ccRough .04（亚克力 envMapIntensity 1，同默认）
+            9: pbr(0x0B0D12, rough: 0.12, metal: 0.35,
+                   clearCoat: 1, clearCoatRough: 0.04),
+            // 镀铬/车标：#e6ecf5 metal .98 rough .1
+            10: pbr(0xE6ECF5, rough: 0.1, metal: 0.98),
+            // 座椅未匹配保留 GLB：base .2588 线性→sRGB≈.545
+            // metal .077 rough .547
+            11: pbr(0x8B8B8B, rough: 0.547, metal: 0.077),
+            // 内饰黑在黑件表内
+            12: blackTrim,
+            // 类13：S5 深灰金属在黑件表；T5 灯座 #4d535b
+            // metal .05 rough .8 clearcoat 0 ccRough .6 envInt .55
+            13: isT5 ? pbr(0x4D535B, rough: 0.8, metal: 0.05,
+                           clearCoatRough: 0.6, envIntensity: 0.55)
+                     : blackTrim,
+            // 刹车盘未匹配保留 GLB：base (.68,.70,.72) 线性
+            // metal .95 rough .32
+            14: pbr(0xD7DADC, rough: 0.32, metal: 0.95),
+            // 充电口盖未匹配保留 GLB：base (.75,.75,.78) 线性
+            // metal .601 rough .696 emissive .1216 线性
+            15: {
+                let m = pbr(0xE1E1E5, rough: 0.696, metal: 0.601)
+                m.emission.contents = UIColor(red: 0.383, green: 0.383,
+                                              blue: 0.383, alpha: 1)
+                m.emission.intensity = 1
+                return m
+            }(),
         ]
         return StudioMaterials(paint: paint, caliper: caliper, wheel: wheel,
                                lightWhite: lightWhite, lightRed: lightRed,
