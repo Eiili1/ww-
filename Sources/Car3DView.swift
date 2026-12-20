@@ -498,10 +498,11 @@ struct Car3DPage: View {
             .environment(\.colorScheme,
                          dark ? ColorScheme.dark : ColorScheme.light)
         }
-        // 根布局锁死在屏幕尺寸内：五段光带等子视图再宽也只在
-        // 层内裁剪，不能把整页（含弹窗锚点层）撑宽偏移
+        // 根布局限宽在安全区内：五段光带等子视图再宽也撑不偏
+        // 整页（含弹窗锚点层）。不能加 clipped——背景和场景靠
+        // ignoresSafeArea 延伸到上下安全区外铺满全屏，裁剪会把
+        // 延伸部分切掉，上下露出白边（v1.1.83 实机问题）
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .clipped()
         .statusBarHidden(true)
         .toolbar(.hidden, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
