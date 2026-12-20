@@ -1160,6 +1160,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     private var mainLight = SCNNode()
     private var fillLight = SCNNode()
     private var ambientLight = SCNNode()
+    private var rimLight = SCNNode()
     private var shadowNode = SCNNode()
     private var poolFront = SCNNode()
     private var poolRear = SCNNode()
@@ -1196,6 +1197,10 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         camera.projectionDirection = .vertical
         camera.zNear = 0.1
         camera.zFar = 120
+        camera.wantsHDR = true
+        camera.bloomIntensity = 0.03
+        camera.bloomThreshold = 1.0
+        camera.bloomBlurRadius = 4
         cameraNode.camera = camera
         scene.rootNode.addChildNode(cameraNode)
         scene.rootNode.addChildNode(carNode)
@@ -1262,26 +1267,34 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     private func buildLights() {
         let ambient = SCNLight()
         ambient.type = .ambient
-        ambient.color = uiColor(0xDCE8FF)
-        ambient.intensity = 340
+        ambient.color = uiColor(0xFFFFFF)
+        ambient.intensity = 430
         ambientLight.light = ambient
         scene.rootNode.addChildNode(ambientLight)
 
         let main = SCNLight()
         main.type = .directional
-        main.intensity = 2000
+        main.intensity = 940
         mainLight.light = main
-        mainLight.position = SCNVector3(-5.5, 8.5, -5)
-        mainLight.look(at: SCNVector3(0, 0.6, 0))
+        mainLight.position = SCNVector3(5, 8, 4)
+        mainLight.look(at: SCNVector3(0, 0, 0))
         scene.rootNode.addChildNode(mainLight)
 
         let fill = SCNLight()
-        fill.type = .directional
-        fill.intensity = 1200
+        fill.type = .omni
+        fill.intensity = 260
         fillLight.light = fill
-        fillLight.position = SCNVector3(6, 4.5, 6)
-        fillLight.look(at: SCNVector3(0, 0.6, 0))
+        fillLight.position = SCNVector3(-6, 3, -5)
         scene.rootNode.addChildNode(fillLight)
+
+        let rim = SCNLight()
+        rim.type = .directional
+        rim.intensity = 520
+        rim.color = uiColor(0xFFFFFF)
+        rimLight.light = rim
+        rimLight.position = SCNVector3(-7, 4, -6)
+        rimLight.look(at: SCNVector3(0, 0.6, 0))
+        scene.rootNode.addChildNode(rimLight)
     }
 
     private func applyLightEnv(_ env: StudioLightEnv) {
@@ -1289,22 +1302,22 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         switch env {
         case .studio:
             mainLight.light?.color = uiColor(0xFFFFFF)
-            mainLight.light?.intensity = 2000
+            mainLight.light?.intensity = 940
             fillLight.light?.color = uiColor(0x98CEFF)
-            fillLight.light?.intensity = 1200
-            scene.lightingEnvironment.intensity = 1.15
+            fillLight.light?.intensity = 260
+            scene.lightingEnvironment.intensity = 0.65
         case .sunset:
             mainLight.light?.color = uiColor(0xFFB46B)
-            mainLight.light?.intensity = 2300
+            mainLight.light?.intensity = 1080
             fillLight.light?.color = uiColor(0x88A8FF)
-            fillLight.light?.intensity = 1100
-            scene.lightingEnvironment.intensity = 1.15
+            fillLight.light?.intensity = 240
+            scene.lightingEnvironment.intensity = 0.70
         case .cyber:
             mainLight.light?.color = uiColor(0xB8E6FF)
-            mainLight.light?.intensity = 1700
+            mainLight.light?.intensity = 800
             fillLight.light?.color = uiColor(0xFF33AA)
-            fillLight.light?.intensity = 1600
-            scene.lightingEnvironment.intensity = 1.25
+            fillLight.light?.intensity = 380
+            scene.lightingEnvironment.intensity = 0.85
         }
         scene.lightingEnvironment.contents = envImage(env)
     }
@@ -1549,23 +1562,24 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         var rough = paint.rough
         var clearCoat = paint.clearCoat
         var clearCoatRough = paint.clearCoatRough
-        var env: CGFloat = 1.25
+        var env: CGFloat = 0.65
+        metal *= 0.35
         switch cfg.finishIndex {
         case 1: // 超亮镜面
             metal = max(metal, 0.55); rough = 0.09
-            clearCoat = 1; clearCoatRough = 0.03; env = 1.45
+            clearCoat = 1; clearCoatRough = 0.03; env = 0.85
         case 2: // 原厂质感
-            metal = 0.55; rough = 0.36
-            clearCoat = 0.22; clearCoatRough = 0.30; env = 0.75
+            metal = 0.25; rough = 0.30
+            clearCoat = 0.60; clearCoatRough = 0.12; env = 0.55
         case 3: // 液态电镀
             metal = 0.96; rough = 0.07
-            clearCoat = 1; clearCoatRough = 0.02; env = 1.75
+            clearCoat = 1; clearCoatRough = 0.02; env = 1.0
         case 4: // 彩虹变色（无虹彩，近似）
             metal = 0.82; rough = 0.10
-            clearCoat = 1; clearCoatRough = 0.04; env = 1.30
+            clearCoat = 1; clearCoatRough = 0.04; env = 0.80
         case 5: // 磨砂质感（原软件默认档）
-            metal = min(metal, 0.12); rough = 0.78
-            clearCoat = 0; clearCoatRough = 0.60; env = 0.28
+            metal = min(metal, 0.12); rough = 0.48
+            clearCoat = 0.35; clearCoatRough = 0.25; env = 0.50
         default: // 标准清漆
             break
         }
@@ -1598,19 +1612,21 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     private func applyLights(_ cfg: CarSceneConfig,
                              mats: CarModelData.StudioMaterials) {
         if cfg.lightsOn {
-            mats.lightWhite.diffuse.contents = uiColor(0xF5F9FF, alpha: 0.75)
-            mats.lightWhite.emission.contents = uiColor(0xEAF6FF)
-            mats.lightWhite.emission.intensity = 3.8
-            mats.lightRed.diffuse.contents = uiColor(0xFF1408)
-            mats.lightRed.emission.contents = uiColor(0xFF1408)
-            mats.lightRed.emission.intensity = 0.4
+            mats.lightWhite.diffuse.contents = uiColor(0xEBF5FF)
+            mats.lightWhite.emission.contents = uiColor(0xE0EDFF)
+            mats.lightWhite.emission.intensity = 2.6
+            mats.lightRed.diffuse.contents = uiColor(0x8C0808)
+            mats.lightRed.emission.contents = uiColor(0xE60D0A)
+            mats.lightRed.emission.intensity = 1.9
         } else {
-            mats.lightWhite.diffuse.contents = uiColor(0x050607)
-            mats.lightWhite.emission.contents = uiColor(0x707070)
-            mats.lightWhite.emission.intensity = 1
-            mats.lightRed.diffuse.contents = uiColor(0x4A0B0B)
-            mats.lightRed.emission.contents = uiColor(0x4A0B0B)
-            mats.lightRed.emission.intensity = 0.05
+            // 关灯保留日行灯（图一效果）：光导仍亮、只是弱于开灯，
+            // 不再整片黑灰；地面光池仍随开关隐藏
+            mats.lightWhite.diffuse.contents = uiColor(0xD6DEE8)
+            mats.lightWhite.emission.contents = uiColor(0xB8C8DC)
+            mats.lightWhite.emission.intensity = 0.9
+            mats.lightRed.diffuse.contents = uiColor(0x660A0A)
+            mats.lightRed.emission.contents = uiColor(0x99100D)
+            mats.lightRed.emission.intensity = 0.5
         }
         let factor = poolFactor(hour: bgHour(mode: cfg.bgMode))
         poolFront.isHidden = !cfg.lightsOn

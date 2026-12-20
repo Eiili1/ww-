@@ -71,7 +71,7 @@ enum CarModelData {
         let m = pbr(0xECEEF2, rough: 0.28, metal: 0.20,
                     clearCoat: 1, clearCoatRough: 0.06, envIntensity: 1.25)
         m.normal.contents = flakeNormalImage()
-        m.normal.intensity = 0.35
+        m.normal.intensity = 0.12
         m.diffuse.wrapS = .repeat; m.diffuse.wrapT = .repeat
         m.normal.wrapS = .repeat; m.normal.wrapT = .repeat
         m.normal.contentsTransform = SCNMatrix4MakeScale(28, 28, 1)
@@ -123,27 +123,29 @@ enum CarModelData {
         // 轮毂 §7：默认枪灰锻造
         let wheel = pbr(0x454C59, rough: 0.22, metal: 0.90)
         // 前灯 §8：rough.12 metal.1 clearcoat1，开关改色/自发光
-        let lightWhite = pbr(0xF5F9FF, rough: 0.12, metal: 0.1, alpha: 0.75,
+        let lightWhite = pbr(0xEBF5FF, rough: 0.15, metal: 0.1,
                              clearCoat: 1)
-        lightWhite.emission.contents = UIColor(red: 0.918, green: 0.965,
+        lightWhite.emission.contents = UIColor(red: 0.88, green: 0.93,
                                                blue: 1, alpha: 1)
-        lightWhite.emission.intensity = 3.8
+        lightWhite.emission.intensity = 2.6
         lightWhite.writesToDepthBuffer = false
         // 尾灯 §8：rough.15
-        let lightRed = pbr(0xFF1408, rough: 0.15)
-        lightRed.emission.contents = UIColor(red: 1, green: 0.078,
-                                             blue: 0.031, alpha: 1)
-        lightRed.emission.intensity = 0.4
+        let lightRed = pbr(0x8C0808, rough: 0.20, metal: 0.1)
+        lightRed.emission.contents = UIColor(red: 0.90, green: 0.05,
+                                             blue: 0.04, alpha: 1)
+        lightRed.emission.intensity = 1.9
         // 玻璃 §9：隐私玻璃 level60，色 #161a24↔#04050a 插值≈#0B0E14，
         // opacity .3+.62×.6=.67，envInt 2.2，depthWrite 关
-        let glass = pbr(0x0B0E14, rough: 0.035, metal: 0.02, alpha: 0.67,
-                        clearCoat: 1, envIntensity: 2.2)
+        let glass = pbr(0x0A0F14, rough: 0.05, metal: 0.02, alpha: 0.45,
+                        clearCoat: 1, clearCoatRough: 0.04, envIntensity: 0.85)
+        glass.isDoubleSided = false
         glass.writesToDepthBuffer = false
         glass.transparencyMode = .dualLayer
         // 灯罩 §9：lamp_glass_smoke #353b44 透明.42 / 灯玻璃 #dde8f5 透明.24
         // 两类并入一类取中间值
-        let lampGlass = pbr(0x6E7885, rough: 0.05, metal: 0.15, alpha: 0.34,
-                            clearCoat: 1)
+        let lampGlass = pbr(0x4D5766, rough: 0.06, metal: 0.15, alpha: 0.28,
+                            clearCoat: 1, clearCoatRough: 0.04)
+        lampGlass.isDoubleSided = false
         lampGlass.writesToDepthBuffer = false
         lampGlass.transparencyMode = .dualLayer
         let byClass: [Int: SCNMaterial] = [
