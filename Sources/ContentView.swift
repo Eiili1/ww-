@@ -3353,6 +3353,8 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.1.95", "2026-12-20",
+         "问题：小组件样式列表左边的预览图贴在一起、尺寸不对；车图和数据位置调不了；大号胎压面板左边只有线框没有车图，右边四个快捷按钮挤成一排。改法：预览改整幅等比缩放（小号 84×82、中号 132×66、大号 132×132，比例与桌面一致、不再溢出贴连）；新增位置调节——车图左右/上下（±30pt）、快捷按钮上下（±20pt）、电量/续航大小（80%–130%）与左右/上下（±20pt），预览实时可见、桌面同步生效；大号胎压面板左边换胎压页同款俯视车图，跟车型（S5/T5）切换、深浅色自适应、居中自适应，右边快捷按钮改 2×2（按自定义顺序取前 4 个）。原理：预览按全尺寸排版后整体缩放，内容不再超过框高；位置/大小存进按尺寸的共享配置，小组件渲染时以偏移和缩放叠加在默认排版上，不改数据与按钮意图。其他功能未动。待实机确认：三尺寸预览不贴连、滑杆偏移桌面生效、大号俯视车图与 2×2 按钮正常。"),
         ("v1.1.94", "2026-12-20",
          "问题：主驾门打开等了 30 秒，3D 车模门还是没跟随，页面只有「未锁车/车窗开着」、没有「车门开着」。深查找到真断点：探针能探到 S42=1、解析和动画也都对，但日常车况请求的码表里根本没请求逐门/后备箱码（S39/S42/S43/S44/S46）和主驾窗 S74——只请求了 S75–S77，所以每次刷新拿回来的数据里就没有车门状态，车模无从跟随。改法：日常请求码表补上这六个码（探针已实车验证服务端认这些码）；兜底核心码表故意不加，万一完整码表被服务端拒绝仍能退回核心数据。3D 页轮询同时由 5 秒改 3 秒。原理：联动链是请求→解析→动画，上一版只修了刷新时机、漏了请求码表；补齐后上报一到、3 秒内轮询拉到，车模部件即跟随。跟随总延迟仍取决于车端多久上报一次，软件侧不再叠加等待。其他功能未动。待实机确认：停在 3D 页开主驾门，「车门开着」提示出现且车模主驾门打开；逐门/后备箱同理。"),
         ("v1.1.93", "2026-12-20",
@@ -3728,6 +3730,12 @@ struct WidgetSizePage: View {
     @State private var cfg: WidgetSizeConfig
     @State private var carScale: Double
     @State private var buttonScale: Double
+    @State private var carDX: Double
+    @State private var carDY: Double
+    @State private var buttonDY: Double
+    @State private var dataScale: Double
+    @State private var dataDX: Double
+    @State private var dataDY: Double
     private let snap = CarSnapshot.load()
 
     init(size: String, title: String) {
@@ -3737,9 +3745,36 @@ struct WidgetSizePage: View {
         _cfg = State(initialValue: c)
         _carScale = State(initialValue: c.carScale ?? 1)
         _buttonScale = State(initialValue: c.buttonScale ?? 1)
+        _carDX = State(initialValue: c.carOffsetX ?? 0)
+        _carDY = State(initialValue: c.carOffsetY ?? 0)
+        _buttonDY = State(initialValue: c.buttonOffsetY ?? 0)
+        _dataScale = State(initialValue: c.dataScale ?? 1)
+        _dataDX = State(initialValue: c.dataOffsetX ?? 0)
+        _dataDY = State(initialValue: c.dataOffsetY ?? 0)
     }
 
     private var layout: String { cfg.layout ?? "classic" }
+
+    private func adjSlider(_ title: String, _ value: Binding<Double>,
+                           _ range: ClosedRange<Double>, _ step: Double,
+                           _ fmt: (Double) -> String,
+                           _ apply: @escaping (Double) -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(title)
+                Spacer()
+                Text(fmt(value.wrappedValue))
+                    .foregroundColor(Theme.ink2)
+                    .font(.system(.body, design: .rounded))
+            }
+            Slider(value: value, in: range, step: step)
+                .tint(Theme.mint)
+                .onChange(of: value.wrappedValue) { v in apply(v); save() }
+        }
+    }
+    private func ptText(_ v: Double) -> String {
+        v == 0 ? "居中" : "\(v > 0 ? "+" : "")\(Int(v)) pt"
+    }
 
     /// 本尺寸可开关的数据（与小组件实际渲染对应，不摆假开关）
     private var dataOptions: [(key: String, title: String)] {
@@ -3762,7 +3797,7 @@ struct WidgetSizePage: View {
         if size == "large" && layout == "classic" {
             opts.append(("odo", "总里程"))
         }
-        if layout != "tire" { opts.append(("car", "车图")) }
+        opts.append(("car", layout == "tire" ? "俯视车图" : "车图"))
         if layout != "diagonal" { opts.append(("buttons", "快捷按钮")) }
         return opts
     }
@@ -3787,7 +3822,7 @@ struct WidgetSizePage: View {
                         HStack(spacing: 12) {
                             WidgetPreview(size: size,
                                           cfg: previewCfg(layout: l),
-                                          snap: snap, mini: true)
+                                          snap: snap, isMini: true)
                             Text(CarSnapshot.widgetLayoutName(l))
                                 .foregroundColor(Theme.ink)
                             Spacer()
@@ -3832,6 +3867,21 @@ struct WidgetSizePage: View {
                     .font(.footnote).foregroundColor(Theme.ink3)
                     .fixedSize(horizontal: false, vertical: true)
             }.card()
+            VStack(alignment: .leading, spacing: 12) {
+                Text("位置与数据大小").font(.headline)
+                adjSlider("车图左右", $carDX, -30...30, 2, ptText) { cfg.carOffsetX = $0 }
+                adjSlider("车图上下", $carDY, -30...30, 2, ptText) { cfg.carOffsetY = $0 }
+                if layout != "diagonal" {
+                    adjSlider("快捷按钮上下", $buttonDY, -20...20, 2, ptText) { cfg.buttonOffsetY = $0 }
+                }
+                adjSlider("电量/续航大小", $dataScale, 0.8...1.3, 0.05,
+                          { "\(Int(($0 * 100).rounded()))%" }) { cfg.dataScale = $0 }
+                adjSlider("电量/续航左右", $dataDX, -20...20, 2, ptText) { cfg.dataOffsetX = $0 }
+                adjSlider("电量/续航上下", $dataDY, -20...20, 2, ptText) { cfg.dataOffsetY = $0 }
+                Text("位置是相对默认排版的偏移，预览里实时可见；偏移太大可能压住相邻内容，桌面以实际渲染为准。")
+                    .font(.footnote).foregroundColor(Theme.ink3)
+                    .fixedSize(horizontal: false, vertical: true)
+            }.card()
             VStack(alignment: .leading, spacing: 4) {
                 Text("显示数据").font(.headline).padding(.bottom, 4)
                 ForEach(dataOptions, id: \.key) { opt in
@@ -3860,6 +3910,8 @@ struct WidgetSizePage: View {
                 cfg = WidgetSizeConfig()
                 carScale = 1
                 buttonScale = 1
+                carDX = 0; carDY = 0; buttonDY = 0
+                dataScale = 1; dataDX = 0; dataDY = 0
                 save()
             }
             .font(.subheadline).foregroundColor(Theme.mint)
@@ -3892,20 +3944,22 @@ struct WidgetPreview: View {
     var size: String
     var cfg: WidgetSizeConfig
     var snap: CarSnapshot
-    var mini: Bool = false
+    var isMini: Bool = false
     @Environment(\.colorScheme) private var scheme
 
+    // 内部一律按全尺寸排版，mini 时整幅等比缩放。
+    // 以前 mini 单独缩字号/框高，内容总高超过框高溢出，
+    // 样式列表里几张预览贴在一起、尺寸也不对（Yard 截图）。
+    private var mini: Bool { false }
+    private var miniScale: CGFloat {
+        size == "small" ? 0.5 : 0.4
+    }
     private var layout: String { cfg.layout ?? "classic" }
     private var dark: Bool { scheme == .dark }
     private var ink: Color { dark ? .white : .black }
     private var ink2: Color { ink.opacity(0.65) }
-    private var w: CGFloat {
-        mini ? (size == "small" ? 56 : 92) : (size == "small" ? 168 : 330)
-    }
-    private var h: CGFloat {
-        mini ? (size == "large" ? 72 : 46)
-             : (size == "large" ? 330 : 164)
-    }
+    private var w: CGFloat { size == "small" ? 168 : 330 }
+    private var h: CGFloat { size == "large" ? 330 : 164 }
     private var socText: String {
         snap.soc.map { "\(Int($0.rounded()))" } ?? "--"
     }
@@ -3935,10 +3989,13 @@ struct WidgetPreview: View {
                 .padding(mini ? 6 : 14)
         }
         .frame(width: w, height: h)
-        .overlay(RoundedRectangle(cornerRadius: mini ? 10 : 22,
-                                  style: .continuous)
+        .clipped()
+        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous)
             .stroke(Theme.stroke, lineWidth: 1))
-        .shadow(color: .black.opacity(mini ? 0 : 0.10), radius: 10, y: 4)
+        .shadow(color: .black.opacity(isMini ? 0 : 0.10), radius: 10, y: 4)
+        .scaleEffect(isMini ? miniScale : 1)
+        .frame(width: w * (isMini ? miniScale : 1),
+               height: h * (isMini ? miniScale : 1))
     }
 
     @ViewBuilder private var content: some View {
@@ -3981,6 +4038,8 @@ struct WidgetPreview: View {
                                 .foregroundColor(ink2).lineLimit(1)
                         }
                     }
+                    .scaleEffect(cfg.dataScaleValue, anchor: .leading)
+                    .offset(x: cfg.dataDX, y: cfg.dataDY)
                     Spacer(minLength: 0)
                     if layout == "ticket" {
                         ticketRight
@@ -4035,9 +4094,9 @@ struct WidgetPreview: View {
                 : (dark ? CarFront45Image.front45Dark
                         : CarFront45Image.front45)) {
             Image(uiImage: img).resizable().scaledToFit()
-                .frame(width: (mini ? w * 0.42 : (size == "small" ? 92 : 150))
-                       * cfg.carScaleValue,
-                       height: (mini ? h * 0.4 : 62) * cfg.carScaleValue)
+                .frame(width: (size == "small" ? 92 : 150) * cfg.carScaleValue,
+                       height: 62 * cfg.carScaleValue)
+                .offset(x: cfg.carDX, y: cfg.carDY)
         }
     }
 
@@ -4072,21 +4131,28 @@ struct WidgetPreview: View {
 
     private var tirePanel: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: mini ? 8 : 18, style: .continuous)
-                .fill(Color(red: 0.10, green: 0.23, blue: 0.20))
-            VStack(spacing: mini ? 2 : 8) {
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(dark ? Color(red: 0.10, green: 0.23, blue: 0.20)
+                           : Color(red: 0.90, green: 0.96, blue: 0.94))
+            VStack(spacing: 8) {
                 HStack { tirePill(0); Spacer(); tirePill(1) }
-                RoundedRectangle(cornerRadius: mini ? 10 : 30, style: .continuous)
-                    .stroke(Color.white.opacity(0.55), lineWidth: 1.4)
-                    .frame(width: mini ? 22 : 66,
-                           height: mini ? 34 : 150)
-                HStack { tirePill(2); Spacer(); tirePill(3) }
-                if !mini {
-                    Text("胎压").font(.caption).foregroundColor(.white.opacity(0.85))
+                // 胎压页同款俯视车图：跟车型、深浅自适应，
+                // 位置自适应居中（车图大小/位置滑杆同样生效）
+                if cfg.shows("car"),
+                   let img = CarTopImage.top(isT5: Prefs.isT5, dark: dark) {
+                    Image(uiImage: img).resizable().scaledToFit()
+                        .frame(width: 92 * cfg.carScaleValue,
+                               height: 196 * cfg.carScaleValue)
+                        .offset(x: cfg.carDX, y: cfg.carDY)
+                } else {
+                    Spacer(minLength: 0)
                 }
-            }.padding(mini ? 4 : 12)
+                HStack { tirePill(2); Spacer(); tirePill(3) }
+                Text("胎压").font(.caption)
+                    .foregroundColor(dark ? .white.opacity(0.85) : ink2)
+            }.padding(12)
         }
-        .frame(width: mini ? 40 : 150)
+        .frame(width: 150)
     }
     private func tirePill(_ i: Int) -> some View {
         Text(tireText(i))
@@ -4118,6 +4184,8 @@ struct WidgetPreview: View {
                             .foregroundColor(ink2)
                     }
                 }.lineLimit(1)
+                .scaleEffect(cfg.dataScaleValue, anchor: .leading)
+                .offset(x: cfg.dataDX, y: cfg.dataDY)
             }
             if cfg.shows("status") {
                 Text(snap.locked == true ? "已锁车" : "未锁车")
@@ -4128,15 +4196,35 @@ struct WidgetPreview: View {
                     .foregroundColor(ink2)
             }
             Spacer(minLength: 0)
-            if cfg.shows("buttons") { buttonRow }
+            if cfg.shows("buttons") { tireButtonGrid }
         }
+    }
+
+    /// 大号胎压右侧快捷按钮 2×2（以前一排四个挤在一起）
+    private var tireButtonGrid: some View {
+        let keys = Array((snap.widgetButtons ?? ["lock", "ac", "trunk", "find"])
+            .prefix(4))
+        return VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                ForEach(Array(keys.prefix(2)), id: \.self) { buttonCell($0) }
+            }
+            HStack(spacing: 8) {
+                ForEach(Array(keys.dropFirst(2)), id: \.self) { buttonCell($0) }
+            }
+        }.offset(y: cfg.buttonDY)
     }
 
     private var buttonRow: some View {
         let keys = Array((snap.widgetButtons ?? ["lock", "ac", "trunk", "find"])
             .prefix(size == "small" ? 3 : 4))
-        return HStack(spacing: mini ? 4 : 8) {
-            ForEach(keys, id: \.self) { key in
+        return HStack(spacing: 8) {
+            ForEach(keys, id: \.self) { key in buttonCell(key) }
+        }.offset(y: cfg.buttonDY)
+    }
+
+    private func buttonCell(_ key: String) -> some View {
+        HStack(spacing: 4) {
+            Group {
                 HStack(spacing: 4) {
                     if key == "trunk" {
                         TrunkIcon(open: snap.trunkOpen == true, color: ink)

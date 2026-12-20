@@ -136,10 +136,25 @@ struct WidgetSizeConfig: Codable, Equatable {
     /// 显示开关：soc/range/bar/status/address/tire/odo/car/buttons，
     /// 缺省（nil 或无此键）=显示
     var show: [String: Bool]?
+    /// 车图位置偏移（pt，左右/上下），nil=0
+    var carOffsetX: Double?
+    var carOffsetY: Double?
+    /// 快捷按钮上下偏移（pt），nil=0
+    var buttonOffsetY: Double?
+    /// 电量/续航数据缩放 0.8–1.3 与位置偏移，nil=1/0
+    var dataScale: Double?
+    var dataOffsetX: Double?
+    var dataOffsetY: Double?
 
     func shows(_ key: String) -> Bool { show?[key] ?? true }
     var carScaleValue: CGFloat { CGFloat(min(max(carScale ?? 1, 0.7), 1.25)) }
     var buttonScaleValue: CGFloat { CGFloat(min(max(buttonScale ?? 1, 0.8), 1.25)) }
+    var carDX: CGFloat { CGFloat(min(max(carOffsetX ?? 0, -30), 30)) }
+    var carDY: CGFloat { CGFloat(min(max(carOffsetY ?? 0, -30), 30)) }
+    var buttonDY: CGFloat { CGFloat(min(max(buttonOffsetY ?? 0, -20), 20)) }
+    var dataScaleValue: CGFloat { CGFloat(min(max(dataScale ?? 1, 0.8), 1.3)) }
+    var dataDX: CGFloat { CGFloat(min(max(dataOffsetX ?? 0, -20), 20)) }
+    var dataDY: CGFloat { CGFloat(min(max(dataOffsetY ?? 0, -20), 20)) }
 }
 
 extension CarSnapshot {

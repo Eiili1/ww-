@@ -164,6 +164,12 @@ struct WCarWidgetView: View {
     private func shows(_ key: String) -> Bool { cfg.shows(key) }
     private var carScale: CGFloat { cfg.carScaleValue }
     private var btnScale: CGFloat { cfg.buttonScaleValue }
+    private var carDX: CGFloat { cfg.carDX }
+    private var carDY: CGFloat { cfg.carDY }
+    private var btnDY: CGFloat { cfg.buttonDY }
+    private var dataScale: CGFloat { cfg.dataScaleValue }
+    private var dataDX: CGFloat { cfg.dataDX }
+    private var dataDY: CGFloat { cfg.dataDY }
     private var transparent: Bool { style == "transparent" }
     private var forceDark: Bool { style == "dark" }
     private var pending: Bool {
@@ -253,6 +259,7 @@ struct WCarWidgetView: View {
             if ready && shows("buttons") {
                 buttonRow
                     .frame(height: (isMedium ? 36 : 40) * btnScale)
+                    .offset(y: btnDY)
             } else if !ready {
                 Text("打开 W控车刷新车况后同步")
                     .font(.caption)
@@ -372,6 +379,8 @@ struct WCarWidgetView: View {
                         .lineLimit(1)
                 }
             }
+            .scaleEffect(dataScale, anchor: .leading)
+            .offset(x: dataDX, y: dataDY)
             .frame(width: isSmall ? 58 : nil, alignment: .leading)
             Spacer(minLength: 0)
             // 用户自制车图（3D 页皮肤/涂鸦保存，App Group）按车型优先
@@ -393,8 +402,8 @@ struct WCarWidgetView: View {
                     .frame(width: (isSmall ? 84 : (isMedium ? 146 : 160)) * carScale,
                            height: (isSmall ? 58 : (isMedium ? 73 : 64)) * carScale)
                     .scaleEffect(isSmall ? 88.0 / 84.0 : 1)
-                    .offset(x: isSmall ? 1 : (isMedium ? 5 : 0),
-                            y: isSmall ? 3 : (isMedium ? 4 : 5))
+                    .offset(x: (isSmall ? 1 : (isMedium ? 5 : 0)) + carDX,
+                            y: (isSmall ? 3 : (isMedium ? 4 : 5)) + carDY)
             }
         }
     }
@@ -617,6 +626,7 @@ struct WCarWidgetView: View {
                 : (darkBg ? CarFront45Image.front45Dark : CarFront45Image.front45)) {
             Image(uiImage: img).resizable().scaledToFit()
                 .frame(width: w * carScale, height: h * carScale)
+                .offset(x: carDX, y: carDY)
         }
     }
 
@@ -694,6 +704,8 @@ struct WCarWidgetView: View {
                             .foregroundColor(ink2).lineLimit(1)
                     }
                 }
+                .scaleEffect(dataScale, anchor: .leading)
+                .offset(x: dataDX, y: dataDY)
                 Spacer(minLength: 0)
                 carImg(w: 150, h: 62)
             }.frame(height: 64 * max(1, carScale * 0.92))
@@ -703,7 +715,7 @@ struct WCarWidgetView: View {
             if ready && shows("buttons") {
                 HStack(spacing: 10) {
                     ForEach(Array(buttonKeys.prefix(3)), id: \.self) { capsuleButton($0).id($0) }
-                }.frame(height: 36 * btnScale)
+                }.frame(height: 36 * btnScale).offset(y: btnDY)
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 9)
@@ -746,6 +758,8 @@ struct WCarWidgetView: View {
                             .foregroundColor(mint)
                     }
                 }.foregroundColor(ink).lineLimit(1)
+                .scaleEffect(dataScale, anchor: .leading)
+                .offset(x: dataDX, y: dataDY)
                 }
                 Spacer(minLength: 0)
                 HStack(alignment: .bottom, spacing: 4) {
@@ -811,6 +825,8 @@ struct WCarWidgetView: View {
                             .foregroundColor(ink2)
                     }
                 }.lineLimit(1)
+                .scaleEffect(dataScale, anchor: .leading)
+                .offset(x: dataDX, y: dataDY)
                 if shows("bar") { dottedBar(total: 168) }
                 Text(actionText != " " ? actionText
                      : (snap.charging == true ? "充电中"
@@ -827,7 +843,7 @@ struct WCarWidgetView: View {
                             Text("更新于 \(t.formatted(.dateTime.hour().minute()))")
                                 .font(.caption2).foregroundColor(ink2).lineLimit(1)
                         }
-                    }.frame(height: 32 * btnScale)
+                    }.frame(height: 32 * btnScale).offset(y: btnDY)
                 }
             }
             .padding(.leading, 14).padding(.vertical, 9).frame(width: 196, alignment: .leading)
@@ -879,35 +895,35 @@ struct WCarWidgetView: View {
             if shows("tire") {
             ZStack {
                 RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(Color(red: 0.10, green: 0.23, blue: 0.20))
+                    .fill(darkBg ? Color(red: 0.10, green: 0.23, blue: 0.20)
+                                 : Color(red: 0.90, green: 0.96, blue: 0.94))
                 VStack(spacing: 6) {
                     HStack {
                         tirePill(0); Spacer(); tirePill(1)
                     }
+                    // 胎压页同款俯视车图：跟车型切换、深浅自适应、
+                    // 位置自适应居中（车图大小/位置滑杆生效）
                     ZStack {
-                        RoundedRectangle(cornerRadius: 34, style: .continuous)
-                            .stroke(Color.white.opacity(0.55), lineWidth: 1.6)
-                            .frame(width: 74, height: 150)
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .fill(Color.white.opacity(0.10))
-                            .frame(width: 56, height: 74)
-                        VStack(spacing: 54) {
-                            RoundedRectangle(cornerRadius: 6)
-                                .fill(Color.white.opacity(0.16)).frame(width: 50, height: 20)
-                            RoundedRectangle(cornerRadius: 6)
-                                .fill(Color.white.opacity(0.16)).frame(width: 50, height: 20)
+                        if shows("car"),
+                           let img = CarTopImage.top(isT5: Prefs.isT5,
+                                                     dark: darkBg) {
+                            Image(uiImage: img).resizable().scaledToFit()
+                                .frame(width: 96 * carScale,
+                                       height: 200 * carScale)
+                                .offset(x: carDX, y: carDY)
                         }
                         VStack {
                             HStack { wheelMark(0); Spacer(); wheelMark(1) }
                             Spacer()
                             HStack { wheelMark(2); Spacer(); wheelMark(3) }
-                        }.frame(width: 86, height: 128)
-                    }.frame(height: 156)
+                        }.frame(width: 118, height: 168)
+                    }.frame(height: 204)
                     HStack {
                         tirePill(2); Spacer(); tirePill(3)
                     }
                     Text(tireAllNormal ? "胎压正常" : "胎压待确认")
-                        .font(.caption).foregroundColor(.white.opacity(0.85))
+                        .font(.caption)
+                        .foregroundColor(darkBg ? .white.opacity(0.85) : ink2)
                 }.padding(12)
             }.frame(width: 168)
             }
@@ -926,6 +942,8 @@ struct WCarWidgetView: View {
                             .foregroundColor(ink2)
                     }
                 }.lineLimit(1)
+                .scaleEffect(dataScale, anchor: .leading)
+                .offset(x: dataDX, y: dataDY)
                 if shows("status") {
                 statusCard(icon: snap.locked == true ? "lock.fill" : "lock.open.fill",
                            text: (snap.locked == true ? "已锁车" : "未锁车")
@@ -943,14 +961,19 @@ struct WCarWidgetView: View {
                 }
                 Spacer(minLength: 0)
                 if ready && shows("buttons") {
-                    HStack(spacing: 10) {
-                        capsuleButton("window", baseHeight: 40)
-                        capsuleButton("find", baseHeight: 40)
-                    }.frame(height: 40 * btnScale)
-                    HStack(spacing: 10) {
-                        capsuleButton("lock", baseHeight: 40)
-                        capsuleButton("ac", baseHeight: 40)
-                    }.frame(height: 40 * btnScale)
+                    // 右侧快捷按钮 2×2（按软件内自定义顺序取前 4 个）
+                    VStack(spacing: 10) {
+                        HStack(spacing: 10) {
+                            ForEach(Array(buttonKeys.prefix(2)), id: \.self) {
+                                capsuleButton($0, baseHeight: 40).id($0)
+                            }
+                        }.frame(height: 40 * btnScale)
+                        HStack(spacing: 10) {
+                            ForEach(Array(buttonKeys.dropFirst(2)), id: \.self) {
+                                capsuleButton($0, baseHeight: 40).id($0)
+                            }
+                        }.frame(height: 40 * btnScale)
+                    }.offset(y: btnDY)
                 }
             }
         }
@@ -1029,12 +1052,14 @@ struct WCarWidgetView: View {
                             .font(.caption2).foregroundColor(ink2).lineLimit(1)
                     }
                 }
+                .scaleEffect(dataScale, anchor: .leading)
+                .offset(x: dataDX, y: dataDY)
                 Spacer(minLength: 0)
                 if ready && shows("buttons") {
                     HStack(spacing: 8) {
                         button(for: "lock").frame(width: 40 * btnScale)
                         button(for: "ac").frame(width: 40 * btnScale)
-                    }.frame(height: 40 * btnScale)
+                    }.frame(height: 40 * btnScale).offset(y: btnDY)
                 }
             }
         }
