@@ -1871,8 +1871,12 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         guard let view else { return }
         let savedYaw = yaw, savedPitch = pitch, savedDistance = distance
         // 与主页默认图一致的左前 45°：相机在车头左前方，
-        // 车头朝画面左侧、露出左侧车身（yaw 取 π-0.72 镜像侧）
-        yaw = .pi - 0.72; pitch = 0.30; distance = 9.2
+        // 车头朝画面左侧、露出左侧车身（yaw 取 π-0.72 镜像侧）。
+        // 快照是竖屏画幅，横向视野窄：距离 9.2 时整车横向投影
+        // 超出快照宽度，车头车尾在快照里就被裁掉（主页等比
+        // 适配不裁切，裁的是快照本身）。拉远到 12.6 整车完整
+        // 入画且左右留边，抠图后再放大填画布不丢完整性。
+        yaw = .pi - 0.72; pitch = 0.30; distance = 12.6
         updateCamera()
         shadowNode.isHidden = true
         poolFront.isHidden = true
@@ -1911,7 +1915,8 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     }
 
     /// 抠好的车身居中放进 1320x700 横向透明画布（主页默认图
-    /// 660x350 的 2 倍），车身占宽约 94%，与默认图同框同比例
+    /// 660x350 的 2 倍），车身占宽约 86%、上下左右都留边距，
+    /// 主页/小组件显示时车头车尾不贴边不被裁
     private func landscapeCanvas(_ car: UIImage) -> UIImage {
         let canvas = CGSize(width: 1320, height: 700)
         let format = UIGraphicsImageRendererFormat()
@@ -1919,8 +1924,8 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         format.opaque = false
         return UIGraphicsImageRenderer(size: canvas, format: format)
             .image { _ in
-                let maxW = canvas.width * 0.94
-                let maxH = canvas.height * 0.92
+                let maxW = canvas.width * 0.86
+                let maxH = canvas.height * 0.84
                 let scale = min(maxW / car.size.width,
                                 maxH / car.size.height)
                 let w = car.size.width * scale
