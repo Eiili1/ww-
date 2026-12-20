@@ -3119,6 +3119,8 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.1.74", "2026-12-20",
+         "问题：Metal 首版实机白车变灰、漆面雪花噪点、玻璃破损感。查明三处：金属漆片扰动逐像素随机倾斜法线（原贴图经 mip 过滤只是细微闪烁），镜面高光被打成雪花；环境图烘焙背景近黑、采样 mip 按粗糙度平方取层过锐，金属漆面环境反射不足发灰；玻璃/灯罩单面剔除，部分面被裁掉显破损。改法：漆片扰动频率与强度压到细微量级且只扰动车漆本体不清漆层；环境采样改粗糙度线性取 mip（照 PMREM 口径）、去掉额外镜面压暗、烘焙背景抬亮补偿 PMREM 模糊扩散；半透明类改双面渲染。ACES 输入复核无误（曝光 0.98/0.6 原式）。原理：噪点来自法线噪声、发灰来自环境反射不足、破损来自面剔除，分别对症。其他功能未动。待实机确认。"),
         ("v1.1.73", "2026-12-20",
          "问题：v1.1.72 只把 CarMetalRenderer 类型改 fileprivate 还不够，编译仍报 CarMetalView.swift:1148——协调器是内部类，它的 renderer 属性默认内部可见，内部属性不能暴露 fileprivate 类型。改法：renderer 属性加 fileprivate；全文件扫同类，渲染器里的 frame（FrameUniforms 私有类型）和 materials（ClassDraw 私有类型）两个属性同样加 fileprivate，三处都在同文件内使用，不影响其他文件。原理：属性可见范围不能大于其类型的可见范围，属性和类型都收在文件内就对齐了。其他代码未动。待打包实机确认 Metal 渲染效果。"),
         ("v1.1.72", "2026-12-20",

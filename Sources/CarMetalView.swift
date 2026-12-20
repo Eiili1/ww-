@@ -165,14 +165,17 @@ fragment float4 carFragment(VOut in [[stage_in]],
     float ccRough = clamp(mat.params.w, 0.03, 1.0);
     float envInt = mat.params2.x;
 
-    // 金属漆片法线扰动（flake normalMap repeat28 scale .035 近似）
+    // 金属漆片法线扰动（flake normalMap repeat28 scale .035 近似）：
+    // 原贴图经 mip 过滤后只是细微闪烁，逐像素随机倾斜会成雪花噪点，
+    // 故频率与强度都压到细微量级，且只扰动车漆本体、不扰动清漆层
+    float3 Ncc = N;
     if (mat.flags.y > 0.5) {
-        float2 cell = floor(in.uv * 28.0 * 64.0);
+        float2 cell = floor(in.uv * 28.0 * 12.0);
         float2 jitter = float2(hash21(cell), hash21(cell + 17.0)) - 0.5;
         float3 up = abs(N.y) < 0.9 ? float3(0, 1, 0) : float3(1, 0, 0);
         float3 T = normalize(cross(up, N));
         float3 B = cross(N, T);
-        N = normalize(N + (T * jitter.x + B * jitter.y) * 0.07);
+        N = normalize(N + (T * jitter.x + B * jitter.y) * 0.012);
         ndv = saturate(dot(N, V));
     }
 
@@ -213,11 +216,13 @@ fragment float4 carFragment(VOut in [[stage_in]],
         float3 kd = (1.0 - F) * (1.0 - metal);
         color += (kd * diffuse / 3.14159265 + spec) * lc * ndl;
         if (clearcoat > 0.001) {
-            float Dc = ggxD(ccRough, ndh);
-            float Gc = smithG(ccRough, ndv, ndl);
+            float ndhC = saturate(dot(Ncc, H));
+            float ndvC = saturate(dot(Ncc, V));
+            float Dc = ggxD(ccRough, ndhC);
+            float Gc = smithG(ccRough, ndvC, ndl);
             float Fc = 0.04 + 0.96 * pow(1.0 - vdh, 5.0);
             color += clearcoat * Dc * Gc * Fc
-                   / max(4.0 * ndv * ndl, 1e-4) * lc * ndl;
+                   / max(4.0 * ndvC * ndl, 1e-4) * lc * ndl;
         }
     }
 
@@ -227,14 +232,13 @@ fragment float4 carFragment(VOut in [[stage_in]],
     color += diffuse * irradiance * envInt;
     float3 R = reflect(-V, N);
     float3 radiance = envSample(env, envSampler, R,
-                                rough * rough * maxLod);
+                                rough * maxLod);
     float3 Fenv = F0 + (max(float3(1.0 - rough), F0) - F0)
                 * pow(1.0 - ndv, 5.0);
-    float specOcc = saturate((1.0 - rough) * 1.15);
-    color += radiance * Fenv * envInt * specOcc;
+    color += radiance * Fenv * envInt;
     if (clearcoat > 0.001) {
-        float3 ccRad = envSample(env, envSampler, R,
-                                 ccRough * ccRough * maxLod);
+        float3 ccRad = envSample(env, envSampler, reflect(-V, Ncc),
+                                 ccRough * maxLod);
         float Fcc = 0.04 + 0.96 * pow(1.0 - ndv, 5.0);
         color += clearcoat * ccRad * Fcc * envInt;
     }
@@ -349,7 +353,7 @@ private enum LightboxBake {
         let bg: UInt32
         switch env {
         case .studio:
-            bg = 0x0B0E16
+            bg = 0x2B3446
             boxes = [
                 (14, 1.8, (0, 8.2, 0), (pi / 2, 0, 0), 0xFFFFFF, 2.5),
                 (12, 0.9, (0, 7.6, -4.8), (pi / 2.3, 0, 0), 0xE8F0FF, 2.0),
@@ -360,7 +364,7 @@ private enum LightboxBake {
                 (10, 0.9, (0, 2.2, 9.8), (0, pi, 0), 0xDBE4FF, 1.4),
             ]
         case .cyber:
-            bg = 0x050611
+            bg = 0x141A2E
             boxes = [
                 (14, 1.1, (0, 8.2, 0), (pi / 2, 0, 0), 0xDCEAFF, 2.0),
                 (14, 1.4, (-8.5, 2.8, 0), (0, pi / 2, 0), 0x00F1FF, 2.9),
@@ -369,7 +373,7 @@ private enum LightboxBake {
                 (10, 1, (0, 2.5, 9.5), (0, pi, 0), 0xFF4D6D, 2.2),
             ]
         case .sunset:
-            bg = 0x1A101B
+            bg = 0x33222C
             boxes = [
                 (18, 4.5, (0, 8.5, 0), (pi / 2, 0, 0), 0x7288FF, 1.6),
                 (18, 2.4, (-9, 2.6, -4), (0, pi / 3, 0), 0xFF9A3D, 3.2),
@@ -555,7 +559,7 @@ private func classMaterials(cfg: CarSceneConfig, isT5: Bool,
         ClassDraw(material: m, transparent: false, doubleSided: double)
     }
     func trans(_ m: MaterialUniforms) -> ClassDraw {
-        ClassDraw(material: m, transparent: true, doubleSided: false)
+        ClassDraw(material: m, transparent: true, doubleSided: true)
     }
     return [
         0: opaque(paintMat, double: true),
