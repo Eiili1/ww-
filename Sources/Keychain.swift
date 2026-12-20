@@ -223,13 +223,15 @@ enum Prefs {
         get { SharedStore.string("enable3D") != "0" }
         set { SharedStore.setString(newValue ? "1" : "0", for: "enable3D") }
     }
-    /// 充电特效款式：curtain=竖线光帘（默认）/ aurora=五段光影，记住选择。
-    /// 点阵地面（dots）已由光帘替换、剪影扫光（silhouette）早已取消，
-    /// 旧存值读到自动迁移：silhouette→aurora，其余（含 dots/未存）→curtain。
+    /// 充电特效款式：poster=底图叠字（默认，Gemini 方案一试行）/
+    /// curtain=竖线光帘 / aurora=五段光影，记住选择。
+    /// 旧存值 curtain 迁移到 poster 先试底图叠字（可在充电页切回），
+    /// aurora 保持，silhouette→aurora，dots/未存→poster。
     static var chargeFxStyle: String {
         get { let v = SharedStore.string("chargeFxStyle")
-              return (v == "aurora" || v == "silhouette") ? "aurora" : "curtain" }
-        set { SharedStore.setString(newValue, for: "chargeFxStyle") }
+              if v == "poster" || v == "curtain2" { return v == "poster" ? "poster" : "curtain" }
+              return (v == "aurora" || v == "silhouette") ? "aurora" : "poster" }
+        set { SharedStore.setString(newValue == "curtain" ? "curtain2" : newValue, for: "chargeFxStyle") }
     }
     static var plate: String {
         get { SharedStore.string("plate") }

@@ -1816,7 +1816,18 @@ struct ChargePage: View {
         }
         .background {
             // 竖线光帘（默认，照 Gemini 效果图）/ 五段光影（整页按电量变色）
-            if fxStyle == "curtain" {
+            if fxStyle == "poster" {
+                // 底图叠字（Gemini 方案一）：静态场景底图整幅打底
+                // （光柱/车/地面倒影都在图里），续航/百分比/倒影
+                // 是上层动态文字，数字切换只重绘文字、不卡顿；
+                // 底图下方渐隐进光帘底，整页仍全覆盖
+                ZStack(alignment: .top) {
+                    ChargeCurtainBg(soc: displaySoc, active: fxOn)
+                    ChargePosterBg(charging: state.car?.charging == true,
+                                   plugged: state.car?.plugged == true,
+                                   demo: chargeDemo)
+                }.ignoresSafeArea()
+            } else if (fxStyle == "curtain" || fxStyle == "poster") {
                 // 光帘款未充电也在（代码 idle 光柱 opacity .45 不呼吸），与场景车图同底
                 ChargeCurtainBg(soc: displaySoc, active: fxOn).ignoresSafeArea()
             } else if fxOn {
@@ -1879,10 +1890,12 @@ struct ChargeContentView: View {
         // 百分比行右侧车图（覆盖层，不占布局），v1.2.6 舞台
         // 218×122 靠右、与百分比同行，不再放大压百分号；
         // 车图下方不叠黑色地面阴影，图内倒影保留、边缘羽化
+        if !(fxStyle == "poster" && !Prefs.isT5) {
         ChargeCarAnim(charging: car.charging == true, plugged: car.plugged == true,
                           soc: displaySoc, fxOn: fxOn, fxStyle: fxStyle, demo: demo)
             .padding(.top, fxOn ? 58 : 48)
             .offset(x: 10)
+        }
         }
         .onAppear { startLiveRefresh(); syncDemoTask() }
         .onDisappear { liveTask?.cancel(); liveTask = nil
@@ -1930,7 +1943,7 @@ struct ChargeContentView: View {
         let charging = car.charging == true
         let stageAccent = ChargeStage.accent(soc: displaySoc, scheme: scheme)
         let socColor: Color = !fxOn ? Theme.ink
-            : fxStyle == "curtain"
+            : (fxStyle == "curtain" || fxStyle == "poster")
                 ? (scheme == .dark ? .white : Color(red: 0.02, green: 0.52, blue: 1.0))
                 : stageAccent
         return VStack(alignment: .leading, spacing: 8) {
@@ -1959,7 +1972,7 @@ struct ChargeContentView: View {
                 ZStack(alignment: .leading) {
                     Capsule().fill(Theme.ink3.opacity(0.18)).frame(width: 168, height: 3)
                     Capsule().fill(LinearGradient(
-                        colors: fxStyle == "curtain"
+                        colors: (fxStyle == "curtain" || fxStyle == "poster")
                             ? [Color(red: 0.05, green: 0.55, blue: 1.0),
                                Color(red: 0.35, green: 0.85, blue: 1.0)]
                             : [stageAccent, stageAccent.opacity(0.55)],
@@ -2012,7 +2025,7 @@ struct ChargeContentView: View {
                 }
                 .foregroundColor(socColor)
                 .shadow(color: scheme == .dark
-                        ? (fxStyle == "curtain"
+                        ? ((fxStyle == "curtain" || fxStyle == "poster")
                            ? Color(red: 0.35, green: 0.75, blue: 1.0)
                            : stageAccent).opacity(fxOn ? 0.45 : 0.22) : .clear,
                         radius: 12)
@@ -2055,14 +2068,14 @@ struct ChargeContentView: View {
         HStack(spacing: 10) {
             Text("充电特效").font(.subheadline).foregroundColor(Theme.ink3)
             HStack(spacing: 3) {
-                ForEach([("curtain", "竖线光帘"), ("aurora", "五段光影")], id: \.0) { tag, label in
+                ForEach([("poster", "底图叠字"), ("curtain", "竖线光帘"), ("aurora", "五段光影")], id: \.0) { tag, label in
                     Button(label) {
                         fxStyle = tag; Prefs.chargeFxStyle = tag
                     }
                     .font(.subheadline.weight(fxStyle == tag ? .semibold : .regular))
                     .foregroundColor(fxStyle == tag ? .white : Theme.ink3)
-                    .padding(.horizontal, 14).padding(.vertical, 7)
-                    .liquidGlassCapsule(tint: tag == "curtain"
+                    .padding(.horizontal, 10).padding(.vertical, 7)
+                    .liquidGlassCapsule(tint: tag != "aurora"
                                     ? Color(red: 0.05, green: 0.55, blue: 1.0)
                                     : ChargeStage.accent(soc: displaySoc, scheme: scheme),
                         interactive: true, enabled: fxStyle == tag)
@@ -2086,7 +2099,7 @@ struct ChargeContentView: View {
         // v1.2.6 配色：光帘款强调色与光柱同色电蓝（曲线/端点/
         // 图标/小格一起），未充电也电蓝不跟绿打架；五段款跟
         // 电量段色，未充电薄荷绿
-        let accent = fxStyle == "curtain"
+        let accent = (fxStyle == "curtain" || fxStyle == "poster")
             ? ChargeCurtainBg.accent(scheme: scheme)
             : !charging ? Theme.mint
             : ChargeStage.accent(soc: displaySoc, scheme: scheme)
@@ -2380,7 +2393,7 @@ struct ChargeCarAnim: View {
     /// （ChargeCurtainBg 两车型共用、全页覆盖），同舞台 218×122、
     /// 同倒影口径，无矩形底、无黑色阴影块，深浅色自动跟随页面。
     private var sceneImg: UIImage? {
-        guard fxStyle == "curtain", !Prefs.isT5 else { return nil }
+        guard (fxStyle == "curtain" || fxStyle == "poster"), !Prefs.isT5 else { return nil }
         let on = fxOn || plugged
         if on { return scheme == .dark ? CarCurtainImages.chargingDark
                                        : CarCurtainImages.chargingLight }
@@ -2445,6 +2458,49 @@ struct ChargeCarAnim: View {
             }
         }
         .animation(.easeInOut(duration: 0.35), value: variantKey)
+        .allowsHitTesting(false)
+    }
+}
+
+/// 底图叠字底图层：S5 用 4 张场景图（充电/未充电 × 深浅）
+/// 整幅铺满页宽打底，车/光柱/地面倒影都在图里，上层只叠
+/// 动态文字；底部渐隐进光帘底，不留矩形边/黑长方形。
+/// T5 无场景图，底图层为空（透明 T5 车图仍走 ChargeCarAnim
+/// 压光帘底，口径不变、不串 S5 图）。
+struct ChargePosterBg: View {
+    @Environment(\.colorScheme) private var scheme
+    var charging: Bool
+    var plugged: Bool
+    var demo: Bool
+    private var img: UIImage? {
+        guard !Prefs.isT5 else { return nil }
+        let on = charging || plugged || demo
+        if on { return scheme == .dark ? CarCurtainImages.chargingDark
+                                       : CarCurtainImages.chargingLight }
+        return scheme == .dark ? CarCurtainImages.idleDark
+                               : CarCurtainImages.idleLight
+    }
+    var body: some View {
+        GeometryReader { geo in
+            if let img {
+                Image(uiImage: img).resizable()
+                    .aspectRatio(contentMode: .fill)
+                    .frame(width: geo.size.width, height: 360)
+                    .clipped()
+                    .brightness((charging || plugged || demo)
+                                ? (scheme == .dark ? -0.08 : -0.05) : 0)
+                    .saturation((charging || plugged || demo) ? 0.88 : 1)
+                    .mask(LinearGradient(stops: [
+                                .init(color: .black, location: 0),
+                                .init(color: .black, location: 0.72),
+                                .init(color: .clear, location: 1)],
+                                startPoint: .top, endPoint: .bottom))
+                    .offset(y: 64)
+                    .id("poster-\(charging || plugged || demo)-\(scheme == .dark)")
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.35), value: charging || plugged || demo)
         .allowsHitTesting(false)
     }
 }
@@ -3506,6 +3562,8 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.3.5", "2026-12-20",
+         "充电页底图叠字试行（Gemini 方案一）。问题：纯代码画光柱/车/地面与效果图差距大，几版都达不到。改法：新增「底图叠字」特效并设默认——S5 用 4 张场景图（充电/未充电×深浅）整幅铺满页宽打底，光柱/车/地面倒影都在图里，续航/百分比/倒影是上层动态文字；底图底部渐隐进光帘底，整页仍全覆盖、无黑长方形。竖线光帘/五段光影保留可切回并记住。T5 无场景图不硬凑，仍透明 T5 车图压光帘底、不串 S5 图。原理：静态底图只画一次，电量数字切换只重绘上层文字，不卡顿；真充电/演示/深浅色自动切对应底图。待实机确认：底图与文字位置对齐、百分比不被车盖住、数字切换流畅、深浅色与充电/未充电四态都对。"),
         ("v1.3.4", "2026-12-20",
          "充电页 T5 同步。问题：充电页恢复 v1.2.6 时只核了 S5，T5 车友打开怕还是旧样子/串 S5 图。改法：T5 与 S5 同版式同特效——整页光帘全覆盖、百分比倒影、功率卡完全共用，只换 T5 自家车图（未插枪 T5 侧面图，充电/已插枪/演示 T5 带桩图，深浅色跟随页面）；T5 没有 S5 那套场景图，改透明车图直接压整页光帘，同舞台 218×122、贴胎底翻转倒影渐隐，无矩形底、无黑色阴影；任一 T5 图缺失只在 T5 两图间回退，绝不回退 S5 图。原理：背景/页眉/卡片本就是两车型共用代码，车型差异只在车图取图一处，收口后不会串图。其他功能未动。待实机确认：T5 充电/未充电/演示、深浅色、光帘/五段车图都是 T5 且倒影正常，充电整页光帘全覆盖、无黑阴影。"),
         ("v1.3.3", "2026-12-20",
