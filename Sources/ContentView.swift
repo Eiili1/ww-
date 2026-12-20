@@ -1865,6 +1865,19 @@ struct ChargeContentView: View {
     }
     var body: some View {
         ZStack(alignment: .topTrailing) {
+        // 左右地面阴影同长同模糊（百分比脚下与车轮下同一纵向范围，
+        // Yard 反馈左右柔光长短不一致）：两块椭圆同高 26、同 blur 16，
+        // 中心同在百分比基线/轮底一线，倒影落在同一镜面地面上
+        ZStack(alignment: .topLeading) {
+            Ellipse().fill(Color.black.opacity(scheme == .dark ? 0.55 : 0.18))
+                .frame(width: 185, height: 26).blur(radius: 16)
+            Ellipse().fill(Color.black.opacity(scheme == .dark ? 0.55 : 0.18))
+                .frame(width: 310, height: 26).blur(radius: 16)
+                .offset(x: 105)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, 156)
+        .allowsHitTesting(false)
         VStack(alignment: .leading, spacing: 8) {
             // 两款特效共用同一页眉布局/字号（续航34+电量74+进度线+倒影，Gemini 参数），
             // 切换只换背景与强调色，画面比例不再跳（Yard 反馈）
@@ -1880,8 +1893,8 @@ struct ChargeContentView: View {
                           soc: displaySoc, fxOn: fxOn, fxStyle: fxStyle, demo: demo)
             // 车图舞台两款同位置同尺寸（Gemini car 74%/max310 的手机等比）：
             // 放大靠右、车头与百分号重叠，车尾探右缘
-            .padding(.top, 44)
-            .offset(x: 2)
+            .padding(.top, 16)
+            .offset(x: 18)
             .zIndex(1)
         }
         .onAppear { startLiveRefresh(); syncDemoTask() }
@@ -2000,55 +2013,58 @@ struct ChargeContentView: View {
                 Text("电量 · \(car.plugged == true ? "已插枪未充电" : "未充电")")
                     .font(.subheadline).foregroundColor(Theme.ink3)
             }
-            // 大电量 + 镜像倒影（Gemini 参数：74pt/900/-0.045em，白芯+
-            // 内光晕 rgba(168,224,255,.92) r10 + 外光晕 rgba(24,148,255,.62) r28；
-            // Swift shadow 半径约为 CSS blur 的一半观感，取 6/16 防糊字）
+            // 大电量 + 镜像倒影（照参考图实测：百分比与车同高、脚与
+            // 轮子踩同一地面线，像立在镜面地面上）：SF 细体 80pt regular、
+            // % 与数字同字号同基线（旧版 74pt black + % 28pt 又粗又矮，
+            // 与参考图细体大 % 完全两样）；白芯+大半径低透明柔光
+            // （内晕 r10/外晕 r26，旧版 r6/r16 硬边发光）；倒影长而透——
+            // 高约字高 0.8、钢蓝染色、blur 2.6、透明度充电 .45/未充 .32
+            // 向下渐隐进地面（旧版只露 38pt 又亮又实）
             ZStack(alignment: .topLeading) {
-                HStack(alignment: .firstTextBaseline, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: 1) {
                     Text(intText(displaySoc))
-                        .font(.system(size: 74, weight: .black))
-                        .tracking(-3.3)
+                        .font(.system(size: 80, weight: .regular))
+                        .tracking(-2)
                         .contentTransition(.numericText())
-                    Text("%").font(.system(size: 28, weight: .bold))
+                    Text("%").font(.system(size: 80, weight: .regular))
                 }
                 .foregroundColor(socColor)
                 .shadow(color: scheme == .dark
                         ? (fxStyle == "curtain"
-                           ? Color(red: 168/255, green: 224/255, blue: 1.0)
-                           : stageAccent).opacity(fxOn ? 0.92 : 0.50) : .clear,
-                        radius: 6)
+                           ? Color(red: 170/255, green: 225/255, blue: 1.0)
+                           : stageAccent).opacity(fxOn ? 0.55 : 0.30) : .clear,
+                        radius: 10)
                 .shadow(color: scheme == .dark
                         ? (fxStyle == "curtain"
-                           ? Color(red: 24/255, green: 148/255, blue: 1.0)
-                           : stageAccent).opacity(fxOn ? 0.62 : 0.34) : .clear,
-                        radius: 16)
-                HStack(alignment: .firstTextBaseline, spacing: 2) {
+                           ? Color(red: 35/255, green: 135/255, blue: 1.0)
+                           : stageAccent).opacity(fxOn ? 0.38 : 0.20) : .clear,
+                        radius: 26)
+                HStack(alignment: .firstTextBaseline, spacing: 1) {
                     Text(intText(displaySoc))
-                        .font(.system(size: 74, weight: .black))
-                        .tracking(-3.3)
-                    Text("%").font(.system(size: 28, weight: .bold))
+                        .font(.system(size: 80, weight: .regular))
+                        .tracking(-2)
+                    Text("%").font(.system(size: 80, weight: .regular))
                 }
-                .foregroundColor(socColor)
-                // 倒影（Gemini mirror：gap2/blur1.8/opacity 充电.62 未充.46/
-                // 遮罩 .92→.28@58%→透明@92%）：74pt 字盒高约88、基线约70，
-                // 翻转基线在盒内约18处，整盒 offset54 使倒影基线贴大字
-                // 基线+2 间隙，向下完整展开约38pt 渐隐，百分号倒影一并露出。
+                .foregroundColor(scheme == .dark
+                    ? Color(red: 150/255, green: 205/255, blue: 245/255) : socColor)
+                // 80pt 字盒高约95、基线约76，翻转基线在盒内约19处，
+                // 整盒 offset58 使倒影基线贴大字基线+1，向下展开约58pt
                 .scaleEffect(x: 1, y: -1)
-                .blur(radius: 1.8)
-                .opacity(scheme == .dark ? (fxOn ? 0.62 : 0.46) : (fxOn ? 0.30 : 0.22))
+                .blur(radius: 2.6)
+                .opacity(scheme == .dark ? (fxOn ? 0.45 : 0.32) : (fxOn ? 0.22 : 0.16))
                 .mask(LinearGradient(stops: [
                             .init(color: .clear, location: 0),
-                            .init(color: .black.opacity(0.92), location: 0.20),
-                            .init(color: .black.opacity(0.28), location: 0.45),
-                            .init(color: .clear, location: 0.60)],
+                            .init(color: .black.opacity(0.85), location: 0.22),
+                            .init(color: .black.opacity(0.38), location: 0.48),
+                            .init(color: .clear, location: 0.72)],
                             startPoint: .top, endPoint: .bottom))
-                .frame(height: 56, alignment: .top).clipped()
-                .offset(y: 54)
+                .frame(height: 72, alignment: .top).clipped()
+                .offset(y: 58)
                 .allowsHitTesting(false)
             }
             .padding(.top, 2)
             // 给倒影留出高度完整露出，不被下方控件盖住
-            .frame(height: 112, alignment: .top)
+            .frame(height: 136, alignment: .top)
         }
         .alert("暂无远程停止充电", isPresented: $showStopChargeNote) {
             Button("知道了", role: .cancel) {}
@@ -2398,7 +2414,7 @@ struct ChargeCarAnim: View {
                 // ChargeCurtainBg 实测参数），再四向羽化边缘：顶部/左侧
                 // 大羽化让图内光柱渐隐进页面光柱；底部只羽化最后
                 // 一小截，图内地面倒影完整保留，不再留矩形边
-                let w: CGFloat = soc >= 99.5 ? 238 : 282
+                let w: CGFloat = soc >= 99.5 ? 262 : 302
                 Image(uiImage: scene).resizable().aspectRatio(contentMode: .fill)
                     .frame(width: w, height: w * 9.5 / 16)
                     .clipped()
@@ -2426,7 +2442,7 @@ struct ChargeCarAnim: View {
             } else if let img {
                 // 五段/T5 透明侧面图放进与场景图同一舞台（282×167，
                 // 100% 时 238），胎底落点与场景图一致，切换特效车不跳
-                let w: CGFloat = soc >= 99.5 ? 238 : 282
+                let w: CGFloat = soc >= 99.5 ? 262 : 302
                 VStack(spacing: 0) {
                     Image(uiImage: img).resizable().aspectRatio(contentMode: .fit)
                         .frame(width: w, height: w * 9.5 / 16 * 0.78, alignment: .bottom)
@@ -3499,6 +3515,8 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.2.9", "2026-12-20",
+         "充电页百分比照参考图重做（实机版）。问题：预览图几版都达不到参考图——百分比字体不对、没有与车模重合、倒影不对，左右阴影柔光长短不一致，百分号下面被挡住又漏一点。查明：实机旧版是 74pt 粗黑体+百分号只有 28pt，参考图是细体大字、百分号与数字同高同基线，百分比顶与车顶齐平、脚与轮子踩同一条地面线，像立在镜面地面上。改法：一、百分比改 SF 细体 80pt regular、百分号同字号同基线，白芯+大半径低透明双层柔光（内晕 r10/外晕 r26，旧版 r6/r16 硬边发光）。二、倒影改长而透：高约字高八成、钢蓝染色、模糊加大、透明度降到充电 .45/未充 .32 向下渐隐进地面（旧版只露一截又亮又实）。三、车图放大到 302pt 并左移上移，左前轮正落在百分号下圆位置完整挡住、下面不再漏，车图在上层不透明遮挡。四、百分比脚下与车轮下两块地面阴影统一同高同模糊、中心同在基线一线，左右柔光长短一致。原理：预览用的是 Noto 字体且是修图，实机 SF 系统字体字形本就更接近参考图；同高同基线+接触阴影+长透倒影三件套做出立在地面上的立体感。其他功能未动。待实机确认：百分比细体与车同高、柔光不硬、倒影长透舒服、左前轮挡完百分号不漏、左右阴影同长、整页一屏不压导航栏。"),
         ("v1.2.8", "2026-12-20",
          "充电页照 Gemini HTML 参数移植（光帘款，五段光影保留）。问题：上一版光柱铺满全页、百分比 64pt 与车图分开、功率卡整卡发蓝，与 Gemini 参考图（光柱只右上、大百分比发光与车重叠、深色卡）对不上，预览图也达不到参考效果。改法逐项对参数：一、光柱只右上——左44%起宽56%、页顶约360pt 内纵向渐隐（1→.72@55%→透明@82%），条纹2pt+间隙13pt，核心色 rgba(64,178,255,.34)，横向遮罩透明→.55@18%→全@52%，呼吸照 rAF sin(t*2.1) 充电 alpha .55→1、未充电 .32 静止不跳亮，底色 #05080f；底部不再有光柱覆盖（推翻 v1.2.3 全页覆盖，照参考图）。二、百分比 74pt/900/字距-3.3，白芯+内光晕 rgba(168,224,255,.92)+外光晕 rgba(24,148,255,.62) 双层辉光，百分号 28pt；倒影完整镜像贴基线+2 间隙、模糊1.8、透明度充电.62/未充.46、遮罩 .92→.28@58%→透明@92%。三、车图放大到 282pt（100% 时238，Gemini 74%/max310 手机等比）、宽高比16:9.5，车头压住百分号右端重叠，四向羽化加宽（顶/左长羽化融光柱、右/底短羽化），地面倒影充电线保留。四、功率卡改深色实卡 #0e141f/圆角22/边框白8%/内边距16，数据小格抬升色 #141d2c 不再染色，曲线改 Gemini 绿 #22c58b/线宽2.8/面积.30渐隐。原理：CSS 变量逐项换算 SwiftUI 数值（shadow 半径取 CSS blur 约一半防糊字、舞台76%高换算页顶360pt），布局只改光帘款头部与卡片，五段款共用同一头部/车图舞台、背景与段色不变。浅色模式 Gemini 无对应参数，按同版式适配（浅底、光柱压淡、百分比蓝字、卡片白卡、曲线压深绿）。其他功能未动。待实机确认：光柱只右上且疏密对、百分比光晕与倒影完整、车头与百分号重叠自然无黑块、深色卡不抢字、整页一屏放下不压导航栏。"),
         ("v1.2.7", "2026-12-20",
