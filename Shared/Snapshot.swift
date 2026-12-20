@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 
 /// App 与小组件共享的车况快照（App Group）
 struct CarSnapshot: Codable, Equatable {
@@ -145,6 +146,8 @@ struct WidgetSizeConfig: Codable, Equatable {
     var dataScale: Double?
     var dataOffsetX: Double?
     var dataOffsetY: Double?
+    /// 电量字体粗细 0细/1常规/2中等/3半粗/4粗/5特粗，nil=3（原半粗）
+    var socWeight: Int?
 
     func shows(_ key: String) -> Bool { show?[key] ?? true }
     var carScaleValue: CGFloat { CGFloat(min(max(carScale ?? 1, 0.7), 1.25)) }
@@ -155,6 +158,10 @@ struct WidgetSizeConfig: Codable, Equatable {
     var dataScaleValue: CGFloat { CGFloat(min(max(dataScale ?? 1, 0.8), 1.3)) }
     var dataDX: CGFloat { CGFloat(min(max(dataOffsetX ?? 0, -20), 20)) }
     var dataDY: CGFloat { CGFloat(min(max(dataOffsetY ?? 0, -20), 20)) }
+    var socWeightValue: Int { min(max(socWeight ?? 3, 0), 5) }
+    var socFontWeight: Font.Weight {
+        [.light, .regular, .medium, .semibold, .bold, .heavy][socWeightValue]
+    }
 }
 
 extension CarSnapshot {

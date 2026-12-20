@@ -1806,7 +1806,6 @@ struct ChargePage: View {
             VStack(alignment: .leading, spacing: 16) {
                 if let car = state.car {
                     ChargeContentView(car: car, demo: $chargeDemo, fxStyle: $fxStyle, demoSoc: $demoSoc,
-                                      bigFont: geo.size.height < 640 ? 34 : 40,
                                       chartHeight: geo.size.height < 640 ? 76 : 96)
                 } else {
                     Text("暂无数据，点右上角刷新。").foregroundColor(Theme.ink3).padding(.top, 40)
@@ -1850,7 +1849,6 @@ struct ChargeContentView: View {
     @Binding var demo: Bool
     @Binding var fxStyle: String  // curtain=竖线光帘（默认）/ aurora=五段光影（旧 dots/silhouette 已在 Prefs 迁移）
     @Binding var demoSoc: Double  // 演示电量 10→100（仅演示且未真充电时用）
-    var bigFont: CGFloat = 40     // 一页放下：大数字压缩（原 56）
     var chartHeight: CGFloat = 96
     @State private var demoTask: Task<Void, Never>?
     /// 特效是否开启：真充电，或手动开演示（演示只演动画，状态文案仍如实显示未充电）
@@ -1868,17 +1866,11 @@ struct ChargeContentView: View {
     var body: some View {
         ZStack(alignment: .topTrailing) {
         VStack(alignment: .leading, spacing: 10) {
-            if fxStyle == "curtain" {
-                curtainHeader(car)   // 照整页预览图：续航+充电信息+进度线+大电量+倒影
-            } else {
-                chargeBig(icon: "gauge.medium", value: intText(displayRange), unit: "km",
-                          caption: "续航里程 · 总里程 \(intText(car.odoKm)) km")
-                chargeSocBig(car)
-            }
+            // 两款特效共用同一页眉布局/字号（续航34+电量64+进度线+倒影），
+            // 切换只换背景与强调色，画面比例不再跳（Yard 反馈）
+            chargeHeader(car)
             chargeFxControls
-            if fxStyle == "curtain" {
-                Text("充电功率曲线").font(.subheadline).foregroundColor(Theme.ink3)
-            }
+            Text("充电功率曲线").font(.subheadline).foregroundColor(Theme.ink3)
             // 功率曲线+充电数据合并一张卡：一页看完，不用上下滑动找
             chargeMergedCard(car, fx: fxOn)
         }
@@ -1887,9 +1879,9 @@ struct ChargeContentView: View {
         // 100% 三位数比两位数宽一截，车图按电量收窄让位，免得盖住百分号
         ChargeCarAnim(charging: car.charging == true, plugged: car.plugged == true,
                           soc: displaySoc, fxOn: fxOn, fxStyle: fxStyle, demo: demo)
-            // 光帘场景图跨续航/电量两行右侧；旧侧面图与百分比同高
-            .padding(.top, fxStyle == "curtain" && !Prefs.isT5 ? 64 : 76)
-            .offset(x: fxStyle == "curtain" && !Prefs.isT5 ? 14 : 0)  // 车尾/充电线探到右缘，与预览一致
+            // 车图舞台两款同位置同尺寸：跨续航/电量两行右侧，车尾探右缘
+            .padding(.top, 64)
+            .offset(x: 14)
         }
         .onAppear { startLiveRefresh(); syncDemoTask() }
         .onDisappear { liveTask?.cancel(); liveTask = nil
@@ -1929,15 +1921,17 @@ struct ChargeContentView: View {
             }
         }
     }
-    /// 光帘款页眉，照整页预览图 1:1：续航 34pt + 右侧充电信息两行 +
+    /// 充电页眉（光帘/五段共用，照整页预览图 1:1）：续航 34pt + 右侧充电信息两行 +
     /// 蓝色电量进度线 + 停止充电/设置小钮（充电时）；电量 64pt 大字
     /// （充电深色白字蓝辉光/浅色蓝字，未充电灰字）+ 下方镜像倒影。
     /// 停止充电没有核实过的远程指令，点按如实说明不假装；设置打开充电上限菜单。
-    private func curtainHeader(_ car: CarState) -> some View {
+    private func chargeHeader(_ car: CarState) -> some View {
         let charging = car.charging == true
-        let socColor: Color = fxOn
-            ? (scheme == .dark ? .white : Color(red: 0.02, green: 0.52, blue: 1.0))
-            : Theme.ink
+        let stageAccent = ChargeStage.accent(soc: displaySoc, scheme: scheme)
+        let socColor: Color = !fxOn ? Theme.ink
+            : fxStyle == "curtain"
+                ? (scheme == .dark ? .white : Color(red: 0.02, green: 0.52, blue: 1.0))
+                : stageAccent
         return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 14) {
                 HStack(alignment: .firstTextBaseline, spacing: 3) {
@@ -1964,8 +1958,10 @@ struct ChargeContentView: View {
                 ZStack(alignment: .leading) {
                     Capsule().fill(Theme.ink3.opacity(0.18)).frame(width: 168, height: 3)
                     Capsule().fill(LinearGradient(
-                        colors: [Color(red: 0.05, green: 0.55, blue: 1.0),
-                                 Color(red: 0.35, green: 0.85, blue: 1.0)],
+                        colors: fxStyle == "curtain"
+                            ? [Color(red: 0.05, green: 0.55, blue: 1.0),
+                               Color(red: 0.35, green: 0.85, blue: 1.0)]
+                            : [stageAccent, stageAccent.opacity(0.55)],
                         startPoint: .leading, endPoint: .trailing))
                         .frame(width: 168 * min(max(displaySoc, 0), 100) / 100, height: 3)
                 }
@@ -2005,7 +2001,9 @@ struct ChargeContentView: View {
                 }
                 .foregroundColor(socColor)
                 .shadow(color: fxOn && scheme == .dark
-                        ? Color(red: 0.25, green: 0.65, blue: 1.0).opacity(0.75) : .clear,
+                        ? (fxStyle == "curtain"
+                           ? Color(red: 0.25, green: 0.65, blue: 1.0)
+                           : stageAccent).opacity(0.75) : .clear,
                         radius: 14)
                 HStack(alignment: .firstTextBaseline, spacing: 2) {
                     Text(intText(displaySoc))
@@ -2034,55 +2032,6 @@ struct ChargeContentView: View {
             Text("云端没有核实过的停止充电指令，软件不下发猜测编码。需要停充请在车机或充电桩上操作。")
         }
     }
-    private func chargeBig(icon: String, value: String, unit: String,
-                           caption: String) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: icon)
-                .font(.system(size: 20, weight: .light))
-                .foregroundColor(Theme.ink2)
-                .frame(width: 30).padding(.top, 10)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text(value).font(.system(size: bigFont, weight: .bold))
-                        .contentTransition(.numericText())
-                        .animation(.easeInOut(duration: 0.6), value: value)
-                    Text(unit).font(.system(size: 17, weight: .medium))
-                        .foregroundColor(Theme.ink3)
-                }
-                Text(caption).font(.subheadline).foregroundColor(Theme.ink3)
-            }
-            Spacer(minLength: 0)
-        }
-    }
-    /// 电量行：电池图标按真实百分比填充；充电时填充从当前电量往前涨一截再退回、
-    /// 循环往返，电量涨了起点跟着涨（62% 就从 62% 处往前）。未充电静止显示真实电量。
-    /// 「充电中」前加呼吸绿点、文字改薄荷绿加粗，与实时刷新绿点同口径，一眼看出在充。
-    private func chargeSocBig(_ car: CarState) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            ChargeBatteryIcon(soc: displaySoc, charging: fxOn)
-                .frame(width: 30).padding(.top, 12)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text(intText(displaySoc)).font(.system(size: bigFont, weight: .bold))
-                        .contentTransition(.numericText())
-                        .animation(.easeInOut(duration: 0.6), value: intText(displaySoc))
-                    Text("%").font(.system(size: 17, weight: .medium))
-                        .foregroundColor(Theme.ink3)
-                }
-                if car.charging == true {
-                    HStack(spacing: 6) {
-                        PulsingGreenDot()
-                        Text("电量 ·").foregroundColor(Theme.ink3)
-                        Text("充电中").foregroundColor(Theme.mint).fontWeight(.semibold)
-                    }.font(.subheadline)
-                } else {
-                    Text("电量 · \(car.plugged == true ? "已插枪未充电" : "未充电")\(demo ? " · 演示中" : "")")
-                        .font(.subheadline).foregroundColor(Theme.ink3)
-                }
-            }
-            Spacer(minLength: 0)
-        }
-    }
     /// 充电特效控制行：竖线光帘（默认）/ 五段光影两款可切换（记住选择），
     /// 演示开关不充电也能看动画；演示时状态文案仍显示未充电·演示中，不冒充真充电。
     private var chargeFxControls: some View {
@@ -2097,8 +2046,10 @@ struct ChargeContentView: View {
                     .foregroundColor(fxStyle == tag
                         ? (fxOn ? .white : Theme.ink) : Theme.ink3)
                     .padding(.horizontal, 14).padding(.vertical, 7)
-                    .liquidGlassCapsule(tint: fxOn ? Color(red: 0.05, green: 0.55, blue: 1.0)
-                                : Theme.mint.opacity(0.35),
+                    .liquidGlassCapsule(tint: !fxOn ? Theme.mint.opacity(0.35)
+                                : tag == "curtain"
+                                    ? Color(red: 0.05, green: 0.55, blue: 1.0)
+                                    : ChargeStage.accent(soc: displaySoc, scheme: scheme),
                         interactive: true, enabled: fxStyle == tag)
                 }
             }
@@ -2389,40 +2340,11 @@ struct ChargeCarAnim: View {
         if isDots { return CarChargeImage.dots45 ?? CarChargeImage.plugged ?? CarImages.side }
         return (plugged || charging || demo) ? (CarChargeImage.plugged ?? CarImages.side) : CarImages.side
     }
-    /// 100% 三位数+百分号比两位数宽，车图收窄到 170 让开百分号；
-    /// 两位数时保持 204 原尺寸。跨到满电时平滑收窄，不硬跳。
-    private var carWidth: CGFloat { soc >= 99.5 ? 170 : 204 }
-    private var unit: CGFloat { carWidth / 204 }
-    // 固定舞台：不管哪张图，舞台尺寸、车身宽度、胎底落点（groundY）都一样，
-    // 切换充电中/未充电/点阵时车不跳大小、不上下窜。
-    // 原理：三张图内容占比不同——未插枪图车身占满整图宽，插枪图右侧充电桩
-    // 占约8%宽把车身挤小，点阵45°图更高、胎底比侧面图低28pt。以前按整图框
-    // 等宽显示，等于按图框对齐不按车身对齐，所以一切换就变大变小。
-    // 现在按车身对齐：插枪图放大1.085倍补回桩占的宽（车头位置不变，桩探进
-    // 右侧页边距仍在屏内），点阵图收窄并上移让胎底落回同一条线。
-    private var stageH: CGFloat { 97 * unit }
-    private var groundY: CGFloat { 70 * unit }
-    private var imgW: CGFloat {
-        if isDots { return 178 * unit }
-        return isPluggedImg ? carWidth * 1.085 : carWidth
-    }
-    private var imgH: CGFloat {
-        if isDots { return imgW * 537 / 1120 }
-        // T5 侧面图车身更高（660×245），同宽204时高约76，与插枪图同口径，
-        // 胎底仍落 groundY、车身宽度与 S5 一样，不会因框高被压小
-        if isNewSide && Prefs.isT5 { return 76 * unit }
-        return isPluggedImg ? 76 * unit : 70 * unit
-    }
-    private var imgX: CGFloat { isDots ? carWidth - imgW : 0 }
-    private var imgY: CGFloat { groundY - imgH }
     private var variantKey: String {
         if isDots { return "dots" }
         if isNewSide { return Prefs.isT5 ? "t5side" : "side" }
         return Prefs.isT5 ? "t5plugged" : "plugged"
     }
-    private var accent: Color { ChargeStage.accent(soc: soc, scheme: scheme) }
-    /// 点阵色随电量连续平滑过渡（跨段不硬切），与整页五段背景同色不打架
-    private var dotAccent: Color { ChargeStage.accentSmooth(soc: soc, scheme: scheme) }
     /// 光帘款 S5 场景图（充电/未充电 × 深浅 4 张，带光柱背景与地面倒影）；
     /// 已插枪未充电也用充电图（枪已插上），演示用充电图。T5 无此图走旧侧面图。
     private var sceneImg: UIImage? {
@@ -2436,56 +2358,58 @@ struct ChargeCarAnim: View {
     var body: some View {
         Group {
             if let scene = sceneImg {
-                // 照 Gemini 代码 car-box：椭圆羽化遮罩（86%×82%、68% 实心→边缘透明）
-                // 把场景图边缘融进页面光帘底，不留矩形边
+                // 场景图自带光柱背景，与页面光柱同密度同亮度绘制（见
+                // ChargeCurtainBg 实测参数），再四向羽化边缘：顶部/左侧
+                // 大羽化让图内光柱渐隐进页面光柱，底部羽化地面倒影，
+                // 不再留矩形边（旧椭圆遮罩顶边中段全不透明、横边明显）
                 let w: CGFloat = soc >= 99.5 ? 192 : 218
                 Image(uiImage: scene).resizable().aspectRatio(contentMode: .fill)
                     .frame(width: w, height: w * 405 / 720)
                     .clipped()
-                    .mask(RadialGradient(colors: [.black, .black, .clear],
-                                         center: UnitPoint(x: 0.52, y: 0.52),
-                                         startRadius: w * 0.30, endRadius: w * 0.54))
+                    .mask {
+                        ZStack {
+                            LinearGradient(stops: [
+                                .init(color: .clear, location: 0),
+                                .init(color: .black, location: 0.34),
+                                .init(color: .black, location: 0.76),
+                                .init(color: .clear, location: 1)],
+                                startPoint: .top, endPoint: .bottom)
+                            LinearGradient(stops: [
+                                .init(color: .clear, location: 0),
+                                .init(color: .black, location: 0.16),
+                                .init(color: .black, location: 0.97),
+                                .init(color: .clear, location: 1)],
+                                startPoint: .leading, endPoint: .trailing)
+                                .blendMode(.destinationIn)
+                        }
+                        .compositingGroup()
+                    }
                     .id("scene-\(fxOn || plugged)-\(scheme == .dark)")
                     .transition(.opacity)
             } else if let img {
-                ZStack(alignment: .topLeading) {
-                    carLayer(img)
-                        .offset(x: imgX, y: imgY)
-                    // 倒影：垂直翻转+渐隐+轻微模糊（点阵款不叠倒影，点阵替代；
-                    // T5 带桩图自带地面阴影，不再叠倒影免得影子翻上去）
-                    if !isDots && (!Prefs.isT5 || isNewSide) {
-                        Image(uiImage: img).resizable().aspectRatio(contentMode: .fit)
-                            .frame(width: imgW, height: imgH)
-                            .scaleEffect(x: 1, y: -1)
-                            .frame(height: 26 * unit, alignment: .top)
-                            .clipped()
-                            .mask(LinearGradient(colors: [.black.opacity(0.45), .clear],
-                                                 startPoint: .top, endPoint: .bottom))
-                            .blur(radius: 1)
-                            .offset(x: imgX, y: groundY + 1)
-                    }
+                // 五段/T5 透明侧面图放进与场景图同一舞台（218×122，
+                // 100% 时 192），胎底落点与场景图一致，切换特效车不跳
+                let w: CGFloat = soc >= 99.5 ? 192 : 218
+                VStack(spacing: 0) {
+                    Image(uiImage: img).resizable().aspectRatio(contentMode: .fit)
+                        .frame(width: w, height: w * 405 / 720 * 0.78, alignment: .bottom)
+                    Image(uiImage: img).resizable().aspectRatio(contentMode: .fit)
+                        .frame(width: w, height: w * 405 / 720 * 0.78, alignment: .bottom)
+                        .scaleEffect(x: 1, y: -1)
+                        .frame(height: w * 405 / 720 * 0.22, alignment: .top)
+                        .clipped()
+                        .mask(LinearGradient(colors: [.black.opacity(0.40), .clear],
+                                             startPoint: .top, endPoint: .bottom))
+                        .blur(radius: 1)
                 }
-                .frame(width: carWidth, height: stageH, alignment: .topLeading)
-                // 切换只淡入淡出：舞台固定不拉伸、不重影跳变
+                .frame(width: w, height: w * 405 / 720, alignment: .top)
                 .id(variantKey)
                 .transition(.opacity)
             }
         }
         .animation(.easeInOut(duration: 0.35), value: variantKey)
-        .animation(.easeInOut(duration: 0.6), value: carWidth)
+        .animation(.easeInOut(duration: 0.6), value: soc >= 99.5)
         .allowsHitTesting(false)
-    }
-    @ViewBuilder private func carLayer(_ img: UIImage) -> some View {
-        let base = Image(uiImage: img).resizable().aspectRatio(contentMode: .fit)
-            .frame(width: imgW, height: imgH)
-            // T5 带桩图保留原图地面阴影，整图不渐隐；S5 带影图底部渐隐融进倒影
-            .mask(((Prefs.isT5 && !isNewSide) || isDots)
-                  ? LinearGradient(colors: [.black, .black],
-                                   startPoint: .top, endPoint: .bottom)
-                  : LinearGradient(colors: [.black, .black, .clear],
-                                   startPoint: .top, endPoint: .bottom))
-        // 五段光影：车保持原图白色光泽，不压黑、不扫光，整页背景按电量五段变色
-        base
     }
 }
 
@@ -2539,13 +2463,15 @@ enum ChargeStage {
     }
 }
 
-/// 竖线光帘（默认充电特效，参数照 Yard 的 Gemini 代码 s5-charge.html）：
-/// 底色深 #070d16 / 浅 #f4f7fb；光柱 repeating 16pt 一组——2pt 亮线
-/// rgba(34,158,255,.28)（浅 rgba(45,168,255,.26)）+ 14pt 间隙微光
-/// rgba(14,72,148,.06)（浅白 .05）；竖向遮罩顶部 .95→75% 处 .35→底部透明，
-/// 光柱只铺页面上半舞台区；充电/演示时整组 3.2 秒呼吸（透明度 .55↔1、
-/// 纵向拉伸 1↔1.04，ease-in-out），与代码 pillarBreath 一致。
-/// 卡片曲线色照代码用绿 #26c281（浅 #12a16b），不跟光柱蓝。
+/// 竖线光帘（默认充电特效）：页面光柱按场景车图实测参数绘制，与图内
+/// 光柱同密度同亮度、边缘羽化后连成一片（Yard 反馈车图背景与页面
+/// 不融合、竖条断层明显）。实测（720 宽图）：光柱周期 24–26px，
+/// 显示宽 218pt 时约 7.5pt 一组；充电深色图光柱峰值亮度约为页面
+/// 旧参数（16pt 一组、alpha .28）的两倍。现周期 7.5pt、2pt 亮线，
+/// 深色充电 alpha .5、浅色 .26，未充电静止淡（浅色未充图几乎无
+/// 光柱，页面同步压淡）；呼吸幅度收窄（.82↔1）免得与静止的图内
+/// 光柱一明一暗露出接缝。底色深 #070d16，浅色充电偏蓝 #e0f2fc
+/// 对齐充电浅色图角落色、未充电 #f4f7fb。卡片曲线色绿 #26c281。
 struct ChargeCurtainBg: View {
     @Environment(\.colorScheme) private var scheme
     var soc: Double?
@@ -2564,19 +2490,22 @@ struct ChargeCurtainBg: View {
                     let phase = (t.truncatingRemainder(dividingBy: 3.2)) / 3.2
                     let tri = phase < 0.5 ? phase * 2 : (1 - phase) * 2
                     let eased = tri * tri * (3 - 2 * tri)
-                    let breath = active ? 0.55 + 0.45 * eased : 0.45
+                    let breath = active ? 0.82 + 0.18 * eased : 0.45
                     let scaleY = active ? 1.0 + 0.04 * eased : 1.0
                     // 底色（代码 --bg）
                     gc.fill(Path(CGRect(origin: .zero, size: size)),
                             with: .color(scheme == .dark
                                 ? Color(red: 0x07/255, green: 0x0d/255, blue: 0x16/255)
-                                : Color(red: 0xf4/255, green: 0xf7/255, blue: 0xfb/255)))
+                                : active
+                                    ? Color(red: 0xe0/255, green: 0xf2/255, blue: 0xfc/255)
+                                    : Color(red: 0xf4/255, green: 0xf7/255, blue: 0xfb/255)))
                     // 光柱舞台区：页面上半（续航/电量/车图区），遮罩在区内渐隐
                     let stageH = size.height * 0.58 * scaleY
                     let pillarA = scheme == .dark
                         ? Color(red: 34/255, green: 158/255, blue: 255/255)
                         : Color(red: 45/255, green: 168/255, blue: 255/255)
-                    let aA = (scheme == .dark ? 0.28 : 0.26) * breath
+                    let aA = (scheme == .dark ? 0.50 : 0.26) * breath
+                        * (!active && scheme == .light ? 0.35 : 1)
                     let pillarB = scheme == .dark
                         ? Color(red: 14/255, green: 72/255, blue: 148/255)
                         : Color.white
@@ -2585,25 +2514,28 @@ struct ChargeCurtainBg: View {
                     gc.fill(Path(CGRect(x: 0, y: 0, width: size.width, height: stageH)),
                             with: .linearGradient(
                                 Gradient(stops: [
-                                    .init(color: pillarB.opacity(aB * 0.95), location: 0),
-                                    .init(color: pillarB.opacity(aB * 0.35), location: 0.75),
+                                    .init(color: pillarB.opacity(aB), location: 0),
+                                    .init(color: pillarB.opacity(aB * 0.85), location: 0.55),
+                                    .init(color: pillarB.opacity(aB * 0.35), location: 0.85),
                                     .init(color: .clear, location: 1)]),
                                 startPoint: .zero,
                                 endPoint: CGPoint(x: 0, y: stageH)))
-                    // 2pt 亮线、16pt 一组（代码 repeating-linear-gradient）
+                    // 2pt 亮线、7.5pt 一组，与场景图内光柱同密度
                     var x: CGFloat = 0
                     while x < size.width {
-                        // 预览图光柱集中在右侧车后，左侧渐隐不压数字
-                        let hFade = min(max((Double(x / size.width) - 0.30) / 0.35, 0), 1)
+                        // 左侧数字区略淡，车图左缘（约 44% 宽）前已全亮，
+                        // 与图内光柱亮度接上
+                        let hFade = 0.35 + 0.65 * min(max((Double(x / size.width) - 0.05) / 0.30, 0), 1)
                         gc.fill(Path(CGRect(x: x, y: 0, width: 2, height: stageH)),
                                 with: .linearGradient(
                                     Gradient(stops: [
-                                        .init(color: pillarA.opacity(aA * 0.95 * hFade), location: 0),
-                                        .init(color: pillarA.opacity(aA * 0.35 * hFade), location: 0.75),
+                                        .init(color: pillarA.opacity(aA * hFade), location: 0),
+                                        .init(color: pillarA.opacity(aA * 0.85 * hFade), location: 0.55),
+                                        .init(color: pillarA.opacity(aA * 0.35 * hFade), location: 0.85),
                                         .init(color: .clear, location: 1)]),
                                     startPoint: CGPoint(x: x, y: 0),
                                     endPoint: CGPoint(x: x, y: stageH)))
-                        x += 16
+                        x += 7.5
                     }
                 }
             }
@@ -3535,6 +3467,8 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.2.1", "2026-12-20",
+         "三项。\n一、充电页两种特效同布局。问题：竖线光帘和五段光影切换时画面比例会变——光帘续航 34pt、电量 64pt，五段是旧排版 40pt 带图标，车图位置尺寸也不同。改法：两款共用同一页眉（续航 34pt+充电信息+进度线+电量 64pt+倒影）、同一车图舞台（218×122 同位置）、同一「充电功率曲线」小标题，切换只换背景和强调色（光帘电蓝、五段跟电量段色：电量大字/进度线/选中胶囊同步段色）。原理：布局只一份，特效只决定背景层与颜色，比例自然不跳。\n二、车图背景与页面融合。问题：场景车图自带光柱背景比页面光柱密、亮，矩形边和竖条断层明显。改法：页面光柱按车图实测参数重画（周期 16pt→7.5pt 与图内同密度、深色充电亮度加倍、左侧数字区略淡但车图左缘前已全亮、竖向衰减压平、呼吸幅度收窄）；4 张场景图内蓝色光柱背景预先向页面底色压缩（白车身/红尾灯不受影响）；车图遮罩由椭圆改四向羽化（顶/左大羽化、底羽化地面），图内光柱渐隐进页面光柱。原理：背景跟随车图绘制+边缘羽化，接缝处密度亮度一致就看不出边；抠透明底试过，车身渐变与背景连通会漏，故走背景跟随。\n三、小组件自定义重组+电量粗细。每个尺寸一页放齐全部设置：预览下紧跟「调节」模块（车图/按钮大小、车图/按钮/数据位置、电量大小与新增电量字体粗细细/常规/中等/半粗/粗/特粗六档），再样式、显示数据，快捷按钮种类顺序与外观也搬进各尺寸页（标注三种尺寸共用），不用跳回上一页找。原理：粗细存按尺寸配置，桌面各样式电量数字与百分号、软件内预览同步生效，默认半粗与原来一致。其他功能未动。待实机确认：两特效切换不跳版、车图接缝不明显（四种状态）、小组件粗细桌面生效。"),
         ("v1.2.0", "2026-12-20",
          "空调页、充电页、更多页（含子页）按钮与卡片改液态玻璃。改法：空调温度/舒适两模块加玻璃卡，开/关空调、一键降窗、极速降温/升温、前后除霜、主驾/副驾切换、温度加减圆钮、加热/通风档位轨道全改系统液态玻璃（开着的按钮薄荷绿染色玻璃、关着的透明玻璃）；充电合并卡改玻璃（充电时按光帘电蓝/五段色染色）、数据小格、特效切换胶囊、停止充电/设置小钮改玻璃；更多页菜单图标底、退出登录、子页按钮与输入框改玻璃（更多页分组卡原本已是玻璃）。原理：iOS 26 用系统 glassEffect 渲染、按钮带 interactive 按压形变，玻璃透出整页气流/光帘背景；旧系统自动降级普通材质+描边。状态真假口径不变，开/关仍靠染色与文字区分。其他功能未动。待实机确认：三页玻璃质感、深浅色文字可读、按钮按压反馈。"),
         ("v1.1.99", "2026-12-20",
@@ -3770,18 +3704,6 @@ struct TireDetailPage: View {
 
 struct WidgetStatusPage: View {
     @EnvironmentObject var state: AppState
-    @State private var buttons: [String] =
-        CarSnapshot.load().widgetButtons ?? ["lock", "ac", "trunk", "find"]
-    @State private var style: String =
-        CarSnapshot.load().widgetStyle ?? "smart"
-
-    private let options: [(key: String, title: String, icon: String)] = [
-        ("lock", "锁车 / 解锁", "lock.fill"),
-        ("ac", "空调开关", "fan.fill"),
-        ("trunk", "后备箱开关", ""),
-        ("find", "寻车鸣笛", "speaker.wave.2.fill"),
-        ("window", "车窗升降", ""),
-    ]
 
     var body: some View {
         DetailPage(title: "桌面小组件") {
@@ -3798,7 +3720,7 @@ struct WidgetStatusPage: View {
                 Text("按尺寸自定义").font(.headline)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.bottom, 4)
-                Text("小号、中号、大号分别选样式、调车图/按钮大小、开关要显示的数据，点进去有实时预览。")
+                Text("小号、中号、大号各自一页：预览、调节、样式、显示数据、快捷按钮和外观都在同一页，点进去改。")
                     .font(.subheadline).foregroundColor(Theme.ink2)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -3821,8 +3743,39 @@ struct WidgetStatusPage: View {
                     WidgetSizePage(size: "large", title: "大号小组件")
                 }
             }.card()
+            VStack(alignment: .leading, spacing: 8) {
+                Text("怎么添加").font(.headline)
+                Text("1. 先在本页点「立即同步并刷新车况」\n2. 回桌面长按空白处 → 左上角「+」→ 搜「W控车」→ 添加（小/中/大三种尺寸）\n3. 按钮和外观在各尺寸页里改，不用长按编辑小组件\n4. 若小组件还显示 --%，长按删掉旧小组件，重新添加一次")
+                    .font(.subheadline).foregroundColor(Theme.ink2)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("小组件数据走 App 与小组件的共享区。AltStore/SideStore 重签会给共享区改名，App 已自动识别真实组名（见上方状态里的组名）；若状态显示不可用，覆盖安装新版后删掉小组件重新添加。")
+                    .font(.footnote).foregroundColor(Theme.ink3)
+                    .fixedSize(horizontal: false, vertical: true)
+            }.card()
+        }
+        .onAppear { state.syncWidgetSnapshot(car: state.car) }
+    }
+}
+
+/// 快捷按钮种类/顺序 + 外观（三种尺寸共用一份配置）：
+/// 放进每个尺寸的自定义页，与该尺寸的预览/调节/样式/数据放一起，
+/// 不用来回跳页找设置。改动即存共享快照并刷新桌面。
+struct WidgetGlobalSettingsView: View {
+    @State private var buttons: [String] =
+        CarSnapshot.load().widgetButtons ?? ["lock", "ac", "trunk", "find"]
+    @State private var style: String =
+        CarSnapshot.load().widgetStyle ?? "smart"
+    private let options: [(key: String, title: String, icon: String)] = [
+        ("lock", "锁车 / 解锁", "lock.fill"),
+        ("ac", "空调开关", "fan.fill"),
+        ("trunk", "后备箱开关", ""),
+        ("find", "寻车鸣笛", "speaker.wave.2.fill"),
+        ("window", "车窗升降", ""),
+    ]
+    var body: some View {
+        Group {
             VStack(alignment: .leading, spacing: 10) {
-                Text("快捷按钮").font(.headline)
+                Text("快捷按钮（三种尺寸共用）").font(.headline)
                 Text("勾选要显示的按钮并按顺序排列：小号组件显示前 3 个，中号/大号显示前 4 个。")
                     .font(.subheadline).foregroundColor(Theme.ink2)
                     .fixedSize(horizontal: false, vertical: true)
@@ -3862,7 +3815,7 @@ struct WidgetStatusPage: View {
                 }
             }.card()
             VStack(alignment: .leading, spacing: 10) {
-                Text("外观").font(.headline)
+                Text("外观（三种尺寸共用）").font(.headline)
                 Picker("外观", selection: $style) {
                     Text("智能").tag("smart")
                     Text("透明").tag("transparent")
@@ -3874,29 +3827,16 @@ struct WidgetStatusPage: View {
                     .font(.subheadline).foregroundColor(Theme.ink2)
                     .fixedSize(horizontal: false, vertical: true)
             }.card()
-            VStack(alignment: .leading, spacing: 8) {
-                Text("怎么添加").font(.headline)
-                Text("1. 先在本页点「立即同步并刷新车况」\n2. 回桌面长按空白处 → 左上角「+」→ 搜「W控车」→ 添加（小/中/大三种尺寸）\n3. 按钮和外观在本页改，不用长按编辑小组件\n4. 若小组件还显示 --%，长按删掉旧小组件，重新添加一次")
-                    .font(.subheadline).foregroundColor(Theme.ink2)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text("小组件数据走 App 与小组件的共享区。AltStore/SideStore 重签会给共享区改名，App 已自动识别真实组名（见上方状态里的组名）；若状态显示不可用，覆盖安装新版后删掉小组件重新添加。")
-                    .font(.footnote).foregroundColor(Theme.ink3)
-                    .fixedSize(horizontal: false, vertical: true)
-            }.card()
         }
-        .onAppear { state.syncWidgetSnapshot(car: state.car) }
     }
-
     private func toggle(_ key: String, on: Bool) {
         if on {
             if !buttons.contains(key) { buttons.append(key) }
         } else {
-            // 至少留一个按钮
             if buttons.count > 1 { buttons.removeAll { $0 == key } }
         }
         save()
     }
-
     private func move(_ key: String, by delta: Int) {
         guard let i = buttons.firstIndex(of: key) else { return }
         let j = i + delta
@@ -3904,7 +3844,6 @@ struct WidgetStatusPage: View {
         buttons.swapAt(i, j)
         save()
     }
-
     private func save() {
         var snap = CarSnapshot.load()
         snap.widgetButtons = buttons
@@ -3914,8 +3853,9 @@ struct WidgetStatusPage: View {
     }
 }
 
-/// 单个尺寸小组件的自定义页（二级菜单）：样式预览+选择、
-/// 车图/按钮大小、显示数据开关。改动即存共享快照并刷新桌面。
+/// 单个尺寸小组件的自定义页：该尺寸的全部设置放一起——
+/// 预览下紧跟调节模块（大小/位置/电量粗细），再样式、显示数据、
+/// 快捷按钮与外观（共用配置）。改动即存共享快照并刷新桌面。
 struct WidgetSizePage: View {
     var size: String
     var title: String
@@ -3928,6 +3868,7 @@ struct WidgetSizePage: View {
     @State private var dataScale: Double
     @State private var dataDX: Double
     @State private var dataDY: Double
+    @State private var socWeight: Double
     private let snap = CarSnapshot.load()
 
     init(size: String, title: String) {
@@ -3943,6 +3884,7 @@ struct WidgetSizePage: View {
         _dataScale = State(initialValue: c.dataScale ?? 1)
         _dataDX = State(initialValue: c.dataOffsetX ?? 0)
         _dataDY = State(initialValue: c.dataOffsetY ?? 0)
+        _socWeight = State(initialValue: Double(c.socWeightValue))
     }
 
     private var layout: String { cfg.layout ?? "classic" }
@@ -4004,6 +3946,47 @@ struct WidgetSizePage: View {
                     .font(.footnote).foregroundColor(Theme.ink3)
                     .fixedSize(horizontal: false, vertical: true)
             }.card()
+            VStack(alignment: .leading, spacing: 12) {
+                Text("调节").font(.headline)
+                HStack {
+                    Text("车图大小")
+                    Spacer()
+                    Text("\(Int((carScale * 100).rounded()))%")
+                        .foregroundColor(Theme.ink2)
+                        .font(.system(.body, design: .rounded))
+                }
+                Slider(value: $carScale, in: 0.7...1.25, step: 0.05)
+                    .tint(Theme.mint)
+                    .onChange(of: carScale) { v in cfg.carScale = v; save() }
+                HStack {
+                    Text("按钮大小")
+                    Spacer()
+                    Text("\(Int((buttonScale * 100).rounded()))%")
+                        .foregroundColor(Theme.ink2)
+                        .font(.system(.body, design: .rounded))
+                }
+                Slider(value: $buttonScale, in: 0.8...1.25, step: 0.05)
+                    .tint(Theme.mint)
+                    .onChange(of: buttonScale) { v in cfg.buttonScale = v; save() }
+                Text("车图等比缩放、整车完整不裁剪；调太大时小组件内其它内容会自动让位。")
+                    .font(.footnote).foregroundColor(Theme.ink3)
+                    .fixedSize(horizontal: false, vertical: true)
+                adjSlider("车图左右", $carDX, -30...30, 2, ptText) { cfg.carOffsetX = $0 }
+                adjSlider("车图上下", $carDY, -30...30, 2, ptText) { cfg.carOffsetY = $0 }
+                if layout != "diagonal" {
+                    adjSlider("快捷按钮上下", $buttonDY, -20...20, 2, ptText) { cfg.buttonOffsetY = $0 }
+                }
+                adjSlider("电量/续航大小", $dataScale, 0.8...1.3, 0.05,
+                          { "\(Int(($0 * 100).rounded()))%" }) { cfg.dataScale = $0 }
+                adjSlider("电量字体粗细", $socWeight, 0...5, 1,
+                          { ["细", "常规", "中等", "半粗", "粗", "特粗"][Int($0)] })
+                    { cfg.socWeight = Int($0) }
+                adjSlider("电量/续航左右", $dataDX, -20...20, 2, ptText) { cfg.dataOffsetX = $0 }
+                adjSlider("电量/续航上下", $dataDY, -20...20, 2, ptText) { cfg.dataOffsetY = $0 }
+                Text("位置是相对默认排版的偏移，预览里实时可见；偏移太大可能压住相邻内容，桌面以实际渲染为准。")
+                    .font(.footnote).foregroundColor(Theme.ink3)
+                    .fixedSize(horizontal: false, vertical: true)
+            }.card()
             VStack(alignment: .leading, spacing: 4) {
                 Text("样式").font(.headline).padding(.bottom, 4)
                 ForEach(CarSnapshot.widgetLayouts(forSize: size), id: \.self) { l in
@@ -4033,47 +4016,6 @@ struct WidgetSizePage: View {
                     }
                 }
             }.card()
-            VStack(alignment: .leading, spacing: 12) {
-                Text("大小").font(.headline)
-                HStack {
-                    Text("车图大小")
-                    Spacer()
-                    Text("\(Int((carScale * 100).rounded()))%")
-                        .foregroundColor(Theme.ink2)
-                        .font(.system(.body, design: .rounded))
-                }
-                Slider(value: $carScale, in: 0.7...1.25, step: 0.05)
-                    .tint(Theme.mint)
-                    .onChange(of: carScale) { v in cfg.carScale = v; save() }
-                HStack {
-                    Text("按钮大小")
-                    Spacer()
-                    Text("\(Int((buttonScale * 100).rounded()))%")
-                        .foregroundColor(Theme.ink2)
-                        .font(.system(.body, design: .rounded))
-                }
-                Slider(value: $buttonScale, in: 0.8...1.25, step: 0.05)
-                    .tint(Theme.mint)
-                    .onChange(of: buttonScale) { v in cfg.buttonScale = v; save() }
-                Text("车图等比缩放、整车完整不裁剪；调太大时小组件内其它内容会自动让位。")
-                    .font(.footnote).foregroundColor(Theme.ink3)
-                    .fixedSize(horizontal: false, vertical: true)
-            }.card()
-            VStack(alignment: .leading, spacing: 12) {
-                Text("位置与数据大小").font(.headline)
-                adjSlider("车图左右", $carDX, -30...30, 2, ptText) { cfg.carOffsetX = $0 }
-                adjSlider("车图上下", $carDY, -30...30, 2, ptText) { cfg.carOffsetY = $0 }
-                if layout != "diagonal" {
-                    adjSlider("快捷按钮上下", $buttonDY, -20...20, 2, ptText) { cfg.buttonOffsetY = $0 }
-                }
-                adjSlider("电量/续航大小", $dataScale, 0.8...1.3, 0.05,
-                          { "\(Int(($0 * 100).rounded()))%" }) { cfg.dataScale = $0 }
-                adjSlider("电量/续航左右", $dataDX, -20...20, 2, ptText) { cfg.dataOffsetX = $0 }
-                adjSlider("电量/续航上下", $dataDY, -20...20, 2, ptText) { cfg.dataOffsetY = $0 }
-                Text("位置是相对默认排版的偏移，预览里实时可见；偏移太大可能压住相邻内容，桌面以实际渲染为准。")
-                    .font(.footnote).foregroundColor(Theme.ink3)
-                    .fixedSize(horizontal: false, vertical: true)
-            }.card()
             VStack(alignment: .leading, spacing: 4) {
                 Text("显示数据").font(.headline).padding(.bottom, 4)
                 ForEach(dataOptions, id: \.key) { opt in
@@ -4093,17 +4035,18 @@ struct WidgetSizePage: View {
                     .padding(.vertical, 5)
                     if opt.key != dataOptions.last?.key { Divider() }
                 }
-                Text("关掉的数据在桌面小组件上不显示；回执提示不受状态行开关影响，操作后仍会短暂显示。快捷按钮的种类和顺序在上一页「快捷按钮」里改。")
+                Text("关掉的数据在桌面小组件上不显示；回执提示不受状态行开关影响，操作后仍会短暂显示。快捷按钮的种类和顺序在本页下方「快捷按钮」里改。")
                     .font(.footnote).foregroundColor(Theme.ink3)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 6)
             }.card()
+            WidgetGlobalSettingsView()
             Button("恢复本尺寸默认") {
                 cfg = WidgetSizeConfig()
                 carScale = 1
                 buttonScale = 1
                 carDX = 0; carDY = 0; buttonDY = 0
-                dataScale = 1; dataDX = 0; dataDY = 0
+                dataScale = 1; dataDX = 0; dataDY = 0; socWeight = 3
                 save()
             }
             .font(.subheadline).foregroundColor(Theme.mint)
@@ -4215,11 +4158,11 @@ struct WidgetPreview: View {
                             HStack(alignment: .firstTextBaseline, spacing: 1) {
                                 Text(socText)
                                     .font(.system(size: mini ? 13 : 32,
-                                                  weight: .semibold, design: .rounded))
+                                                  weight: cfg.socFontWeight, design: .rounded))
                                     .foregroundColor(ink)
                                 Text("%")
                                     .font(.system(size: mini ? 7 : 15,
-                                                  weight: .semibold, design: .rounded))
+                                                  weight: cfg.socFontWeight, design: .rounded))
                                     .foregroundColor(ink2)
                             }.lineLimit(1)
                         }
@@ -4366,7 +4309,7 @@ struct WidgetPreview: View {
                     if cfg.shows("soc") {
                         Text("\(socText)%")
                             .font(.system(size: mini ? 12 : 28,
-                                          weight: .semibold, design: .rounded))
+                                          weight: cfg.socFontWeight, design: .rounded))
                             .foregroundColor(ink)
                     }
                     Spacer(minLength: 0)

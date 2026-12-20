@@ -352,11 +352,11 @@ struct WCarWidgetView: View {
                     HStack(alignment: .firstTextBaseline, spacing: 1) {
                         Text(snap.soc.map { "\(Int($0.rounded()))" } ?? "--")
                             .font(.system(size: isSmall ? 25 : (isMedium ? 30 : 34),
-                                          weight: .semibold, design: .rounded))
+                                          weight: cfg.socFontWeight, design: .rounded))
                             .foregroundColor(ink)
                         Text("%")
                             .font(.system(size: isSmall ? 12 : (isMedium ? 14 : 16),
-                                          weight: .semibold, design: .rounded))
+                                          weight: cfg.socFontWeight, design: .rounded))
                             .foregroundColor(ink2)
                     }
                     .lineLimit(1)
@@ -690,8 +690,8 @@ struct WCarWidgetView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     if shows("soc") {
                     HStack(alignment: .firstTextBaseline, spacing: 1) {
-                        Text(socText).font(.system(size: 32, weight: .semibold, design: .rounded))
-                        Text("%").font(.system(size: 15, weight: .semibold, design: .rounded))
+                        Text(socText).font(.system(size: 32, weight: cfg.socFontWeight, design: .rounded))
+                        Text("%").font(.system(size: 15, weight: cfg.socFontWeight, design: .rounded))
                             .foregroundColor(ink2)
                         if snap.charging == true {
                             Image(systemName: "bolt.fill").font(.system(size: 11, weight: .semibold))
@@ -750,8 +750,8 @@ struct WCarWidgetView: View {
             VStack(alignment: .leading, spacing: 3) {
                 if shows("soc") {
                 HStack(alignment: .firstTextBaseline, spacing: 1) {
-                    Text(socText).font(.system(size: 34, weight: .semibold, design: .rounded))
-                    Text("%").font(.system(size: 15, weight: .semibold, design: .rounded))
+                    Text(socText).font(.system(size: 34, weight: cfg.socFontWeight, design: .rounded))
+                    Text("%").font(.system(size: 15, weight: cfg.socFontWeight, design: .rounded))
                         .foregroundColor(ink2)
                     if snap.charging == true {
                         Image(systemName: "bolt.fill").font(.system(size: 11, weight: .semibold))
@@ -813,11 +813,11 @@ struct WCarWidgetView: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline, spacing: 3) {
                     if shows("soc") {
-                        Text(socText).font(.system(size: 30, weight: .semibold, design: .rounded))
+                        Text(socText).font(.system(size: 30, weight: cfg.socFontWeight, design: .rounded))
                             .foregroundColor(ink)
                     }
                     if shows("soc") {
-                        Text("%").font(.system(size: 14, weight: .semibold, design: .rounded))
+                        Text("%").font(.system(size: 14, weight: cfg.socFontWeight, design: .rounded))
                             .foregroundColor(ink2)
                     }
                     if shows("range") {
@@ -931,9 +931,9 @@ struct WCarWidgetView: View {
             VStack(spacing: 10) {
                 HStack(alignment: .firstTextBaseline, spacing: 2) {
                     if shows("soc") {
-                        Text(socText).font(.system(size: 30, weight: .semibold, design: .rounded))
+                        Text(socText).font(.system(size: 30, weight: cfg.socFontWeight, design: .rounded))
                             .foregroundColor(ink)
-                        Text("%").font(.system(size: 14, weight: .semibold, design: .rounded))
+                        Text("%").font(.system(size: 14, weight: cfg.socFontWeight, design: .rounded))
                             .foregroundColor(ink2)
                     }
                     Spacer(minLength: 0)
@@ -1049,7 +1049,9 @@ struct WCarWidgetView: View {
                         Text([shows("soc") ? "\(socText)%" : nil,
                               shows("range") ? rangeText : nil]
                             .compactMap { $0 }.joined(separator: " · "))
-                            .font(.caption2).foregroundColor(ink2).lineLimit(1)
+                            .font(.system(size: 11, weight: cfg.socFontWeight,
+                                          design: .rounded))
+                            .foregroundColor(ink2).lineLimit(1)
                     }
                 }
                 .scaleEffect(dataScale, anchor: .leading)
