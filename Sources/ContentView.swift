@@ -2030,11 +2030,12 @@ struct ChargeContentView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .frame(height: 48, alignment: .topLeading)
-            // 大电量 + 镜像倒影（v1.4.6 Yard 要求放大：64→72pt
-            // 粗体、百分号 26→28pt 同基线；72pt 字高约51pt，
-            // 不超过右侧车身高（S5 约91pt/T5 约100pt）；整块上移
-            // 6pt 用掉顶部空余、基线基本不动，布局高仍106不顶
-            // 下方控件。倒影贴基线完整镜像渐隐口径不变）
+            // 大电量 + 镜像倒影（v1.4.6 放大到 72pt；v1.4.8 Yard
+            // 定字号粗细差不多、只纵向拉长：72pt 字形高约51pt，
+            // 以基线为锚纵向拉伸 1.3 倍到约66pt，顶部多占约15pt
+            // 用掉上方空白，基线不动仍对齐轮底，66pt 不超过右侧
+            // 车身高（S5 约91pt/T5 约100pt）；宽度不变，100% 三位
+            // 数不压车图。倒影同倍数拉伸贴基线）
             ZStack(alignment: .topLeading) {
                 HStack(alignment: .firstTextBaseline, spacing: 2) {
                     Text(intText(displaySoc))
@@ -2043,6 +2044,9 @@ struct ChargeContentView: View {
                     Text("%").font(.system(size: 28, weight: .semibold))
                 }
                 .foregroundColor(socColor)
+                // 纵向拉长 1.3 倍，锚点取基线（字盒高约86、基线
+                // 约68，68/86≈0.79）：基线不动、字顶上探用空白
+                .scaleEffect(x: 1, y: 1.3, anchor: UnitPoint(x: 0, y: 0.79))
                 .shadow(color: scheme == .dark
                         ? (fxStyle == "curtain"
                            ? Color(red: 0.35, green: 0.75, blue: 1.0)
@@ -2061,15 +2065,17 @@ struct ChargeContentView: View {
                     ? (fxOn && fxStyle == "aurora" ? stageAccent
                        : Color(red: 150/255, green: 205/255, blue: 245/255))
                     : socColor)
-                // 72pt 字盒高约86、基线约68，翻转后基线在盒内约18处；
-                // 整盒 offset50 使倒影基线贴住大字基线。镜面反射补齐
+                // 72pt 字盒高约86、基线约68；倒影同倍数翻转拉伸
+                // （y -1.3，中心锚）：翻转后基线在盒内约10.5处，
+                // 整盒 offset58 使倒影基线贴住大字基线，字形向下
+                // 展开约66pt 与大字等高。镜面反射补齐
                 // （Yard 实机反馈底图叠字下百分比没有镜面反射）：旧版
                 // 透明度低+遮罩 0.68 就淡完，倒影压在车身/地面上被吃掉，
                 // 只剩看不见的一截。改提亮（深色充电 .68/未充 .52）、
                 // 模糊收小保字形、遮罩拉长到 0.92 才淡完（展开约
                 // 46pt 落进 106 高区内、不压下方控件），再加一层蓝
                 // 辉光与大字同光源，百分号倒影一并完整露出
-                .scaleEffect(x: 1, y: -1)
+                .scaleEffect(x: 1, y: -1.3)
                 .blur(radius: 1.2)
                 .opacity(scheme == .dark ? (fxOn ? 0.68 : 0.52) : (fxOn ? 0.36 : 0.28))
                 .shadow(color: scheme == .dark
@@ -2083,8 +2089,8 @@ struct ChargeContentView: View {
                             .init(color: .black.opacity(0.52), location: 0.50),
                             .init(color: .clear, location: 0.92)],
                             startPoint: .top, endPoint: .bottom))
-                .frame(height: 72, alignment: .top).clipped()
-                .offset(y: 50)
+                .frame(height: 84, alignment: .top).clipped()
+                .offset(y: 58)
                 .allowsHitTesting(false)
             }
             .padding(.top, 2)
@@ -2598,9 +2604,13 @@ enum ChargeStage {
 /// 光柱铺满整个页面（含底部导航栏区域），充电时整页动画
 /// 全覆盖，不再只在右上角一小块。光柱周期 7.5pt 与场景
 /// 车图内光柱同密度，左侧数字区略淡、车图左缘前已全亮，
-/// 竖向到底部保留约四成亮度+底部电蓝辉光；充电亮度与
-/// 未充电同档（只留微呼吸），切换不突然变亮。底色深
-/// #070d16、浅 #f4f7fb（浅色光柱压淡）。
+/// 竖向到底部保留约四成亮度+底部电蓝辉光。v1.4.8 Yard
+/// 要求充电呼吸感：真充电/演示时整页明暗呼吸（周期约
+/// 4.5 秒）+一束光从左往右扫过光柱（高斯光带逐列提亮）
+/// +一层柔光从上往下缓降，未充电静止同亮度不跳亮。
+/// 性能：Canvas 每帧约 52 列渐变+2 层柔光，30fps 上限，
+/// 未充电 TimelineView 暂停不重绘。底色深 #070d16、
+/// 浅 #f4f7fb（浅色光柱与扫光压淡）。
 struct ChargeCurtainBg: View {
     @Environment(\.colorScheme) private var scheme
     var soc: Double?
@@ -2612,12 +2622,23 @@ struct ChargeCurtainBg: View {
     }
     var body: some View {
         GeometryReader { geo in
-            TimelineView(.animation(minimumInterval: 1.0 / 30)) { ctx in
+            // 未充电暂停时间线不重绘（省电防卡），充电/演示 30fps
+            TimelineView(.animation(minimumInterval: active ? 1.0 / 30 : nil)) { ctx in
                 Canvas { gc, size in
                     let t = ctx.date.timeIntervalSinceReferenceDate
-                    // 微呼吸：充电 0.45→0.53，未充电 0.45 静止（同档不跳亮）
+                    // 呼吸：充电整页明暗交替 0.42↔0.62（周期约4.5秒，
+                    // sin 角速度 1.4），未充电 0.45 静止（同档不跳亮）
                     let breath = active
-                        ? 0.49 + 0.04 * sin(t * 2.0) : 0.45
+                        ? 0.52 + 0.10 * sin(t * 1.4) : 0.45
+                    // 扫光位置：光带中心每 4.5 秒从左外扫到右外，
+                    // 与呼吸同周期，扫到哪列哪列光柱提亮
+                    let sweepPhase = active
+                        ? (t / 4.5).truncatingRemainder(dividingBy: 1) : -1
+                    let sweepX = -0.25 + 1.5 * sweepPhase
+                    // 纵向柔光：每 6 秒从上往下缓降一层，与横扫错相
+                    let dropPhase = active
+                        ? ((t / 6.0) + 0.35).truncatingRemainder(dividingBy: 1) : -1
+                    let dropY = -0.3 + 1.6 * dropPhase
                     // 底色左暗右亮横向过渡，右侧车图区最亮与车身衔接
                     gc.fill(Path(CGRect(origin: .zero, size: size)),
                             with: .linearGradient(
@@ -2652,7 +2673,12 @@ struct ChargeCurtainBg: View {
                     var x: CGFloat = 0
                     while x < size.width {
                         let rel = Double(x / max(size.width, 1))
-                        let hFade = 0.32 + 0.80 * pow(rel, 1.35)
+                        // 扫光高斯带（宽约 16% 页宽）：带内光柱最高
+                        // 提亮约 55%，带外回落，整页像一束光流过
+                        let sweep = active
+                            ? 1 + 0.55 * exp(-pow(rel - sweepX, 2) / (2 * 0.16 * 0.16))
+                            : 1
+                        let hFade = (0.32 + 0.80 * pow(rel, 1.35)) * sweep
                         gc.fill(Path(CGRect(x: x + 2, y: 0, width: 5.5,
                                             height: size.height)),
                                 with: vGrad(edge, edgeA * hFade))
@@ -2673,6 +2699,24 @@ struct ChargeCurtainBg: View {
                                           location: 1)]),
                                 startPoint: CGPoint(x: 0, y: size.height * 0.78),
                                 endPoint: CGPoint(x: 0, y: size.height)))
+                    // 纵向柔光缓降（充电/演示）：一层电蓝柔光带
+                    // 从上往下流过整页，与横扫+呼吸叠成充电呼吸感；
+                    // 透明度低（深 .14/浅 .07 峰值）不抢文字与卡片
+                    if active {
+                        let peak = scheme == .dark ? 0.14 : 0.07
+                        func stop(_ loc: Double, _ a: Double) -> Gradient.Stop {
+                            .init(color: core.opacity(a),
+                                  location: min(max(loc, 0), 1))
+                        }
+                        gc.fill(Path(CGRect(origin: .zero, size: size)),
+                                with: .linearGradient(
+                                    Gradient(stops: [
+                                        stop(dropY - 0.28, 0),
+                                        stop(dropY, peak * breath / 0.52),
+                                        stop(dropY + 0.28, 0)]),
+                                    startPoint: .zero,
+                                    endPoint: CGPoint(x: 0, y: size.height)))
+                    }
                 }
             }
             .frame(width: geo.size.width, height: geo.size.height)
@@ -3608,6 +3652,8 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.4.8", "2026-12-21",
+         "充电页百分比拉长、光帘充电呼吸、S5 后轮去白影（Yard 反馈）。一、百分比纵向拉长：字号粗细不变（72pt），以基线为锚纵向拉伸 1.3 倍，字高约 51→66pt，顶部多占约 15pt 用掉上方空白，基线不动仍对齐轮底，66pt 不超过右侧车身高（S5 约 91pt/T5 约 100pt），宽度不变不压车图，倒影同倍数拉伸贴基线。二、竖线光帘充电呼吸：以前只有很弱的微呼吸、几乎看不出在充电。改法：真充电/演示时整页明暗呼吸（约 4.5 秒一周期）+一束光从左往右扫过光柱（扫到哪列哪列提亮）+一层柔光从上往下缓降，整个页面有明暗交替的呼吸感；未充电静止同亮度、不跳亮且暂停重绘省电。原理：Canvas 逐列光柱亮度乘高斯扫光带，30fps 上限，每帧约 52 列渐变加两层柔光，不卡。三、S5 后轮白影：左后轮下部被地面白色反光盖住轮廓。根源是地面倒影渐隐把轮胎下部透明度一并压低，浅色底透上来像白影盖轮。改法：S5 充电/未充电×深浅四图轮胎椭圆内下部透明度补实、轮内残留亮灰反光压暗、绿色卡钳保留，车轮压在地面阴影上方轮廓完整，阴影仍在轮下。待实机确认：百分比拉长不超车身高不压车图、倒影贴基线；充电/演示光帘呼吸扫光明显且不卡、未充电静止；S5 四态后轮完整无白影。"),
         ("v1.4.7", "2026-12-21",
          "锁车状态判断简化（Yard 反馈看不懂）。问题：每次进软件都显示「状态未确认」橙点，点锁/解锁还要弹框选方向，操控很混乱。根源：旧逻辑拿车辆上报时间判新旧，超过 3 分钟就标待确认——但车停着休眠本来就长时间不上报，刷新拿到的就是云端记着的最后一次状态，锁着就是锁着，不会自己变。改法：刷新成功就信任最后一次上报的锁状态，不再因上报时间旧标橙点/待确认；主页锁钮点一下直接按反方向执行（已锁点它解锁、未锁点它锁定），不再弹确认框；手动刷新成功也不再提示「车未上报新数据」。只有真异常才提示确认：最近一次刷新失败、没锁状态数据、或状态自相矛盾（显示已锁但车门/后备箱开着）——这时点锁才弹明确选择（锁定/解锁），非明确解锁意图绝不发解锁的安全兜底保留。小组件同口径：状态行不再因上报旧标待确认，点锁钮本来就是直接反向执行、执行时先拉云端最新状态，拉不到不下发并明示。原理：上报时间旧只说明车没新动作，不说明状态错了；异常判断改看刷新成败与状态一致性。待实机确认：进软件不再常显未确认橙点、点锁直接执行不弹框、断网刷新失败后点锁弹选择。"),
         ("v1.4.6", "2026-12-21",
