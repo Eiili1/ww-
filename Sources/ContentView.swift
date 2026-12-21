@@ -1889,10 +1889,9 @@ struct ChargeContentView: View {
             // 功率曲线+充电数据合并一张卡：一页看完，不用上下滑动找
             chargeMergedCard(car, fx: fxOn)
         }
-        // 百分比行右侧车图（覆盖层，不占布局）：S5 竖线光帘用
-        // Yard 新图放大到 244×125 靠右、轮底对齐百分比基线；
-        // 五段保持 218×122 舞台不动。车图下方不叠黑色
-        // 地面阴影，图内倒影保留、边缘羽化
+        // 百分比行右侧车图（覆盖层，不占布局）：两种特效统一
+        // 斜置车图 244×125 靠右、轮底对齐百分比基线（v1.4.6）。
+        // 车图下方不叠黑色地面阴影，图内倒影保留、边缘羽化
         ChargeCarAnim(charging: car.charging == true, plugged: car.plugged == true,
                           soc: displaySoc, fxOn: fxOn, fxStyle: fxStyle, demo: demo)
             // 车图顶距锚死、两种状态同一个值（v1.3.8，Yard 视频反馈
@@ -2031,15 +2030,17 @@ struct ChargeContentView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .frame(height: 48, alignment: .topLeading)
-            // 大电量 + 镜像倒影（v1.2.6 版式：64pt 粗体、百分号
-            // 26pt 同基线；倒影优化保留——贴基线完整镜像渐隐，
-            // 不再只剩下方两团模糊块、百分号倒影一并露出）
+            // 大电量 + 镜像倒影（v1.4.6 Yard 要求放大：64→72pt
+            // 粗体、百分号 26→28pt 同基线；72pt 字高约51pt，
+            // 不超过右侧车身高（S5 约91pt/T5 约100pt）；整块上移
+            // 6pt 用掉顶部空余、基线基本不动，布局高仍106不顶
+            // 下方控件。倒影贴基线完整镜像渐隐口径不变）
             ZStack(alignment: .topLeading) {
                 HStack(alignment: .firstTextBaseline, spacing: 2) {
                     Text(intText(displaySoc))
-                        .font(.system(size: 64, weight: .bold))
+                        .font(.system(size: 72, weight: .bold))
                         .contentTransition(.identity)
-                    Text("%").font(.system(size: 26, weight: .semibold))
+                    Text("%").font(.system(size: 28, weight: .semibold))
                 }
                 .foregroundColor(socColor)
                 .shadow(color: scheme == .dark
@@ -2049,9 +2050,9 @@ struct ChargeContentView: View {
                         radius: 12)
                 HStack(alignment: .firstTextBaseline, spacing: 2) {
                     Text(intText(displaySoc))
-                        .font(.system(size: 64, weight: .bold))
+                        .font(.system(size: 72, weight: .bold))
                         .contentTransition(.identity)
-                    Text("%").font(.system(size: 26, weight: .semibold))
+                    Text("%").font(.system(size: 28, weight: .semibold))
                 }
                 // 倒影与大字同色（v1.4.2 Yard 反馈）：五段深色旧版
                 // 倒影写死蓝灰、与橙色大字打架扎眼；改跟随段色只降
@@ -2060,8 +2061,8 @@ struct ChargeContentView: View {
                     ? (fxOn && fxStyle == "aurora" ? stageAccent
                        : Color(red: 150/255, green: 205/255, blue: 245/255))
                     : socColor)
-                // 64pt 字盒高约76、基线约60，翻转后基线在盒内约16处；
-                // 整盒 offset46 使倒影基线贴住大字基线。镜面反射补齐
+                // 72pt 字盒高约86、基线约68，翻转后基线在盒内约18处；
+                // 整盒 offset50 使倒影基线贴住大字基线。镜面反射补齐
                 // （Yard 实机反馈底图叠字下百分比没有镜面反射）：旧版
                 // 透明度低+遮罩 0.68 就淡完，倒影压在车身/地面上被吃掉，
                 // 只剩看不见的一截。改提亮（深色充电 .68/未充 .52）、
@@ -2082,13 +2083,15 @@ struct ChargeContentView: View {
                             .init(color: .black.opacity(0.52), location: 0.50),
                             .init(color: .clear, location: 0.92)],
                             startPoint: .top, endPoint: .bottom))
-                .frame(height: 64, alignment: .top).clipped()
-                .offset(y: 46)
+                .frame(height: 72, alignment: .top).clipped()
+                .offset(y: 50)
                 .allowsHitTesting(false)
             }
             .padding(.top, 2)
-            // 给倒影留出高度完整露出，不被下方控件盖住
+            // 给倒影留出高度完整露出，不被下方控件盖住；
+            // offset 只挪视觉不上移布局（v1.4.6 放大后用顶部空余）
             .frame(height: 106, alignment: .top)
+            .offset(y: -6)
         }
         // 页眉内不做布局/数字动画：切换充电/演示时数字直接换、
         // 不渐变不位移。v1.3.8 只加这一行 transaction 没挡住重影——
@@ -2480,13 +2483,12 @@ struct ChargeCarAnim: View {
         if isDots { return CarChargeImage.dots45 ?? CarChargeImage.plugged ?? CarImages.side }
         return (plugged || charging || demo) ? (CarChargeImage.plugged ?? CarImages.side) : CarImages.side
     }
-    /// 光帘款 S5 车图：Yard 提供的两张（充电中带枪/未充电），
-    /// 已去白底、保留车底倒影，两张对齐同一画布同一大小位置，
-    /// 深浅色共用透明图直接压整页光帘。已插枪未充电也用充电图
-    /// （枪已插上），演示用充电图。T5 先不动（等 Yard 发 T5
-    /// 充电车图再改），仍走下方透明 T5 车图 218×122 舞台。
+    /// 两种充电特效统一用斜置车图（v1.4.6 Yard 定）：竖线光帘与
+    /// 五段光影右侧车图同一套（S5/T5 各充电/未充电×深浅色），
+    /// 五段不再用横置左侧侧面图，两款区别只剩背景与百分比颜色。
+    /// 已插枪未充电也用充电图（枪已插上），演示用充电图。
+    /// 深色图车头底部白色反光带已清理（见 CarCurtainImages）。
     private var sceneImg: UIImage? {
-        guard fxStyle == "curtain" else { return nil }
         if Prefs.isT5 {
             // T5 四图按深浅色×充电状态取图（v1.4.0 Yard 提供），
             // 四图已对齐同一画布，切换不跳；已插枪/演示用充电图
@@ -2497,8 +2499,12 @@ struct ChargeCarAnim: View {
             return scheme == .dark ? CarCurtainImages.t5DarkIdle
                                    : CarCurtainImages.t5LightIdle
         }
-        return (fxOn || plugged) ? CarCurtainImages.s5Charging
-                                 : CarCurtainImages.s5Idle
+        if fxOn || plugged {
+            return scheme == .dark ? CarCurtainImages.s5DarkCharging
+                                   : CarCurtainImages.s5Charging
+        }
+        return scheme == .dark ? CarCurtainImages.s5DarkIdle
+                               : CarCurtainImages.s5Idle
     }
     var body: some View {
         Group {
@@ -2514,10 +2520,8 @@ struct ChargeCarAnim: View {
                 Image(uiImage: scene).resizable().aspectRatio(contentMode: .fit)
                     .frame(width: 244, height: 125)
             } else if let img {
-                // 五段/T5 透明侧面图放进与场景图同一舞台（218×122），
-                // 胎底落点与场景图一致，切换特效/车型车不跳。
-                // T5 光帘款倒影与 S5 场景图同口径：贴胎底翻转渐隐，
-                // 深色略实、浅色略淡，不叠黑色地面阴影
+                // 兜底：斜置车图万一解码失败才走旧透明侧面图，
+                // 同一舞台 244×125，胎底落点一致不跳位
                 let w: CGFloat = 244  // 与光帘同一舞台宽（v1.4.2 对齐）
                 let reflAlpha: Double = Prefs.isT5
                     ? (scheme == .dark ? 0.52 : 0.34) : 0.40
@@ -3604,6 +3608,8 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.4.6", "2026-12-21",
+         "充电页两种特效统一斜置车图、深色车头白反光清理、百分比放大（Yard 截图反馈）。一、车图统一：以前竖线光帘右侧是斜置车图、五段光影是横置左侧侧面图，横置图效果始终不好。改法：五段光影改用与光帘同一套斜置车图（S5/T5 各充电/未充电×深浅色，同一 244×125 舞台同一顶距），两种特效区别只剩背景与百分比颜色，切换特效车图纹丝不动。二、深色车头白反光：深色模式下 S5/T5 车头底部地面有一片白色反光带、很扎眼。改法：深色图（S5 新增深色版、T5 两张深色图）把车头下方地面亮带压暗成自然暗倒影、避开前轮不压轮子，浅色图原样不动；原理是只压缩地面区域的亮度上限、保留倒影层次，不抠图不留硬边。三、百分比放大：左侧电量百分比顶上还有空余，64→72pt、百分号 26→28pt，整块上移 6pt 用掉空余、基线基本不动；72pt 字高约 51pt，不超过右侧车身高（S5 约 91pt、T5 约 100pt），布局高度不变、不顶下方控件，倒影同步放大贴基线。待实机确认：五段光影车图与光帘一致、深色 S5/T5 车头底部无白色反光片、百分比变大且不超车身高不压车图。"),
         ("v1.4.5", "2026-12-21",
          "每次打开软件自动刷新车况、小组件同步再提速（Yard 要求）。问题一：以前只有冷启动自动刷一次，从后台切回软件只预热连接、不刷车况，停在更多页或子页切走再回来，看到的还是切走前的数据，要手动点刷新。改法：从后台切回前台自动静默刷新一次，与冷启动同一口径（不弹提示、真值覆盖、刷完立即同步小组件）；拉通知栏/控制中心那种短暂切走不算打开软件、不重复刷。主页停留每 5 秒实时轮询口径不变。问题二：小组件同步偏慢。改法：小组件自己拉云端的重排间隔由 2 分钟缩到 1 分钟；软件内普通数据变化（电量/续航等）同步小组件的合并延迟由 2 秒缩到 1 秒；锁车/空调/车窗/后备箱/充电等重要变化、手动刷新、冷启动和回前台刷新本来就是立即同步，不变。原理与限制如实说：WidgetKit 有系统预算，1 分钟只是向系统申请的最早重排时间，系统可能推迟、做不到秒级实时，间隔再短只会更快耗光预算被系统拉得更长；软件打开/切后台/重要变化时主动推送同步，不受这个间隔限制。待实机确认：切后台再回软件车况自动变新、不用手动刷；小组件数据跟随比以前快。"),
         ("v1.4.4", "2026-12-21",
