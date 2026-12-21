@@ -2051,13 +2051,13 @@ struct ChargeContentView: View {
                 // 横向0.82、右移减到4pt，防数字被车头挡。倒影同步
                 HStack(alignment: .firstTextBaseline, spacing: 1) {
                     Text(intText(displaySoc))
-                        .font(.system(size: 88, weight: .heavy).width(.condensed))
+                        .font(.system(size: 88, weight: .bold))  // v1.5.12 DIN Bold 风格：700 字重+标准宽度几何字形，去掉 condensed 窄宽与 heavy
                         .contentTransition(.identity)
                     Text("%")
-                        .font(.system(size: 88, weight: .heavy).width(.condensed))
+                        .font(.system(size: 88, weight: .bold))  // v1.5.12 DIN Bold 风格：700 字重+标准宽度几何字形，去掉 condensed 窄宽与 heavy
                 }
                 .foregroundColor(socColor)
-                .scaleEffect(x: displaySoc >= 99.5 ? 0.76 : 0.92, y: 1.37, anchor: UnitPoint(x: 0, y: 0.79))  // v1.5.11 粗体字宽补偿，位置高度不变
+                .scaleEffect(x: displaySoc >= 99.5 ? 0.69 : 0.84, y: 1.37, anchor: UnitPoint(x: 0, y: 0.79))  // v1.5.12 标准宽度比 condensed 宽约一成，横向收至右缘不变、百分号半挡不变，位置高度不变
                 .offset(x: displaySoc >= 99.5 ? -6 : 2)  // v1.5.9 再左移10pt：百分号右下小圈只被车头挡一半
                 .shadow(color: scheme == .dark
                         ? (fxStyle == "curtain"
@@ -2068,10 +2068,10 @@ struct ChargeContentView: View {
                         radius: 5)
                 HStack(alignment: .firstTextBaseline, spacing: 1) {
                     Text(intText(displaySoc))
-                        .font(.system(size: 88, weight: .heavy).width(.condensed))
+                        .font(.system(size: 88, weight: .bold))  // v1.5.12 DIN Bold 风格：700 字重+标准宽度几何字形，去掉 condensed 窄宽与 heavy
                         .contentTransition(.identity)
                     Text("%")
-                        .font(.system(size: 88, weight: .heavy).width(.condensed))
+                        .font(.system(size: 88, weight: .bold))  // v1.5.12 DIN Bold 风格：700 字重+标准宽度几何字形，去掉 condensed 窄宽与 heavy
                 }
                 // 倒影与大字同色（v1.4.2 Yard 反馈）：五段深色旧版
                 // 倒影写死蓝灰、与橙色大字打架扎眼；改跟随段色只降
@@ -2090,7 +2090,7 @@ struct ChargeContentView: View {
                 // 模糊收小保字形、遮罩拉长到 0.92 才淡完（展开约
                 // 46pt 落进 106 高区内、不压下方控件），再加一层蓝
                 // 辉光与大字同光源，百分号倒影一并完整露出
-                .scaleEffect(x: displaySoc >= 99.5 ? 0.76 : 0.92, y: -1.37)
+                .scaleEffect(x: displaySoc >= 99.5 ? 0.69 : 0.84, y: -1.37)
                 .blur(radius: 1.2)
                 .opacity(scheme == .dark ? (fxOn ? 0.68 : 0.52) : (fxOn ? 0.36 : 0.28))
                 .shadow(color: scheme == .dark
@@ -3671,6 +3671,7 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+         ("v1.5.12", "充电百分比字体改 DIN Bold 风格（Yard 照参考图定）。问题：v1.5.11 粗体数字字体不好看——heavy 加 condensed 窄宽再纵向拉伸，字形又窄又挤。改法：照参考图分析（DIN Bold、约 84pt、700 字重、几何无衬线），用系统 SF Bold 标准宽度实现同一口径：字重 heavy 降到 bold（700）、去掉 condensed 窄宽、百分号同字号同粗细；大小位置完全不变——顶齐车顶、底齐轮底、百分号右下小圈半挡、倒影贴基线照旧，横向微收补偿标准宽度多出的字宽、右缘不动。原理：DIN 的好看来自几何字形加均匀粗笔画，不靠窄宽拉伸；不内嵌第三方字体文件，避免来源与授权风险。待实机确认：数字顺眼、百分号半挡不变、深浅色与两种特效都一样。"),
          ("v1.5.11", "充电百分比字体改回粗体、倒影贴基线（Yard 实机反馈）。问题：v1.5.4 改细体后像强行扯高、看着怪；倒影与字体重合、不像立在同一立面往下倒。改法：字体改回以前的粗样子并再加粗一档（heavy），百分号同字号同粗细；位置和高度完全不变——顶齐车顶、底齐轮底、百分号右下小圈半挡照旧，横向微收补偿粗体字宽。倒影根源：偏移还是旧 72pt 字号的数值，88pt 后倒影顶比大字基线高约 14pt、压进字身。改法：倒影下移贴住大字基线、从基线往下展开渐隐，镜面立面感恢复。待实机确认：粗体顺眼不怪、倒影刚好接在字体下方不重合、百分号半挡不变。"),
         ("v1.5.10", "2026-12-21",
          "修上电状态下小组件空调假亮（Yard 实机反馈）。问题：车上电时远程指令本应被车拒绝，空调明明没开启成功，小组件按钮却变亮、软件里也显示空调开启。根源：小组件以前只等服务器收下指令就记成功，不等车辆终态回执，上电被拒的 CR=259 根本看不到，还建 90 秒保护把假状态同步进 App，手动刷新也刷不掉。改法：小组件所有快捷按钮（锁车/空调/后备箱/车窗/寻车）统一等车辆终态回执，只有拿到成功回执才保留亮起状态；被拒、无回执、超时一律回滚到操作前状态并如实记录原因，保护同步清除。App 内按钮本来就等回执回滚，口径不变；手动刷新以云端真值为准从锁车扩到空调/车窗/后备箱，假状态手动一刷就纠正。原理：服务器收下不等于车执行了，终态回执才是成功证据。代价：小组件点按后要等回执才最终落地（乐观图标先变、显示执行中），休眠唤醒时等待更久。待实机确认：上电时点小组件空调按钮，按钮回滚不亮并提示被拒；下电正常开空调仍能成功亮起。"),
