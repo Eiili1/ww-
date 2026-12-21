@@ -1953,8 +1953,9 @@ struct ChargeContentView: View {
         // 斜置车图 244×125 靠右、轮底对齐百分比基线（v1.4.6）。
         // 车图下方不叠黑色地面阴影，图内倒影保留、边缘羽化
         // v1.5.16 S5 光帘用烘图整页背景（车已在图里），不再叠车图层；
-        // T5 无烘图仍叠旧车图层，五段光影两车型都叠车图层不变
-        if fxStyle != "curtain" || Prefs.isT5 {
+        // v1.5.33 T5 烘图同口径接入，光帘两车型都不叠车图层；
+        // 五段光影两车型都叠车图层不变
+        if fxStyle != "curtain" {
         ChargeCarAnim(charging: car.charging == true, plugged: car.plugged == true,
                           soc: displaySoc, fxOn: fxOn, fxStyle: fxStyle, demo: demo)
             // 车图顶距锚死、两种状态同一个值（v1.3.8，Yard 视频反馈
@@ -2804,7 +2805,7 @@ struct ChargeCurtainBg: View {
     @Environment(\.colorScheme) private var scheme
     var soc: Double?
     var active: Bool = true  // 充电/演示光柱扫光动画；未充电静止
-    var bakedCharging: Bool = false  // S5 烘图取充电图（真充电/演示/已插枪）还是未充电图
+    var bakedCharging: Bool = false  // 烘图取充电图（真充电/演示/已插枪）还是未充电图（S5/T5 同口径）
     var accentOverride: Color? = nil  // v1.5.31 光柱扫光不跟重点色，恒默认电蓝（保留参数未用）
     /// 强调色电蓝（特效选中胶囊/功率卡同色）
     static func accent(scheme: ColorScheme) -> Color {
@@ -2819,12 +2820,18 @@ struct ChargeCurtainBg: View {
                 (scheme == .dark
                     ? Color(red: 1/255, green: 3/255, blue: 15/255)
                     : Color(red: 169/255, green: 186/255, blue: 202/255))
-                if !Prefs.isT5, let baked = bakedCharging
-                    ? (scheme == .dark ? CurtainBakedImages.darkCharging
-                                       : CurtainBakedImages.lightCharging)
-                    : (scheme == .dark ? CurtainBakedImages.darkIdle
-                                       : CurtainBakedImages.lightIdle) {
-                    // v1.5.16 S5 烘图整页铺满：原图 1344×2910 与屏
+                if let baked = bakedCharging
+                    ? (scheme == .dark
+                        ? (Prefs.isT5 ? CurtainBakedImages.t5DarkCharging
+                                      : CurtainBakedImages.darkCharging)
+                        : (Prefs.isT5 ? CurtainBakedImages.t5LightCharging
+                                      : CurtainBakedImages.lightCharging))
+                    : (scheme == .dark
+                        ? (Prefs.isT5 ? CurtainBakedImages.t5DarkIdle
+                                      : CurtainBakedImages.darkIdle)
+                        : (Prefs.isT5 ? CurtainBakedImages.t5LightIdle
+                                      : CurtainBakedImages.lightIdle)) {
+                    // v1.5.16 S5 / v1.5.33 T5 烘图整页铺满：原图 1344×2910 与屏
                     // 同宽高比，aspectFill 不裁切；整体下移 24pt，
                     // 轮底落到百分比底线、车顶近百分比顶。
                     // v1.5.18 Yard 定背景必须整屏铺满不留空白：
@@ -2907,19 +2914,11 @@ struct ChargeCurtainBg: View {
                             // 下移 24pt）把参考坐标映射到屏幕，任意屏宽
                             // 光线都压在图内光柱上，不另画一排错位竖线。
                             let w = size.width, h = size.height
-                            var ox = 0.0, oy = 24.0, dispW = w, dispH = h
-                            if !Prefs.isT5 {
-                                let sc = max(w / 1344, h / 2910)
-                                dispW = 1344 * sc; dispH = 2910 * sc
-                                ox = (w - dispW) / 2; oy = 24 + (h - dispH) / 2
-                            } else {
-                                let frameH = h + 80
-                                let sc = max(w / 672, frameH / 1455)
-                                dispW = 672 * sc; dispH = 1455 * sc
-                                ox = (w - dispW) / 2
-                                let offY = 342 - 545 * sc - (frameH - dispH) / 2
-                                oy = offY + (frameH - dispH) / 2
-                            }
+                            // v1.5.33 两车型都是烘图，扫光几何同口径
+                            let sc = max(w / 1344, h / 2910)
+                            let dispW = 1344 * sc, dispH = 2910 * sc
+                            let ox = (w - dispW) / 2
+                            let oy = 24 + (h - dispH) / 2
                             // v1.5.29 Yard 反馈：扫光太快、且扫到车子
                             // 处直接压在车身上很难看，要慢下来带呼吸感。
                             // 扫光位置：约 7.2 秒从左扫到右（旧 3.6 秒
@@ -2948,8 +2947,8 @@ struct ChargeCurtainBg: View {
                                 // 风挡、车顶 y≈226、车尾 x≈378）逐根算
                                 // 轮廓高度，光柱只画到轮廓上方 3pt 为止，
                                 // 像光在车后背景里扫、被车身挡住；车外
-                                // 区域仍画到地面线。T5 车图是独立上层
-                                // 本就遮挡扫光，不裁剪。
+                                // 区域仍画到地面线。v1.5.33 T5 同为
+                                // 烘图，按 T5 车身轮廓（车顶略低）同裁。
                                 var botRef = 308.0
                                 // v1.5.30 Yard 反馈：不压车了，但扫到
                                 // 左侧电量百分比时光线从数字上划过、
@@ -2975,12 +2974,16 @@ struct ChargeCurtainBg: View {
                                         break
                                     }
                                 }
-                                if !Prefs.isT5 {
-                                    let contour: [(Double, Double)] = [
-                                        (150, 308), (168, 272), (195, 258),
-                                        (220, 236), (245, 226), (300, 226),
-                                        (330, 238), (355, 252), (378, 264),
-                                        (384, 308)]
+                                do {
+                                    let contour: [(Double, Double)] = Prefs.isT5
+                                        ? [(150, 308), (168, 278), (195, 266),
+                                           (220, 248), (245, 240), (300, 240),
+                                           (330, 250), (355, 262), (378, 272),
+                                           (384, 308)]
+                                        : [(150, 308), (168, 272), (195, 258),
+                                           (220, 236), (245, 226), (300, 226),
+                                           (330, 238), (355, 252), (378, 264),
+                                           (384, 308)]
                                     if xRef > contour[0].0 && xRef < 384 {
                                         for i in 1..<contour.count
                                         where xRef <= contour[i].0 {
@@ -4000,6 +4003,7 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.5.33", "2026-12-21", "T5 光帘烘图整页背景接入（Yard 提供四图，老规矩）。问题：S5 光帘已是车模烘进背景图整页铺满，T5 还走旧台面背景加单独车图层，融合和对齐不如 S5。改法：T5 深/浅×充电/未充电四张烘图同 S5 口径处理——原图 672×1455 本地 AI 超分到 1344×2910 清晰化后嵌入（细节为模型推断、非原图），光帘整页铺烘图、顶部镜像延展整屏铺满、整体下移 24pt 轮底对百分比底线，不再叠旧车图层；真充电/演示/已插枪取充电图，未充电取未充电图，深浅色自动跟随。光柱扫光几何改两车型同口径，扫到 T5 车身按 T5 轮廓裁剪不压车、避开百分比不变；五段光影两车型不变。待实机确认：T5 光帘深浅×充电/未充电四态烘图铺满无露边、车清晰、百分比底与轮底平行、扫光对准光柱不压车。"),
         ("v1.5.32", "2026-12-21", "五段光影未充电保留静态中性背景（Yard 定）。问题：五段光影未充电时整页纯色，开始充电/演示突然跳成有色动画背景，落差大；浅色下段色背景（红/橙）也不好看。改法：未充电时五段背景样式保留（光带、光幕细纹、星点都在）但静止不动，颜色改中性灰阶——浅色浅灰白、深色黑灰，不带红橙等段色；开始充电/演示后同一背景平滑上段色并开始漂移呼吸，不再从纯色跳变。原理：背景层常驻、只切调色板与漂移动画开关，样式几何不变，颜色 1.4 秒平滑过渡。光帘与 3D 页五段不变。待实机确认：五段未充电浅色浅灰白/深色黑灰自然、样式保留，开演示背景平滑上色动起来不跳。"),
         ("v1.5.31", "2026-12-21", "页面重点色收窄到只管图标和曲线（Yard 定）。问题：调色盘选了重点色以后全页都跟着变——进度线、选中胶囊、卡片染色、百分比辉光、光柱扫光一起染色，太满。改法：重点色只用在功率曲线（线/面积/端点/当前功率文字）和图标（数据小格图标、充电上限图标、调色盘入口图标）上；进度线、特效选中胶囊、数据小格底色描边、分隔线、五段卡身染色、百分比与倒影辉光、光柱扫光全部恢复默认配色（光帘深电蓝浅石墨灰、五段跟段色、扫光默认电蓝），选什么重点色都不再染它们。百分比颜色单独设置不变，「跟重点色」仍可让百分比随重点色走。原理：默认配色与重点色拆成两个来源，曲线图标认重点色、其余认默认配色。待实机确认：选红色只有曲线和图标变红、页面其他地方不变色、深浅色都对。"),
         ("v1.5.30", "2026-12-21", "光柱扫光避开电量百分比（Yard 反馈）。问题：v1.5.29 光柱不压车了，但扫到左侧电量百分比时光线从数字上划过、像少了一道。改法：同不压车的轮廓裁剪——按百分比轮廓逐根算高度（数字区字顶、百分号半高字顶分开算），光柱只画到轮廓上方 3pt 为止，像光在数字后背景里扫、被数字挡住让过去；倒影在地面线以下、光柱本就到地面线为止，不受影响。百分比位置两车型相同，S5/T5 都裁。扫光速度、呼吸包络、颜色跟页面重点色、未充电静止都不变，五段光影不变。待实机确认：扫过百分比不划数字、扫过车身不压车、深浅色都对。"),
