@@ -1887,7 +1887,7 @@ struct ChargeContentView: View {
             // 页眉高度又随状态变，车图和百分比一起被顶动。现在页眉
             // 中段固定高度（见 chargeHeader），车图顶距也固定，切换
             // 只交叉淡入换图（带枪/不带枪），位置大小完全不动
-            .padding(.top, fxStyle == "curtain" ? 68 : 48)
+            .padding(.top, 68)  // 两款特效同一顶距（v1.4.2 五段车图与光帘对齐）
             .offset(x: 10)
         }
         .onAppear { startLiveRefresh(); syncDemoTask() }
@@ -2040,8 +2040,13 @@ struct ChargeContentView: View {
                         .contentTransition(.identity)
                     Text("%").font(.system(size: 26, weight: .semibold))
                 }
+                // 倒影与大字同色（v1.4.2 Yard 反馈）：五段深色旧版
+                // 倒影写死蓝灰、与橙色大字打架扎眼；改跟随段色只降
+                // 透明度。光帘深色大字白色、倒影保留淡蓝；浅色同色
                 .foregroundColor(scheme == .dark
-                    ? Color(red: 150/255, green: 205/255, blue: 245/255) : socColor)
+                    ? (fxOn && fxStyle == "aurora" ? stageAccent
+                       : Color(red: 150/255, green: 205/255, blue: 245/255))
+                    : socColor)
                 // 64pt 字盒高约76、基线约60，翻转后基线在盒内约16处；
                 // 整盒 offset46 使倒影基线贴住大字基线。镜面反射补齐
                 // （Yard 实机反馈底图叠字下百分比没有镜面反射）：旧版
@@ -2054,7 +2059,9 @@ struct ChargeContentView: View {
                 .blur(radius: 1.2)
                 .opacity(scheme == .dark ? (fxOn ? 0.68 : 0.52) : (fxOn ? 0.36 : 0.28))
                 .shadow(color: scheme == .dark
-                        ? Color(red: 0.35, green: 0.75, blue: 1.0).opacity(fxOn ? 0.40 : 0.25)
+                        ? (fxOn && fxStyle == "aurora" ? stageAccent
+                           : Color(red: 0.35, green: 0.75, blue: 1.0))
+                            .opacity(fxOn ? 0.40 : 0.25)
                         : .clear, radius: 6)
                 .mask(LinearGradient(stops: [
                             .init(color: .clear, location: 0),
@@ -2127,8 +2134,34 @@ struct ChargeContentView: View {
     /// 曲线/面积/端点/描边/行图标跟随当前电量段颜色、卡底同段色半透明
     /// 让背景光透进来，跨段 1.4 秒平滑过渡；未充电薄荷绿+实色卡，
     /// 不假装在充。排版压缩（曲线 112、行高收紧）保证整页一屏放下。
+    /// 演示功率（v1.4.2 Yard 反馈）：演示时上方电量在跑、下方功率
+    /// 曲线和数值不动看着怪。按演示电量给一条快充功率曲线：低电量
+    /// 爬升到峰值、高电量逐步收尾，带小幅波动；剩余时间/电流/温度
+    /// 由它推导，全部随演示电量同步变化。文案明示演示数据，
+    /// 不冒充真实充电；真充电完全走真实采样、不受影响
+    private func demoPowerKw(soc: Double) -> Double {
+        let pts: [(Double, Double)] = [(10, 86), (25, 118), (40, 122),
+                                       (60, 96), (80, 62), (92, 38), (100, 17)]
+        let v = min(max(soc, 10), 100)
+        var kw = pts.last!.1
+        for i in 1..<pts.count where v <= pts[i].0 {
+            let (x0, y0) = pts[i - 1]; let (x1, y1) = pts[i]
+            kw = y0 + (y1 - y0) * (v - x0) / (x1 - x0); break
+        }
+        return kw + 2.5 * sin(v * 0.9)  // 小幅波动，不是一条死线
+    }
     private func chargeMergedCard(_ car: CarState, fx: Bool) -> some View {
-        let samples = state.chargeSamples
+        let demoActive = demo && car.charging != true
+        // 演示曲线：从 10% 到当前演示电量逐点生成，电量爬升时
+        // 曲线同步向右生长；时间轴按演示节奏压缩
+        let samples: [ChargeSample] = demoActive
+            ? stride(from: 10.0, through: max(displaySoc, 12), by: 4).map { s in
+                ChargeSample(t: Date().addingTimeInterval(-(displaySoc - s) * 8),
+                             kw: demoPowerKw(soc: s), soc: s, estimated: true)
+              } + [ChargeSample(t: Date(), kw: demoPowerKw(soc: displaySoc),
+                                soc: displaySoc, estimated: true)]
+            : state.chargeSamples
+        let demoKw = demoPowerKw(soc: displaySoc)
         let charging = fx
         // v1.2.6 配色：光帘款强调色与光柱同色电蓝（曲线/端点/
         // 图标/小格一起），未充电也电蓝不跟绿打架；五段款跟
@@ -2140,7 +2173,8 @@ struct ChargeContentView: View {
         let rowAccent: Color? = charging ? accent : nil
         return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
-                Text(car.charging == true ? "实时充电功率" : "充电功率曲线")
+                Text(car.charging == true ? "实时充电功率"
+                     : demoActive ? "演示功率曲线" : "充电功率曲线")
                     .font(.subheadline.weight(.semibold)).foregroundColor(Theme.ink2)
                 if car.charging == true, let kw = car.effectivePowerKw {
                     Text(String(format: "当前 %.1f kW", kw))
@@ -2148,12 +2182,15 @@ struct ChargeContentView: View {
                     if car.powerEstimated {
                         Text("电流×电压估算").font(.caption2).foregroundColor(Theme.ink3)
                     }
+                } else if demoActive {
+                    Text(String(format: "演示中 · 当前 %.1f kW", demoKw))
+                        .font(.subheadline.weight(.semibold)).foregroundColor(accent)
                 } else if samples.count >= 2, let last = samples.last {
                     Text("上次充电 · 结束时 \(String(format: "%.1f", last.kw)) kW")
                         .font(.caption).foregroundColor(Theme.ink3)
                 }
                 Spacer()
-                if samples.count >= 2 {
+                if !demoActive, samples.count >= 2 {
                     Text("\(samples.count) 个采样点")
                         .font(.caption2).foregroundColor(Theme.ink3)
                 }
@@ -2197,6 +2234,8 @@ struct ChargeContentView: View {
                 .frame(height: chartHeight)
                 Text(car.charging == true
                      ? "实时刷新中，每5秒自动记一个采样点。"
+                     : demoActive
+                     ? "演示数据，随演示电量变化，不是真实充电。"
                      : "非充电时显示上次充电曲线；数据来自车辆上报，仅作参考。")
                     .font(.caption2).foregroundColor(Theme.ink3)
             } else {
@@ -2212,17 +2251,24 @@ struct ChargeContentView: View {
             // 功率/剩余/温度/电流 2×2，充电上限整行在下（菜单设置不变）
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 10),
                                 GridItem(.flexible(), spacing: 10)], spacing: 8) {
-                chargeTile(icon: "bolt", title: car.powerEstimated ? "充电功率（估算）" : "充电功率",
-                           value: car.effectivePowerKw.map { String(format: "%.1f kW", $0) } ?? "- kW",
+                chargeTile(icon: "bolt", title: demoActive ? "充电功率（演示）"
+                           : car.powerEstimated ? "充电功率（估算）" : "充电功率",
+                           value: demoActive ? String(format: "%.1f kW", demoKw)
+                           : car.effectivePowerKw.map { String(format: "%.1f kW", $0) } ?? "- kW",
                            accent: rowAccent)
                 chargeTile(icon: "clock", title: "剩余时间",
-                           value: car.chargeLeftMin.map { $0 > 0 ? "\(Int($0.rounded())) 分钟" : "-" } ?? "-",
+                           value: demoActive
+                           ? "\(max(1, Int(((100 - displaySoc) * 0.8 / max(demoKw, 1) * 60).rounded()))) 分钟"
+                           : car.chargeLeftMin.map { $0 > 0 ? "\(Int($0.rounded())) 分钟" : "-" } ?? "-",
                            accent: rowAccent)
                 chargeTile(icon: "thermometer.medium", title: "电池温度",
-                           value: car.batteryTemp.map { "\(Int($0.rounded()))℃" } ?? "-",
+                           value: demoActive
+                           ? "\(Int((27 + displaySoc * 0.09).rounded()))℃"
+                           : car.batteryTemp.map { "\(Int($0.rounded()))℃" } ?? "-",
                            accent: rowAccent)
                 chargeTile(icon: "waveform.path", title: "充电电流",
-                           value: car.chargeCurrent.map { String(format: "%.1f A", abs($0)) } ?? "- A",
+                           value: demoActive ? String(format: "%.1f A", demoKw * 1000 / 750)
+                           : car.chargeCurrent.map { String(format: "%.1f A", abs($0)) } ?? "- A",
                            accent: rowAccent)
             }
             chargeDivider(rowAccent)
@@ -2232,8 +2278,12 @@ struct ChargeContentView: View {
         .padding(16)
         // v1.2.6 液态玻璃卡：电蓝轻染色（0.20）让整页光柱透进来，
         // 圆角24；不再用 Gemini 深色实卡
+        // 未充电卡底无色中性（v1.4.2 Yard 反馈）：浅色未充电时
+        // 光帘浅蓝/五段浅绿整卡带色不好看；只有真充电/演示动画
+        // 激活时卡底才跟随效果色，未充电只留曲线本身的颜色
         .liquidGlass(cornerRadius: 24,
-                     tint: accent.opacity(scheme == .dark ? 0.20 : 0.14))
+                     tint: charging
+                         ? accent.opacity(scheme == .dark ? 0.20 : 0.14) : nil)
         .animation(.easeInOut(duration: 1.4), value: ChargeStage.index(soc: displaySoc))
         // 不再对 charging 做动画（v1.3.9）：它与演示开关同一次更新
         // 注入动画事务，是页眉数字重影的来源之一；卡片配色瞬时切换
@@ -2455,22 +2505,22 @@ struct ChargeCarAnim: View {
                 // 胎底落点与场景图一致，切换特效/车型车不跳。
                 // T5 光帘款倒影与 S5 场景图同口径：贴胎底翻转渐隐，
                 // 深色略实、浅色略淡，不叠黑色地面阴影
-                let w: CGFloat = 218
+                let w: CGFloat = 244  // 与光帘同一舞台宽（v1.4.2 对齐）
                 let reflAlpha: Double = Prefs.isT5
                     ? (scheme == .dark ? 0.52 : 0.34) : 0.40
                 VStack(spacing: 0) {
                     Image(uiImage: img).resizable().aspectRatio(contentMode: .fit)
-                        .frame(width: w, height: 122 * 0.78, alignment: .bottom)
+                        .frame(width: w, height: 98, alignment: .bottom)
                     Image(uiImage: img).resizable().aspectRatio(contentMode: .fit)
-                        .frame(width: w, height: 122 * 0.78, alignment: .bottom)
+                        .frame(width: w, height: 98, alignment: .bottom)
                         .scaleEffect(x: 1, y: -1)
-                        .frame(height: 122 * 0.22, alignment: .top)
+                        .frame(height: 27, alignment: .top)
                         .clipped()
                         .mask(LinearGradient(colors: [.black.opacity(reflAlpha), .clear],
                                              startPoint: .top, endPoint: .bottom))
                         .blur(radius: Prefs.isT5 ? 1.4 : 1)
                 }
-                .frame(width: w, height: 122, alignment: .top)
+                .frame(width: w, height: 125, alignment: .top)
             }
         }
         .allowsHitTesting(false)
@@ -3541,6 +3591,8 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.4.2", "2026-12-21",
+         "充电页四处（Yard 截图反馈）。一、未充电功率卡去色：浅色未充电时竖线光帘功率卡整卡浅蓝、五段光影整卡浅绿，不好看。改法：未充电时功率卡背景无色中性，只留功率曲线本身的颜色；只有真充电或开演示、充电动画激活时，卡底才跟随效果色。二、五段光影倒影同色：深色五段下左侧百分比是段色（橙），倒影却写死蓝灰、颜色不一致太扎眼。改法：倒影和辉光跟随百分比段色、只降透明度，光帘深色淡蓝倒影不变。三、五段车图对齐：五段款右侧车图偏高偏小、轮底没落在百分比基线上，与竖线款位置不一致。改法：五段车图舞台与竖线款统一 244×125、同一顶距、轮底同一基线，切换特效车不跳位。四、演示功率动画：演示时上方电量在跑，下方功率曲线和数值不动，看着怪。改法：演示时功率曲线随演示电量同步生长（低电量爬升峰值、高电量收尾、带小幅波动），充电功率/剩余时间/充电电流/电池温度数值同步变化，标题和说明明示演示数据、不冒充真实充电。真充电数据口径不变。待实机确认：未充电浅色两款功率卡无色、演示时卡底跟随变色且曲线数值动起来、五段深色倒影与百分比同色、五段车图与竖线款对齐。"),
         ("v1.4.1", "2026-12-21",
          "检查更新改双通道。问题：车友在 v1.1.61 点检查更新报「检查失败」，版本文件其实已同步到最新版，是手机连不上检查地址——软件只用一个 GitHub 原始地址（raw.githubusercontent.com），这个域名国内经常连不上或极慢，超时 8 秒只试一次、没备用通道。改法：版本文件改双通道，先试国内可通的 jsDelivr 镜像地址，失败再试原地址，每通道超时放宽到 10 秒、失败重试一次，任一通道成功即可；手动检查全失败时提示具体原因（哪条通道超时/连不上），不再只说「请稍后再试」。授权停用名单同样改双通道，两条都拉不到仍静默用上次缓存放行、不锁人，口径不变。原理：镜像有 CDN 缓存延迟、新版同步后可能晚几分钟刷新，所以原地址保留作备用而不是删掉。其他功能未动。注意：已装旧版的车友这次仍需直装镜像包覆盖，装上本版后以后检查更新走双通道。待实机确认：手动检查能查到新版/已是最新，断网时提示具体原因。"),
         ("v1.4.0", "2026-12-21",
