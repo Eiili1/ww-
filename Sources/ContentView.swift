@@ -1803,7 +1803,8 @@ struct VehicleMapPage: View {
 // MARK: - 充电页
 
 /// 充电页调色（v1.5.23 Yard 定）：两个选项分开命名——
-/// 「页面重点色」管曲线/进度线/选中胶囊/图标强调/光柱扫光动画，
+/// 「页面重点色」只管功率曲线和图标（v1.5.31 Yard 定收窄：
+/// 进度线/选中胶囊/卡片染色/辉光/光柱扫光保持默认配色），
 /// 「百分比颜色」只管左侧大电量数字（含倒影），互不牵连。
 /// 存 hex 字符串，空=默认（重点色深色电蓝/浅色石墨灰，
 /// 百分比深色白/浅色石墨灰/五段跟段色），"accent"=百分比跟随页面重点色。
@@ -1857,9 +1858,9 @@ struct ChargePage: View {
             // 竖线光帘（默认，照 Gemini 效果图）/ 五段光影（整页按电量变色）
             if fxStyle == "curtain" {
                 // 光帘款未充电也在（代码 idle 光柱 opacity .45 不呼吸），与场景车图同底
+                // v1.5.31 光柱扫光不跟重点色，保持默认电蓝
                 ChargeCurtainBg(soc: displaySoc, active: fxOn,
-                                bakedCharging: fxOn || state.car?.plugged == true,
-                                accentOverride: Color(chargeHex: accentHex)).ignoresSafeArea()
+                                bakedCharging: fxOn || state.car?.plugged == true).ignoresSafeArea()
             } else if fxOn {
                 ChargeBgLight(soc: displaySoc).ignoresSafeArea()
             } else {
@@ -1915,14 +1916,18 @@ struct ChargeContentView: View {
     private var displaySoc: Double {
         (demo && car.charging != true) ? demoSoc : (car.soc ?? 0)
     }
-    /// 页面重点色：用户选了预设/自定义就全页用它（深浅色都生效），
-    /// 没选保持旧口径（光帘深电蓝浅石墨灰，五段跟电量段色）
-    private var accentColor: Color {
-        if let c = Color(chargeHex: accentHex) { return c }
-        return fxStyle == "curtain"
+    /// 默认配色（不跟调色盘）：进度线/选中胶囊/卡片染色/辉光
+    /// 保持旧口径（光帘深电蓝浅石墨灰，五段跟电量段色）
+    private var defaultAccentColor: Color {
+        fxStyle == "curtain"
             ? ChargeCurtainBg.accent(scheme: scheme)
             : !fxOn ? Theme.mint
             : ChargeStage.accent(soc: displaySoc, scheme: scheme)
+    }
+    /// 页面重点色（v1.5.31 Yard 定收窄）：用户选了预设/自定义
+    /// 只用在功率曲线和图标上，不再染全页；没选同默认配色
+    private var accentColor: Color {
+        Color(chargeHex: accentHex) ?? defaultAccentColor
     }
     private var displayRange: Double? {
         guard demo && car.charging != true else { return car.rangeKm }
@@ -2048,7 +2053,7 @@ struct ChargeContentView: View {
                 ZStack(alignment: .leading) {
                     Capsule().fill(Theme.ink3.opacity(0.18)).frame(width: 168, height: 3)
                     Capsule().fill(LinearGradient(
-                        colors: [accentColor, accentColor.opacity(0.55)],  // v1.5.23 进度线跟页面重点色
+                        colors: [defaultAccentColor, defaultAccentColor.opacity(0.55)],  // v1.5.31 进度线不跟重点色，保持默认
                         startPoint: .leading, endPoint: .trailing))
                         .frame(width: 168 * min(max(displaySoc, 0), 100) / 100, height: 3)
                 }
@@ -2130,7 +2135,7 @@ struct ChargeContentView: View {
                 .scaleEffect(x: 0.78, y: 0.78, anchor: UnitPoint(x: 0, y: 0.79))  // v1.5.26 等比缩放横竖同0.78，字形自然不扯高；窄体字宽使百分号右缘仍停在车头左侧。代价字高比车身略矮、字顶低于车顶，字底仍贴地面线
                 .offset(x: -8, y: -16)  // v1.5.26 左移8给自然字宽让位不挡车；v1.5.25 左移 2pt 给百分号让位，纵向不变字底仍贴地面线；v1.5.24 Yard 实机定百分比与车不同高：整体下移 14pt，字底落到轮底/地面线、字顶对齐车顶；v1.5.19 字号变大后上移，基线/字顶/字底与拉伸版同一位置：顶齐车顶、底齐轮底
                 .shadow(color: scheme == .dark
-                        ? accentColor.opacity(fxOn ? 0.65 : 0.35) : .clear,  // v1.5.23 辉光跟页面重点色
+                        ? defaultAccentColor.opacity(fxOn ? 0.65 : 0.35) : .clear,  // v1.5.31 辉光不跟重点色，保持默认
                         radius: 16)
                 .shadow(color: scheme == .dark ? .white.opacity(0.35) : .clear,
                         radius: 5)
@@ -2151,7 +2156,7 @@ struct ChargeContentView: View {
                 // 倒影写死蓝灰、与橙色大字打架扎眼；改跟随段色只降
                 // 透明度。光帘深色大字白色、倒影保留淡蓝；浅色同色
                 .foregroundColor(scheme == .dark
-                    ? (percentHex.isEmpty ? accentColor.opacity(0.75) : socColor)
+                    ? (percentHex.isEmpty ? defaultAccentColor.opacity(0.75) : socColor)
                     : socColor)  // v1.5.23 倒影：百分比选了色就同色，没选深色跟页面重点色淡影
                 // 72pt 字盒高约86、基线约68；倒影同倍数翻转拉伸
                 // （y -1.3，中心锚）：翻转后基线在盒内约10.5处，
@@ -2167,8 +2172,8 @@ struct ChargeContentView: View {
                 .blur(radius: 1.2)
                 .opacity(scheme == .dark ? (fxOn ? 0.68 : 0.52) : (fxOn ? 0.36 : 0.28))
                 .shadow(color: scheme == .dark
-                        ? accentColor.opacity(fxOn ? 0.40 : 0.25)
-                        : .clear, radius: 6)  // v1.5.23 倒影辉光跟页面重点色
+                        ? defaultAccentColor.opacity(fxOn ? 0.40 : 0.25)
+                        : .clear, radius: 6)  // v1.5.31 倒影辉光不跟重点色，保持默认
                 .mask(LinearGradient(stops: [  // v1.5.24 遮罩顶部不再留透明段，倒影从字底地面线直接展开贴住、不隔空
                             .init(color: .black.opacity(0.95), location: 0),
                             .init(color: .black.opacity(0.52), location: 0.20),
@@ -2216,7 +2221,7 @@ struct ChargeContentView: View {
                     .font(.subheadline.weight(fxStyle == tag ? .semibold : .regular))
                     .foregroundColor(fxStyle == tag ? .white : Theme.ink3)
                     .padding(.horizontal, 10).padding(.vertical, 7)
-                    .liquidGlassCapsule(tint: accentColor,  // v1.5.23 选中胶囊跟页面重点色
+                    .liquidGlassCapsule(tint: defaultAccentColor,  // v1.5.31 选中胶囊不跟重点色，保持默认
                         interactive: true, enabled: fxStyle == tag)
                 }
             }
@@ -2271,8 +2276,9 @@ struct ChargeContentView: View {
         // v1.2.6 配色：光帘款强调色与光柱同色电蓝（曲线/端点/
         // 图标/小格一起），未充电也电蓝不跟绿打架；五段款跟
         // 电量段色，未充电薄荷绿
-        let accent = accentColor  // v1.5.23 曲线/端点/强调文字跟页面重点色
-        let rowAccent: Color? = charging ? accent : nil  // v1.5.23 图标/小格/分隔跟页面重点色轻染色；卡身仍无色玻璃透底（v1.5.22）
+        let accent = accentColor  // v1.5.31 曲线/端点/当前功率文字跟页面重点色
+        let rowAccent: Color? = charging ? accent : nil  // v1.5.31 图标跟页面重点色
+        let tintAccent: Color? = charging ? defaultAccentColor : nil  // v1.5.31 小格/分隔/卡身染色不跟重点色，保持默认；光帘卡身仍无色玻璃透底（v1.5.22）
         return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
                 Text(car.charging == true ? "实时充电功率"
@@ -2348,7 +2354,7 @@ struct ChargeContentView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(height: chartHeight, alignment: .topLeading)
             }
-            chargeDivider(rowAccent)
+            chargeDivider(tintAccent)
             // 数据改两列小格（原五整行太高，卡片底部压到导航栏）：
             // 功率/剩余/温度/电流 2×2，充电上限整行在下（菜单设置不变）
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 10),
@@ -2357,24 +2363,24 @@ struct ChargeContentView: View {
                            : car.powerEstimated ? "充电功率（估算）" : "充电功率",
                            value: demoActive ? String(format: "%.1f kW", demoKw)
                            : car.effectivePowerKw.map { String(format: "%.1f kW", $0) } ?? "- kW",
-                           accent: rowAccent)
+                           accent: rowAccent, tint: tintAccent)
                 chargeTile(icon: "clock", title: "剩余时间",
                            value: demoActive
                            ? "\(max(1, Int(((100 - displaySoc) * 0.8 / max(demoKw, 1) * 60).rounded()))) 分钟"
                            : car.chargeLeftMin.map { $0 > 0 ? "\(Int($0.rounded())) 分钟" : "-" } ?? "-",
-                           accent: rowAccent)
+                           accent: rowAccent, tint: tintAccent)
                 chargeTile(icon: "thermometer.medium", title: "电池温度",
                            value: demoActive
                            ? "\(Int((27 + displaySoc * 0.09).rounded()))℃"
                            : car.batteryTemp.map { "\(Int($0.rounded()))℃" } ?? "-",
-                           accent: rowAccent)
+                           accent: rowAccent, tint: tintAccent)
                 chargeTile(icon: "waveform.path", title: "充电电流",
                            value: demoActive ? String(format: "%.1f A", demoKw * 1000 / 750)
                            : car.chargeCurrent.map { String(format: "%.1f A", abs($0)) } ?? "- A",
-                           accent: rowAccent)
+                           accent: rowAccent, tint: tintAccent)
             }
-            chargeDivider(rowAccent)
-            chargeLimitRow(car, accent: rowAccent)
+            chargeDivider(tintAccent)
+            chargeLimitRow(car, accent: rowAccent, tint: tintAccent)  // 充电上限行只有图标用重点色
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
@@ -2385,7 +2391,7 @@ struct ChargeContentView: View {
         // 激活时卡底才跟随效果色，未充电只留曲线本身的颜色
         .liquidGlass(cornerRadius: 24,
                      tint: (charging && fxStyle != "curtain")
-                         ? accent.opacity(scheme == .dark ? 0.20 : 0.14) : nil)  // v1.5.22 Yard 定功率卡像一块玻璃反射底图颜色：光帘不染色，液态玻璃无色透出整页烘图（底白透白、底蓝透蓝）；五段保留段色染色
+                         ? defaultAccentColor.opacity(scheme == .dark ? 0.20 : 0.14) : nil)  // v1.5.31 五段卡身染色保持段色不跟重点色  // v1.5.22 Yard 定功率卡像一块玻璃反射底图颜色：光帘不染色，液态玻璃无色透出整页烘图（底白透白、底蓝透蓝）；五段保留段色染色
         .animation(.easeInOut(duration: 1.4), value: ChargeStage.index(soc: displaySoc))
         // 不再对 charging 做动画（v1.3.9）：它与演示开关同一次更新
         // 注入动画事务，是页眉数字重影的来源之一；卡片配色瞬时切换
@@ -2440,7 +2446,7 @@ struct ChargeContentView: View {
     }
     /// 数据小格：图标+名称小字在上、数值大字在下，浅底圆角，两列排布省高度
     private func chargeTile(icon: String, title: String, value: String,
-                            accent: Color? = nil) -> some View {
+                            accent: Color? = nil, tint: Color? = nil) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 5) {
                 Image(systemName: icon).font(.system(size: 12, weight: .light))
@@ -2451,19 +2457,20 @@ struct ChargeContentView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 10).padding(.vertical, 7)
-        // 数据小格跟随强调色轻染色（v1.2.6 口径，减淡不抢字）
+        // 数据小格轻染色保持默认配色（v1.5.31 不跟重点色，
+        // 只有图标跟）；减淡不抢字
         .background(RoundedRectangle(cornerRadius: 14)
-            .fill((accent ?? Theme.ink).opacity(scheme == .dark ? 0.16 : 0.10)))
+            .fill((tint ?? Theme.ink).opacity(scheme == .dark ? 0.16 : 0.10)))
         .overlay(RoundedRectangle(cornerRadius: 14)
-            .stroke((accent ?? Theme.ink).opacity(0.18), lineWidth: 1))
+            .stroke((tint ?? Theme.ink).opacity(0.18), lineWidth: 1))
     }
 
 }
 
 
 /// 充电页调色盘（v1.5.23 Yard 定）：两个选项分开——
-/// 「页面重点色」一选全页重点色一起变（曲线/进度线/选中胶囊/
-/// 图标强调/光柱扫光动画），「百分比颜色」只管左侧大电量数字。
+/// 「页面重点色」只管功率曲线和图标（v1.5.31 Yard 定收窄，
+/// 进度线/胶囊/卡片/辉光/扫光保持默认），「百分比颜色」只管大电量数字。
 /// 每项都是预设色块 + 系统取色器自定义（拖动色盘选色），
 /// 选完立即生效并记住，关掉弹窗回页面就是新颜色。
 struct ChargePaletteSheet: View {
@@ -2482,7 +2489,7 @@ struct ChargePaletteSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     section(title: "页面重点色",
-                            note: "功率曲线、进度线、选中胶囊、图标和光柱扫光动画一起变。",
+                            note: "只管功率曲线和图标；进度线、选中胶囊、卡片、辉光和光柱扫光保持默认配色。",
                             value: $accentHex, followOption: false)
                     section(title: "百分比颜色",
                             note: "只管左侧大电量数字和它的倒影，单独设置。",
@@ -2797,7 +2804,7 @@ struct ChargeCurtainBg: View {
     var soc: Double?
     var active: Bool = true  // 充电/演示光柱扫光动画；未充电静止
     var bakedCharging: Bool = false  // S5 烘图取充电图（真充电/演示/已插枪）还是未充电图
-    var accentOverride: Color? = nil  // v1.5.23 页面重点色（光柱扫光跟它走），空=默认电蓝
+    var accentOverride: Color? = nil  // v1.5.31 光柱扫光不跟重点色，恒默认电蓝（保留参数未用）
     /// 强调色电蓝（特效选中胶囊/功率卡同色）
     static func accent(scheme: ColorScheme) -> Color {
         // v1.5.22 Yard 定浅色蓝色主题不好看：浅色曲线/文字强调改石墨灰，深色保留电蓝
@@ -3953,6 +3960,7 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.5.31", "2026-12-21", "页面重点色收窄到只管图标和曲线（Yard 定）。问题：调色盘选了重点色以后全页都跟着变——进度线、选中胶囊、卡片染色、百分比辉光、光柱扫光一起染色，太满。改法：重点色只用在功率曲线（线/面积/端点/当前功率文字）和图标（数据小格图标、充电上限图标、调色盘入口图标）上；进度线、特效选中胶囊、数据小格底色描边、分隔线、五段卡身染色、百分比与倒影辉光、光柱扫光全部恢复默认配色（光帘深电蓝浅石墨灰、五段跟段色、扫光默认电蓝），选什么重点色都不再染它们。百分比颜色单独设置不变，「跟重点色」仍可让百分比随重点色走。原理：默认配色与重点色拆成两个来源，曲线图标认重点色、其余认默认配色。待实机确认：选红色只有曲线和图标变红、页面其他地方不变色、深浅色都对。"),
         ("v1.5.30", "2026-12-21", "光柱扫光避开电量百分比（Yard 反馈）。问题：v1.5.29 光柱不压车了，但扫到左侧电量百分比时光线从数字上划过、像少了一道。改法：同不压车的轮廓裁剪——按百分比轮廓逐根算高度（数字区字顶、百分号半高字顶分开算），光柱只画到轮廓上方 3pt 为止，像光在数字后背景里扫、被数字挡住让过去；倒影在地面线以下、光柱本就到地面线为止，不受影响。百分比位置两车型相同，S5/T5 都裁。扫光速度、呼吸包络、颜色跟页面重点色、未充电静止都不变，五段光影不变。待实机确认：扫过百分比不划数字、扫过车身不压车、深浅色都对。"),
         ("v1.5.29", "2026-12-21", "光柱扫光不压车、放慢加呼吸（Yard 反馈）。问题：v1.5.28 光柱扫光方向对了，但扫到车子处光线直接压在车身上很难看，速度也太快。根源：S5 车模烘在背景图里，扫光画在图上层，旧版每根光柱整根画到地面线。改法：按烘图实测车身轮廓逐根算高度，光柱只画到轮廓上方为止，像光在车后背景里扫、被车身挡住，车外区域仍到地面线（T5 车图独立上层本就遮挡，不裁剪）；扫光周期 3.6 秒放慢到约 7.2 秒，光束放宽过渡更柔，整体亮度乘约 4.5 秒呼吸包络明暗起伏。颜色跟页面重点色走，未充电静止省电，五段光影不变。待实机确认：光柱不压车身、节奏慢而有呼吸感、深浅色都对。"),
         ("v1.5.28", "2026-12-21", "光帘充电动画改光柱扫光、对准背景光柱（Yard 反馈）。问题：v1.5.27 水波浪涟漪不是 Yard 要的效果。改法：去掉波纹，改成一束光从左往右依次扫过背景图的光柱、扫到哪根哪根亮起来；实测烘图光柱网格间距约 9.66pt、左短右高，按烘图实际铺满几何映射坐标，光线逐根压在图内光柱线条上，不另画错位竖线；约 3.6 秒扫一遍，高斯衰减让相邻光柱依次亮起熄灭，柱顶柱底纵向淡出。颜色跟页面重点色走，未充电静止省电，五段光影不变。待实机确认：扫光与背景光柱对齐不错位、节奏自然不抢字、深浅色都对。"),
