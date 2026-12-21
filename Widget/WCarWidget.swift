@@ -105,18 +105,7 @@ struct Provider: TimelineProvider {
                 switch key {
                 case "lock": snap.locked = value
                 case "ac": snap.acOn = value
-                case "unlock":
-            // 单独解锁（v1.5.45 Yard 定）：只发解锁，已解锁不重复下发
-            // （执行时拉最新状态判定，见 WidgetControl.run）；已解锁时高亮
-            iconButton(key: "unlock", icon: "lock.open.fill",
-                       active: snap.locked == false || isPending("unlock"),
-                       intent: LockCarIntent(lock: false, source: "unlock"))
-        case "lockonly":
-            // 单独上锁：只发上锁，已上锁不重复下发；已上锁时高亮
-            iconButton(key: "lockonly", icon: "lock.fill",
-                       active: snap.locked == true || isPending("lockonly"),
-                       intent: LockCarIntent(lock: true, source: "lockonly"))
-        case "window": snap.windowOpen = value
+                case "window": snap.windowOpen = value
                 case "trunk": snap.trunkOpen = value
                 default: break
                 }
@@ -951,6 +940,17 @@ struct WCarWidgetView: View {
             iconButton(key: "find", icon: "speaker.wave.2.fill",
                        active: isPending("find"),
                        intent: FindCarIntent())
+        case "unlock":
+            // 单独解锁（v1.5.45 Yard 定）：只发解锁，已解锁不重复下发
+            // （执行时拉最新状态判定，见 WidgetControl.run）；已解锁时高亮
+            iconButton(key: "unlock", icon: "lock.open.fill",
+                       active: snap.locked == false || isPending("unlock"),
+                       intent: LockCarIntent(lock: false, source: "unlock"))
+        case "lockonly":
+            // 单独上锁：只发上锁，已上锁不重复下发；已上锁时高亮
+            iconButton(key: "lockonly", icon: "lock.fill",
+                       active: snap.locked == true || isPending("lockonly"),
+                       intent: LockCarIntent(lock: true, source: "lockonly"))
         case "window":
             // 车窗自绘图标：上升（关闭）薄荷绿上箭头，下降（打开）灰下箭头
             windowButton(open: snap.windowOpen == true)
