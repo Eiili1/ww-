@@ -72,15 +72,20 @@ final class AppState: ObservableObject {
     /// 手动刷新结果文案+时间：成功但车辆上报仍旧时明示原因，不假装变绿
     @Published var manualRefreshNote = ""
     @Published var manualRefreshNoteAt: Date?
-    /// 锁状态是否不可信：没数据/没车辆上报时间/上报或抓取超过 3 分钟。
-    /// 云端车况是车辆上报的缓存，手动开门解锁后车辆没上报新状态时，
-    /// 刷新拿到的仍是旧「已锁」——此时按显示取反会把想锁车变成解锁。
+    /// 最近一次刷新是否失败（成功即清）。锁状态简化（v1.4.7 Yard 定）：
+    /// 刷新成功就信任云端最后一次上报的锁状态——车停着休眠本来就
+    /// 长时间不上报，上报时间旧不等于状态不对，以前超过 3 分钟就标
+    /// 橙点「待确认」、点锁还要多选一次，越看越混乱。
+    @Published var lastRefreshFailed = false
+    /// 锁状态是否需要提示确认：只有真异常才算——没锁状态数据、
+    /// 最近一次刷新失败、或状态自相矛盾（显示已锁但车门/后备箱开着）。
+    /// 上报时间新旧不再参与判断。
     var lockStateStale: Bool {
-        guard let car, car.locked != nil, let reported = car.reportedAt,
-              let fetched = lastRefreshAt else { return true }
-        let now = Date()
-        return now.timeIntervalSince(reported) > 180
-            || now.timeIntervalSince(fetched) > 180
+        guard let car, let locked = car.locked else { return true }
+        if lastRefreshFailed { return true }
+        if locked && (car.doorOpen.contains(true)
+                      || car.trunkOpenCloud == true) { return true }
+        return false
     }
     /// 车辆数据上报时间文案（主页如实显示数据新旧）
     var vehicleReportedText: String? {
@@ -649,11 +654,11 @@ final class AppState: ObservableObject {
         manualRefreshNoteAt = Date()
         if ok {
             UINotificationFeedbackGenerator().notificationOccurred(.success)
-            if lockStateStale {
-                manualRefreshNote = "已刷新，车辆数据\(vehicleReportedText.map { "更新于 \($0)" } ?? "时间未知") · 车未上报新数据"
-            } else {
-                manualRefreshNote = "已刷新 · 车辆数据最新"
-            }
+            // 刷新成功即信任最后一次上报状态，不再因上报时间旧
+            // 提示「车未上报新数据」；只有状态自相矛盾才提醒
+            manualRefreshNote = lockStateStale
+                ? "已刷新，但锁车状态与车门/后备箱对不上，请确认"
+                : "已刷新 · 车辆数据最新"
         } else {
             UINotificationFeedbackGenerator().notificationOccurred(.error)
             manualRefreshNote = "刷新没成功，显示的是上次数据，稍后再试"
@@ -764,6 +769,7 @@ final class AppState: ObservableObject {
             syncWidgetSnapshot(car: state, reloadNow: manual || !silent)
             ChargeReminder.check(car: state)
             lastRefreshAt = Date()
+            lastRefreshFailed = false
             // 刷新提示只在非静默刷新（其它页面手动刷）后显示 3 秒；
             // 主页实时轮询/手动刷/冷启动都静默，只更新「实时刷新中」时间。
             if !silent {
@@ -780,6 +786,7 @@ final class AppState: ObservableObject {
             acLiveError = ""
             return true
         } catch {
+            if !Self.isCancellation(error) { lastRefreshFailed = true }
             if quietFail {
                 acLiveError = "实时刷新没成功，稍后自动重试（显示的是上次数据）"
                 busy = false
@@ -795,9 +802,9 @@ final class AppState: ObservableObject {
     @discardableResult
     func operate(_ control: ArcApi.Control,
                  explicitUnlock: Bool = false) async -> Bool {
-        // 安全兜底：非明确解锁意图时，锁状态过期/不确定绝不发解锁。
-        // 界面锁钮是按显示状态取反的，显示已锁但实际已手动解锁时，
-        // 取反会真解锁；改发锁车（已锁再锁无害），并明说状态待确认。
+        // 安全兜底：只有锁状态真异常（刷新失败/状态矛盾/没数据）且
+        // 非明确解锁意图时才不发解锁、改发锁车（已锁再锁无害）。
+        // 正常刷新成功后信任最后状态，点锁直接按反方向执行。
         var control = control
         var staleLockNote = false
         if case .lock(false) = control, !explicitUnlock, lockStateStale {
@@ -844,7 +851,7 @@ final class AppState: ObservableObject {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         errorText = ""
         statusText = staleLockNote
-            ? "锁车状态不是最新的，正在确认锁车…"
+            ? "锁车状态异常，正在确认锁车…"
             : "\(control.name)：已发送，执行中…"
         let isComfort: Bool
         switch control {
@@ -1039,13 +1046,12 @@ final class AppState: ObservableObject {
             // 保护期内云端旧值不会覆盖刚下发的状态
             Task { [weak self] in
                 await self?.refresh(silent: true)
-                // 锁/解锁回执成功后再多回读几次，等车辆上报新状态；
-                // 上报没追上时界面靠保护期显示下发值，并如实提示待更新，
-                // 不拿旧上报冒充已确认。无已知强制上报/唤醒接口，不猜指令。
+                // 锁/解锁回执成功后再多回读几次确认；刷新成功即信任
+                // 最后状态，不再因上报时间旧提示待更新。只有刷新失败/
+                // 状态矛盾时才如实提示看车上实际状态。
                 if case .lock(let target) = control {
                     for delay in [2.0, 5.0, 10.0] {
-                        if self?.car?.locked == target,
-                           self?.lockStateStale == false { break }
+                        if self?.car?.locked == target { break }
                         try? await Task.sleep(
                             nanoseconds: UInt64(delay * 1_000_000_000))
                         await self?.refresh(silent: true)
@@ -1053,7 +1059,7 @@ final class AppState: ObservableObject {
                     if self?.lockStateStale == true,
                        self?.errorText.isEmpty == true {
                         self?.showTransientStatus(
-                            "\(control.name)指令已成功，车辆状态待更新，请看车上实际状态")
+                            "\(control.name)指令已成功，但状态刷新异常，请看车上实际状态")
                         return
                     }
                 }

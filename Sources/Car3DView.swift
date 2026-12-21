@@ -1168,7 +1168,7 @@ struct Car3DPage: View {
     private var confirmTitle: String {
         switch confirm {
         case .lockToggle(let door):
-            if state.lockStateStale { return "车辆状态待确认，点按锁定" }
+            if state.lockStateStale { return "锁车状态异常，点按锁定" }
             let lockText = (car?.locked ?? true) ? "解锁车辆？" : "锁定车辆？"
             guard let door, !Prefs.isT5 else { return lockText }
             let name = ["主驾门", "副驾门", "左后门", "右后门"][door]

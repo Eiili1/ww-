@@ -797,26 +797,26 @@ struct VehiclePage: View {
             }
         }
     }
-    /// 锁钮点按：状态新鲜才按显示取反确认；过期/不确定不取反，
-    /// 弹明确选择（默认动作锁定），防想锁车却发成解锁。
+    /// 锁钮点按（v1.4.7 简化）：刷新成功信任最后状态，点一下直接
+    /// 按反方向执行、不再弹确认；只有刷新失败/状态矛盾/没数据时
+    /// 才弹明确选择（锁定/解锁），防异常时发反方向。
     private func tapLock(_ car: CarState) {
         if state.lockStateStale {
             lockChoice = true
         } else {
-            confirmAnchor = "lock"
-            confirm = .lock(!(car.locked ?? false))
+            Task { await state.operate(.lock(!(car.locked ?? false))) }
         }
     }
 
-    /// 锁状态过期选择弹窗：锚定在车锁按钮上（popover 箭头朝下指按钮、
+    /// 锁状态异常选择弹窗：锚定在车锁按钮上（popover 箭头朝下指按钮、
     /// 本体在按钮上方留间隙），紧凑小窗不占半屏、不遮胎压和底部。
     /// 大数字页与经典页共用，样式与 3D 页确认弹窗一致、深浅色适配。
     private var lockChoicePopover: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("锁车状态可能不是最新的")
+            Text("锁车状态异常，请确认")
                 .font(.subheadline.weight(.semibold))
                 .foregroundColor(Theme.ink)
-            Text("车辆数据\(state.vehicleReportedText.map { "更新于 \($0)，" } ?? "")手动开门后云端可能还没上报。")
+            Text("刚才刷新没成功，或锁车状态与车门/后备箱对不上。请直接选要执行的操作。")
                 .font(.caption).foregroundColor(Theme.ink3)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 10) {
@@ -974,7 +974,7 @@ struct VehiclePage: View {
             Text(manualNoteFresh ? state.manualRefreshNote
                  : (!state.acLiveError.isEmpty ? state.acLiveError
                  : (state.lockStateStale
-                    ? "车辆数据\(state.vehicleReportedText.map { "更新于 \($0)" } ?? "时间未知") · 状态可能不是最新"
+                    ? "锁车状态异常 · 请确认"
                     : (autoRefresh ? "实时刷新中\(liveUpdatedText)"
                                    : "手动刷新\(liveUpdatedText)"))))
                 .font(.caption2).foregroundColor(Theme.ink3)
@@ -3608,6 +3608,8 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.4.7", "2026-12-21",
+         "锁车状态判断简化（Yard 反馈看不懂）。问题：每次进软件都显示「状态未确认」橙点，点锁/解锁还要弹框选方向，操控很混乱。根源：旧逻辑拿车辆上报时间判新旧，超过 3 分钟就标待确认——但车停着休眠本来就长时间不上报，刷新拿到的就是云端记着的最后一次状态，锁着就是锁着，不会自己变。改法：刷新成功就信任最后一次上报的锁状态，不再因上报时间旧标橙点/待确认；主页锁钮点一下直接按反方向执行（已锁点它解锁、未锁点它锁定），不再弹确认框；手动刷新成功也不再提示「车未上报新数据」。只有真异常才提示确认：最近一次刷新失败、没锁状态数据、或状态自相矛盾（显示已锁但车门/后备箱开着）——这时点锁才弹明确选择（锁定/解锁），非明确解锁意图绝不发解锁的安全兜底保留。小组件同口径：状态行不再因上报旧标待确认，点锁钮本来就是直接反向执行、执行时先拉云端最新状态，拉不到不下发并明示。原理：上报时间旧只说明车没新动作，不说明状态错了；异常判断改看刷新成败与状态一致性。待实机确认：进软件不再常显未确认橙点、点锁直接执行不弹框、断网刷新失败后点锁弹选择。"),
         ("v1.4.6", "2026-12-21",
          "充电页两种特效统一斜置车图、深色车头白反光清理、百分比放大（Yard 截图反馈）。一、车图统一：以前竖线光帘右侧是斜置车图、五段光影是横置左侧侧面图，横置图效果始终不好。改法：五段光影改用与光帘同一套斜置车图（S5/T5 各充电/未充电×深浅色，同一 244×125 舞台同一顶距），两种特效区别只剩背景与百分比颜色，切换特效车图纹丝不动。二、深色车头白反光：深色模式下 S5/T5 车头底部地面有一片白色反光带、很扎眼。改法：深色图（S5 新增深色版、T5 两张深色图）把车头下方地面亮带压暗成自然暗倒影、避开前轮不压轮子，浅色图原样不动；原理是只压缩地面区域的亮度上限、保留倒影层次，不抠图不留硬边。三、百分比放大：左侧电量百分比顶上还有空余，64→72pt、百分号 26→28pt，整块上移 6pt 用掉空余、基线基本不动；72pt 字高约 51pt，不超过右侧车身高（S5 约 91pt、T5 约 100pt），布局高度不变、不顶下方控件，倒影同步放大贴基线。待实机确认：五段光影车图与光帘一致、深色 S5/T5 车头底部无白色反光片、百分比变大且不超车身高不压车图。"),
         ("v1.4.5", "2026-12-21",
