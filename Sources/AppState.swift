@@ -265,12 +265,14 @@ final class AppState: ObservableObject {
                 clearControlGuard(key)
                 return cloud
             }
-            // 手动刷新是用户明确要看真值：锁车保护已过最初 15 秒
+            // 手动刷新是用户明确要看真值：保护已过最初 15 秒
             // （保护共 90 秒，剩余 ≤75 秒）且云端与下发值相反时，
-            // 判定为车内/钥匙手动改了锁状态，以云端为准并解除保护，
-            // 随后 syncWidgetSnapshot 立即把真值同步给小组件。
+            // 判定为车内/钥匙手动改了状态、或指令其实被车拒绝，
+            // 以云端为准并解除保护，随后 syncWidgetSnapshot 立即
+            // 把真值同步给小组件。锁/空调/车窗同口径（以前只有锁，
+            // 空调假亮时手动刷新也刷不掉，2026-12-21 实机）。
             // 静默刷新/空调轮询不走这条，仍防云端旧值打回下发值。
-            if manual, key == "lock", let cloud, cloud != g.value,
+            if manual, let cloud, cloud != g.value,
                g.until.timeIntervalSince(now) <= 75 {
                 clearControlGuard(key)
                 return cloud
@@ -749,9 +751,17 @@ final class AppState: ObservableObject {
             // 保护期内以指令值为准，等云端回读稳定。
             // 行驶中必然已关，清残留假显（保护期内除外）。
             let snapNow = CarSnapshot.load()
-            if let g = controlGuards["trunk"], g.until > Date() {
+            if let g = controlGuards["trunk"], g.until > Date(),
+               !((manual || !silent)
+                 && g.until.timeIntervalSinceNow <= 75
+                 && state.trunkOpenCloud != nil
+                 && state.trunkOpenCloud != g.value) {
                 trunkOpen = g.value
             } else if let cloudTrunk = state.trunkOpenCloud {
+                // 手动刷新且云端与保护值相反：真值优先并解除保护
+                if controlGuards["trunk"] != nil {
+                    clearControlGuard("trunk")
+                }
                 trunkOpen = cloudTrunk
             } else if (state.speedKmh ?? 0) > 5 {
                 trunkOpen = false

@@ -1278,7 +1278,8 @@ enum WidgetControl {
         // 先乐观更新小组件显示（点了立刻变图标），失败再回滚
         var snap = existing
         snap.pendingKey = control.key
-        snap.pendingUntil = Date().addingTimeInterval(10)
+        // 等终态回执最长约 25 秒，pending 须覆盖全程防重复下发
+        snap.pendingUntil = Date().addingTimeInterval(35)
         // 只递增被点钮的计数：视图以它为单钮动画触发值，
         // 其它钮不变、不会跟着动。失败回滚状态但不回滚计数，
         // 回滚那一下同样有过渡动画，看得出变回去了。
@@ -1308,12 +1309,21 @@ enum WidgetControl {
         snap.save()
         WidgetCenter.shared.reloadTimelines(ofKind: "WCarWidget")
         do {
-            // 只等下发、不等车辆回执：perform 一返回系统就落地乐观图标，
-            // 以前等回执最长 18 秒，空调/后备箱/寻车点了像没反应。
-            // 下发失败仍抛错回滚；已下发后车辆终态靠 App 刷新纠正。
-            let msg = try await ArcApi.operate(control, vin: vin,
-                                               waitReceipt: false) { _ in }
-            record(msg.message, control: control, ok: true, prev: prev)
+            // 必须等车辆终态回执：以前只等服务器收下指令就记成功，
+            // 车辆上电时远程指令被车拒绝（CR=259）根本看不到，
+            // 空调没开按钮却亮、还建 90 秒保护把假状态同步进 App
+            // （2026-12-21 实机）。乐观图标已先落盘，等待期间有
+            // 「执行中」反馈；无成功回执一律回滚，不冒充成功。
+            let result = try await ArcApi.operate(control, vin: vin,
+                                                  maxPollSeconds: 25,
+                                                  waitReceipt: true) { _ in }
+            guard result.confirmed else {
+                // 无终态回执：回滚并如实记录未确认，不抛错免得
+                // 系统再弹一层错误盖住小组件里的说明
+                record(result.message, control: control, ok: false, prev: prev)
+                return
+            }
+            record(result.message, control: control, ok: true, prev: prev)
         } catch {
             let m = (error as? ApiError)?.message ?? error.localizedDescription
             record(m, control: control, ok: false, prev: prev)
