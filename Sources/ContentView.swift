@@ -1899,8 +1899,8 @@ struct ChargeContentView: View {
             // 页眉高度又随状态变，车图和百分比一起被顶动。现在页眉
             // 中段固定高度（见 chargeHeader），车图顶距也固定，切换
             // 只交叉淡入换图（带枪/不带枪），位置大小完全不动
-            .padding(.top, 68)  // 两款特效同一顶距（v1.4.2 五段车图与光帘对齐）
-            .offset(x: 10)
+            .padding(.top, 91)  // v1.5.8 车图下移23pt：轮底与百分比底齐平、车顶与百分比顶齐平（实机截图量：原轮底比百分比底高23pt）
+            .offset(x: 0)  // v1.5.8 车图左移10pt，让百分号右半边压进车头后面
         }
         .onAppear { startLiveRefresh(); syncDemoTask() }
         .onDisappear { liveTask?.cancel(); liveTask = nil
@@ -2037,14 +2037,16 @@ struct ChargeContentView: View {
             // 车身高（S5 约91pt/T5 约100pt）；宽度不变，100% 三位
             // 数不压车图。倒影同倍数拉伸贴基线）
             ZStack(alignment: .topLeading) {
-                // v1.5.4 Yard 照参考图定：细长发光数字，百分号与
-                // 数字同字号，右半边伸到车头下方被车图盖住（车图
-                // 是 ZStack 后层、天然在百分比上方）。88pt thin
-                // condensed 横向收窄 0.9、纵向拉 1.12，字高约69pt
-                // 不超车身高；59% 总宽约141pt，百分号右端约173pt
-                // 越过车图左缘约159pt 被车头挡住一截，100% 数字
-                // 右端约134pt 仍在车图外、数字不被挡。浅色 thin
-                // 太淡改 light 保可读
+                // v1.5.8 Yard 实机截图量：百分比字高约70pt、车身
+                // （车顶到轮底）约86pt，百分比顶比车顶低38pt、底
+                // 比轮底低23pt，不在一个水平面。改法：纵向拉伸
+                // 1.12→1.37 以基线为锚，字高约86pt 与车身等高、
+                // 底不动；车图下移23pt（顶距68→91）轮底落到百分
+                // 比底、车顶升到百分比顶，两者同一水平面。百分比
+                // 右移12pt、横向0.9→1.0，车图左移10pt，百分号右
+                // 半边压进车头后面被车图盖住（车图是 ZStack 后层）
+                // 有立体感，数字本身不被挡；100% 三位数自动收窄
+                // 横向0.82、右移减到4pt，防数字被车头挡。倒影同步
                 HStack(alignment: .firstTextBaseline, spacing: 1) {
                     Text(intText(displaySoc))
                         .font(.system(size: 88, weight: scheme == .dark ? .thin : .light).width(.condensed))
@@ -2053,7 +2055,8 @@ struct ChargeContentView: View {
                         .font(.system(size: 88, weight: scheme == .dark ? .thin : .light).width(.condensed))
                 }
                 .foregroundColor(socColor)
-                .scaleEffect(x: 0.9, y: 1.12, anchor: UnitPoint(x: 0, y: 0.79))
+                .scaleEffect(x: displaySoc >= 99.5 ? 0.82 : 1.0, y: 1.37, anchor: UnitPoint(x: 0, y: 0.79))
+                .offset(x: displaySoc >= 99.5 ? 4 : 12)
                 .shadow(color: scheme == .dark
                         ? (fxStyle == "curtain"
                            ? Color(red: 0.35, green: 0.75, blue: 1.0)
@@ -2085,7 +2088,7 @@ struct ChargeContentView: View {
                 // 模糊收小保字形、遮罩拉长到 0.92 才淡完（展开约
                 // 46pt 落进 106 高区内、不压下方控件），再加一层蓝
                 // 辉光与大字同光源，百分号倒影一并完整露出
-                .scaleEffect(x: 0.9, y: -1.12)
+                .scaleEffect(x: displaySoc >= 99.5 ? 0.82 : 1.0, y: -1.37)
                 .blur(radius: 1.2)
                 .opacity(scheme == .dark ? (fxOn ? 0.68 : 0.52) : (fxOn ? 0.36 : 0.28))
                 .shadow(color: scheme == .dark
@@ -2100,7 +2103,7 @@ struct ChargeContentView: View {
                             .init(color: .clear, location: 0.92)],
                             startPoint: .top, endPoint: .bottom))
                 .frame(height: 84, alignment: .top).clipped()
-                .offset(y: 58)
+                .offset(x: displaySoc >= 99.5 ? 4 : 12, y: 58)
                 .allowsHitTesting(false)
             }
             .padding(.top, 2)
@@ -3666,6 +3669,8 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.5.8", "2026-12-21",
+         "充电百分比与车图对齐同一水平面（Yard 实机截图反馈）。问题：百分比顶部没有和车顶一样高、底部和轮底也不齐，百分号和车头没有重叠、缺立体感。实机截图量：百分比字高约70pt、车身（车顶到轮底）约86pt，百分比顶比车顶低38pt、底比轮底低23pt。改法：百分比纵向拉伸加大到与车身等高（以基线为锚、底不动），车图下移23pt使轮底落到百分比底、车顶与百分比顶齐平；百分比右移、车图左移，百分号右半边压进车头后面被车图盖住一截，数字本身不被挡，100% 时自动收窄防数字被挡。原理：百分比和车图共用同一顶线和同一地面线，层序上车图在百分比上方，重叠处自然形成前后关系。待实机确认：百分比顶齐车顶、底齐轮底，百分号被车头挡住一部分，深浅色与两种特效都对齐。"),
         ("v1.5.7", "2026-12-21",
          "修小组件胎压切换没反应、胎压位置调不动、反馈行拉不到右边（Yard 实机反馈）。根源一：旧版保存的模块配置字典里没有后来新增的胎压/充电功率键，切换排布和位置滑杆的写入被可选链静默吞掉，点了等于没点。改法：物化模块时缺哪个键补哪个键，已有配置原样保留，胎压横排/2×2 切换和位置/大小调节恢复。根源二：左右/上下滑杆范围只有 ±80pt，反馈行基础框在左半边，拉到最右也只到画面中间；且调节校验连带全部模块、渲染修复又把全部模块一起往默认收，位置被连带拉回。改法：滑杆范围放宽到 ±240pt（实际边界仍由画布钳制、不能调出小组件外），校验和修复只针对被调/出界的那一个模块，不再连带其他模块。待实机确认：胎压横排/2×2 能切换、胎压位置能调、反馈行能拉到最右边并保存后桌面生效。"),
         ("v1.5.6", "2026-12-21",
