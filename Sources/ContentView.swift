@@ -2037,26 +2037,36 @@ struct ChargeContentView: View {
             // 车身高（S5 约91pt/T5 约100pt）；宽度不变，100% 三位
             // 数不压车图。倒影同倍数拉伸贴基线）
             ZStack(alignment: .topLeading) {
-                HStack(alignment: .firstTextBaseline, spacing: 2) {
+                // v1.5.4 Yard 照参考图定：细长发光数字，百分号与
+                // 数字同字号，右半边伸到车头下方被车图盖住（车图
+                // 是 ZStack 后层、天然在百分比上方）。88pt thin
+                // condensed 横向收窄 0.9、纵向拉 1.12，字高约69pt
+                // 不超车身高；59% 总宽约141pt，百分号右端约173pt
+                // 越过车图左缘约159pt 被车头挡住一截，100% 数字
+                // 右端约134pt 仍在车图外、数字不被挡。浅色 thin
+                // 太淡改 light 保可读
+                HStack(alignment: .firstTextBaseline, spacing: 1) {
                     Text(intText(displaySoc))
-                        .font(.system(size: 72, weight: .bold))
+                        .font(.system(size: 88, weight: scheme == .dark ? .thin : .light).width(.condensed))
                         .contentTransition(.identity)
-                    Text("%").font(.system(size: 28, weight: .semibold))
+                    Text("%")
+                        .font(.system(size: 88, weight: scheme == .dark ? .thin : .light).width(.condensed))
                 }
                 .foregroundColor(socColor)
-                // 纵向拉长 1.3 倍，锚点取基线（字盒高约86、基线
-                // 约68，68/86≈0.79）：基线不动、字顶上探用空白
-                .scaleEffect(x: 1, y: 1.3, anchor: UnitPoint(x: 0, y: 0.79))
+                .scaleEffect(x: 0.9, y: 1.12, anchor: UnitPoint(x: 0, y: 0.79))
                 .shadow(color: scheme == .dark
                         ? (fxStyle == "curtain"
                            ? Color(red: 0.35, green: 0.75, blue: 1.0)
-                           : stageAccent).opacity(fxOn ? 0.45 : 0.22) : .clear,
-                        radius: 12)
-                HStack(alignment: .firstTextBaseline, spacing: 2) {
+                           : stageAccent).opacity(fxOn ? 0.65 : 0.35) : .clear,
+                        radius: 16)
+                .shadow(color: scheme == .dark ? .white.opacity(0.35) : .clear,
+                        radius: 5)
+                HStack(alignment: .firstTextBaseline, spacing: 1) {
                     Text(intText(displaySoc))
-                        .font(.system(size: 72, weight: .bold))
+                        .font(.system(size: 88, weight: scheme == .dark ? .thin : .light).width(.condensed))
                         .contentTransition(.identity)
-                    Text("%").font(.system(size: 28, weight: .semibold))
+                    Text("%")
+                        .font(.system(size: 88, weight: scheme == .dark ? .thin : .light).width(.condensed))
                 }
                 // 倒影与大字同色（v1.4.2 Yard 反馈）：五段深色旧版
                 // 倒影写死蓝灰、与橙色大字打架扎眼；改跟随段色只降
@@ -2075,7 +2085,7 @@ struct ChargeContentView: View {
                 // 模糊收小保字形、遮罩拉长到 0.92 才淡完（展开约
                 // 46pt 落进 106 高区内、不压下方控件），再加一层蓝
                 // 辉光与大字同光源，百分号倒影一并完整露出
-                .scaleEffect(x: 1, y: -1.3)
+                .scaleEffect(x: 0.9, y: -1.12)
                 .blur(radius: 1.2)
                 .opacity(scheme == .dark ? (fxOn ? 0.68 : 0.52) : (fxOn ? 0.36 : 0.28))
                 .shadow(color: scheme == .dark
@@ -3656,6 +3666,8 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.5.4", "2026-12-21",
+         "充电百分比改细长发光字、小组件快捷按钮加触控反馈（Yard 照参考图定）。一、百分比字体：以前 72pt 粗体纵向拉伸，Yard 觉得字体怪。改法：88pt 细体窄宽字形、横向收窄纵向微拉，百分号与数字同字号，右半边伸到车头下方被车图盖住一截（车图层在百分比上方），数字本身不被挡；深色加蓝辉光+白芯光照参考图，浅色字重略加保可读，倒影同字形同步。二、小组件按钮反馈：以前只有很轻的震动。改法：点按震动加强到中等强度，再加一声短提示音；提示音走系统声音服务，跟随手机响铃/静音模式——响铃时出声、静音时不出声，音量跟随铃声音量。限制如实说：小组件按钮在扩展进程里执行，系统可能抑制震动和声音，到底出不出以实机为准，被抑制时按钮动画反馈仍在、不影响控车。待实机确认：百分比细长发光顺眼、百分号被车头挡住一截、100% 数字不被挡；小组件点按钮有震动、响铃模式有提示音、静音模式无声。"),
         ("v1.5.3", "2026-12-21",
          "小组件充电功率模块可自定义整体大小、上下左右位置和字号（Yard 要求）。问题：充电功率模块此前只能跟其他模块一样调位置和整体尺寸，字号没有单独一项，想只把字调大调小做不到。改法：中号小组件调节页选「充电功率」后，左右、上下、尺寸大小、字体大小四项都能调（字体大小 60%–160%）；整体尺寸调模块框和行距，字体大小只调实时功率/需求功率/剩余时间文字，两项分开、互不影响。原理：复用电量/续航已有的字体大小配置字段，预览与桌面共用同一充电文字视图并同乘字号倍率，保存后桌面同步生效；模块仍只受画布边界限制、可与其他功能模块重叠，未充电隐藏口径不变。待实机确认：充电功率四项分别调、预览与桌面一致，调大不被裁切。"),
         ("v1.5.2", "2026-12-21",
