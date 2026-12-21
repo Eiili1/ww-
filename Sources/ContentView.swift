@@ -2657,14 +2657,31 @@ struct ChargeCurtainBg: View {
                                        : CurtainBakedImages.lightIdle) {
                     // v1.5.16 S5 烘图整页铺满：原图 1344×2910 与屏
                     // 同宽高比，aspectFill 不裁切；整体下移 24pt，
-                    // 轮底落到百分比底线、车顶近百分比顶，顶部露
-                    // 出的底色与图顶同色（上方底色层）不露边
-                    Image(uiImage: baked)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: geo.size.width, height: geo.size.height)
-                        .clipped()
-                        .offset(y: 24)
+                    // 轮底落到百分比底线、车顶近百分比顶。
+                    // v1.5.18 Yard 定背景必须整屏铺满不留空白：
+                    // 下移后顶部原先露 24pt 纯色底色，看着像空白
+                    // 带。改法：上方再叠一份同图上下镜像延展，
+                    // 其下缘正好接主图上缘（镜像接缝无痕，竖线
+                    // 光柱上下翻转不变样），顶部 24pt 也全是背景
+                    // 图；车与百分比位置一分不动，底部主图已超
+                    // 出屏底不露边。任意屏高镜像份都盖满顶部。
+                    ZStack {
+                        Image(uiImage: baked)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: geo.size.width,
+                                   height: geo.size.height)
+                            .clipped()
+                            .scaleEffect(x: 1, y: -1)
+                            .offset(y: 24 - geo.size.height)
+                        Image(uiImage: baked)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: geo.size.width,
+                                   height: geo.size.height)
+                            .clipped()
+                            .offset(y: 24)
+                    }
                 } else if let img = scheme == .dark ? CurtainBgImages.dark
                                              : CurtainBgImages.light {
                     // 台面前缘对齐轮底线 342pt（v1.5.15）：
@@ -2673,12 +2690,32 @@ struct ChargeCurtainBg: View {
                     let frameH = geo.size.height + 80
                     let scale = max(geo.size.width / 672, frameH / 1455)
                     let centerCrop = (frameH - 1455 * scale) / 2
-                    Image(uiImage: img)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: geo.size.width, height: frameH)
-                        .clipped()
-                        .offset(y: 342 - 545 * scale - centerCrop)
+                    let offY = 342 - 545 * scale - centerCrop
+                    // v1.5.18 同口径整屏铺满：小屏上 offY 为正时
+                    // 顶部会露纯色空白带，上下各叠一份镜像延展
+                    // 接住主图上下缘，任意屏高都不留空白区域
+                    ZStack {
+                        Image(uiImage: img)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: geo.size.width, height: frameH)
+                            .clipped()
+                            .scaleEffect(x: 1, y: -1)
+                            .offset(y: offY - frameH)
+                        Image(uiImage: img)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: geo.size.width, height: frameH)
+                            .clipped()
+                            .offset(y: offY)
+                        Image(uiImage: img)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: geo.size.width, height: frameH)
+                            .clipped()
+                            .scaleEffect(x: 1, y: -1)
+                            .offset(y: offY + frameH)
+                    }
                 } else {
                     (scheme == .dark
                         ? Color(red: 0x07/255, green: 0x0d/255, blue: 0x16/255)
@@ -3671,6 +3708,7 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.5.18", "2026-12-21", "光帘背景图整屏铺满、不留空白区域（Yard 定）。问题：烘图为对齐轮底与百分比底线整体下移 24pt，顶部露出一截纯色底色，看着像一条空白带，没有整屏铺满。改法：主图上方叠一份同图上下镜像延展，镜像份下缘正好接主图上缘、接缝无痕（竖线光柱上下翻转不变样），顶部也全是背景图；车模、百分比、倒影位置一分不动，底部主图本就超出屏底不露边。T5 旧台面背景同口径上下镜像延展，小屏也不露空白。原理：镜像延展补的是图本身的内容而不是纯色，任意屏高都盖满。待实机确认：深浅色光帘背景从屏顶到屏底全是图、无纯色空白带，车与百分比对齐不变。"),
         ("v1.5.17", "2026-12-21", "充电百分比百分号缩小一半（Yard 定）。问题：百分号与数字同大同高，画面有点满、百分号整块压在车头上。改法照老规矩：左侧数字高度不变、仍与右侧车模等高（顶齐车顶、底齐轮底），只把百分号字号 88→44pt 缩到数字字高一半，基线与数字同线、底仍齐轮底；倒影同一套字号同步缩小，横向锚点与大字同为左缘，上下严丝合缝对正不斜。原理：数字与倒影共用同一排版参数，改一处两处同变，对齐关系不靠目测。待实机确认：百分号半高顺眼不抢、数字仍与车等高、倒影与数字对齐、深浅色与两种特效都一样、100% 不压车头。"),
         ("v1.5.16", "2026-12-21", "S5 光帘改烘图整页背景、百分比倒影对正（Yard 定）。问题一：车图单独叠在台面背景上始终对不齐、融合差。改法照 Yard 方案：车模直接烘进背景图（深/浅×充电/未充电四张，AI 超分清晰化后嵌入），光帘模式整页铺烘图，软件只叠续航/百分比/卡片，不再单独叠车图层，车与台面光柱一次融合无接缝；百分号完整压在车头上（Yard 定不保半挡）。T5 还没有烘图，先走旧台面背景+车图层，等 T5 图好了再换；五段光影不变。问题二：百分比倒影与大字没对整、看着斜。根源：大字横向缩放锚点在左缘，倒影锚点却在中心，收窄后倒影整体右移十几 pt 与大字错位。改法：倒影锚点改与大字同为左缘，上下严丝合缝对正，位置高度不变。待实机确认：S5 光帘深浅×充电/未充电烘图铺满无露边、车清晰、百分比倒影对正不斜、呼吸扫光还在；T5 光帘仍旧样子。"),
         ("v1.5.15", "2026-12-21", "修光帘车没坐在台面上、远侧后轮被清影切掉（Yard 看预览反馈）。问题一：车模没有正好在车台上——上一版轮底量错，实机轮底约 338-343pt，背景台面前缘只到约 308pt，车飘在台面前方。改法：按背景图几何反算偏移（原图台面前缘 y≈545，偏移=342-545×缩放倍率再扣居中裁切），台面前缘精确落到轮底线，轮胎压在台面前缘内侧，车图与百分比位置不变。问题二：v1.5.14 清车底阴影过头，远侧后轮（右后轮）被切掉、近侧轮底削平。改法：从清影前素材按车轮椭圆保护区只恢复轮胎像素，S5 远侧轮透明度补实，车底阴影倒影仍保持透明、不再叠一层地面。待实机确认：深浅色车正坐在台面上、四个轮子完整、轮胎不悬空不陷台面。"),
