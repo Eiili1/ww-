@@ -1881,21 +1881,30 @@ struct ChargePage: View {
                 // 与调色盘、刷新并排（三个图标同组胶囊）；原行位置留空
                 // 露出百分比倒影，功率卡位置不变（见 ChargeContentView）
                 Menu {
-                    Picker("充电特效", selection: Binding(
-                        get: { fxStyle },
-                        set: { v in
-                            withTransaction(Transaction(animation: nil)) {
-                                fxStyle = v; Prefs.chargeFxStyle = v
-                            }
-                        })) {
-                        Text("竖线光帘").tag("curtain")
-                        Text("五段光影").tag("aurora")
+                    // v1.5.44 Yard 反馈演示开关挪到顶部后不灵敏、关演示要按很多下：
+                    // 菜单里 Toggle 点按不关菜单且与演示动画抢刷新。改普通按钮带对勾，
+                    // 点一下立即切换并关菜单
+                    Button {
+                        withTransaction(Transaction(animation: nil)) {
+                            fxStyle = "curtain"; Prefs.chargeFxStyle = "curtain"
+                        }
+                    } label: {
+                        Label("竖线光帘", systemImage: fxStyle == "curtain" ? "checkmark" : "sparkles")
                     }
-                    Toggle("演示", isOn: Binding(
-                        get: { chargeDemo },
-                        set: { v in
-                            withTransaction(Transaction(animation: nil)) { chargeDemo = v }
-                        }))
+                    Button {
+                        withTransaction(Transaction(animation: nil)) {
+                            fxStyle = "aurora"; Prefs.chargeFxStyle = "aurora"
+                        }
+                    } label: {
+                        Label("五段光影", systemImage: fxStyle == "aurora" ? "checkmark" : "waveform")
+                    }
+                    Divider()
+                    Button {
+                        withTransaction(Transaction(animation: nil)) { chargeDemo.toggle() }
+                    } label: {
+                        Label(chargeDemo ? "关闭演示" : "演示",
+                              systemImage: chargeDemo ? "checkmark.circle.fill" : "play.circle")
+                    }
                 } label: {
                     Image(systemName: "sparkles")
                         .font(.system(size: 15, weight: .semibold))
@@ -2048,6 +2057,12 @@ struct ChargeContentView: View {
             : fxStyle == "curtain"
                 ? (scheme == .dark ? .white : Color(red: 0.30, green: 0.34, blue: 0.40))  // v1.5.22 Yard 定浅色蓝不好看：百分比改石墨灰（白字在浅底看不清），深色仍白
                 : stageAccent)
+        // v1.5.44 Yard 定百分比整体右移、百分号不与车重合，100% 不缩小：
+        // 百分号右缘锚定（393 参考系约160，S5 车头168/T5 车头约160+），
+        // 位数越多数字越往左展开。两位数 offset22（原-8右移30），
+        // 每多一位左移一位数字宽42；倒影同 offset 保持对齐
+        let pctDigits = intText(displaySoc).count
+        let pctOffsetX = 22 - CGFloat(pctDigits - 2) * 42
         return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 14) {
                 HStack(alignment: .firstTextBaseline, spacing: 3) {
@@ -2069,6 +2084,7 @@ struct ChargeContentView: View {
                 }
                 Spacer(minLength: 0)
             }
+            .offset(x: 30)  // v1.5.44 页眉与百分比左边缘对齐一起右移
             // 页眉中段固定高度区（v1.3.8，Yard 视频反馈）：充电/演示
             // 是进度线+按钮、未充电是续航副行+电量行，两边自然高度
             // 差约 6pt，以前直接排进 VStack，切换时把百分比和右侧
@@ -2124,6 +2140,7 @@ struct ChargeContentView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .frame(height: 48, alignment: .topLeading)
+            .offset(x: 30)  // v1.5.44 两行小字/进度线与百分比对齐右移
             // 大电量 + 镜像倒影（v1.4.6 放大到 72pt；v1.4.8 Yard
             // 定字号粗细差不多、只纵向拉长：72pt 字形高约51pt，
             // 以基线为锚纵向拉伸 1.3 倍到约66pt，顶部多占约15pt
@@ -2147,22 +2164,12 @@ struct ChargeContentView: View {
                     Text(intText(displaySoc))
                         .font(.system(size: 120, weight: .bold).width(.condensed).monospacedDigit())  // v1.5.26 Yard 实机定数字像被扯高：根源横向压0.55纵向0.90比例失真。改系统窄体字形本身（width condensed，字体设计即窄）+等比缩放，不再拉扯变形；等宽数字百分号不被挤上车
                         .contentTransition(.identity)
-                        // v1.5.21 Yard 定：100% 三位数时数字本身等比
-                        // 缩小（2/3），三位数字正好占两位数宽度，底
-                        // 仍齐轮底；百分号不跟着挪、不挡车
-                        .scaleEffect(x: displaySoc >= 99.5 ? 0.667 : 1.0,
-                                     y: displaySoc >= 99.5 ? 0.667 : 1.0,
-                                     anchor: UnitPoint(x: 0, y: 0.79))
                     Text("%")
                         .font(.system(size: 60, weight: .bold).width(.condensed))  // v1.5.26 百分号同窄体字形、仍为数字一半
-                        // v1.5.21 布局里多出一位数字宽（120pt 字号
-                        // 单个数字约 67pt），百分号左移一位抵消，
-                        // 大小和位置与两位数时完全一致、不往右挪
-                        .offset(x: displaySoc >= 99.5 ? -60 : 0)
                 }
                 .foregroundColor(socColor)
                 .scaleEffect(x: 0.70, y: 0.70, anchor: UnitPoint(x: 0, y: 0.79))  // v1.5.41 Yard 实机定字体稍改小一点：倒影被下方功率模块挡住。等比0.78→0.70（字高约66→60pt），锚点在基线字底仍贴地面线不变，倒影同缩小完整露出在功率卡上方；v1.5.26 等比缩放字形自然不扯高，百分号右缘停在车头左侧
-                .offset(x: -8, y: -16)  // v1.5.26 左移8给自然字宽让位不挡车；v1.5.25 左移 2pt 给百分号让位，纵向不变字底仍贴地面线；v1.5.24 Yard 实机定百分比与车不同高：整体下移 14pt，字底落到轮底/地面线、字顶对齐车顶；v1.5.19 字号变大后上移，基线/字顶/字底与拉伸版同一位置：顶齐车顶、底齐轮底
+                .offset(x: pctOffsetX, y: -16)  // v1.5.44 右对齐锚定百分号右缘（见 pctOffsetX）；v1.5.26 左移8给自然字宽让位不挡车；v1.5.25 左移 2pt 给百分号让位，纵向不变字底仍贴地面线；v1.5.24 Yard 实机定百分比与车不同高：整体下移 14pt，字底落到轮底/地面线、字顶对齐车顶；v1.5.19 字号变大后上移，基线/字顶/字底与拉伸版同一位置：顶齐车顶、底齐轮底
                 .shadow(color: scheme == .dark
                         ? defaultAccentColor.opacity(fxOn ? 0.65 : 0.35) : .clear,  // v1.5.31 辉光不跟重点色，保持默认
                         radius: 16)
@@ -2172,14 +2179,8 @@ struct ChargeContentView: View {
                     Text(intText(displaySoc))
                         .font(.system(size: 120, weight: .bold).width(.condensed).monospacedDigit())  // v1.5.26 Yard 实机定数字像被扯高：根源横向压0.55纵向0.90比例失真。改系统窄体字形本身（width condensed，字体设计即窄）+等比缩放，不再拉扯变形；等宽数字百分号不被挤上车
                         .contentTransition(.identity)
-                        // v1.5.21 倒影数字与大字同缩小，翻转后朝
-                        // 倒影基线收，上下仍对正
-                        .scaleEffect(x: displaySoc >= 99.5 ? 0.667 : 1.0,
-                                     y: displaySoc >= 99.5 ? 0.667 : 1.0,
-                                     anchor: UnitPoint(x: 0, y: 0.79))
                     Text("%")
                         .font(.system(size: 60, weight: .bold).width(.condensed))  // v1.5.26 百分号同窄体字形、仍为数字一半
-                        .offset(x: displaySoc >= 99.5 ? -60 : 0)  // v1.5.21 百分号倒影位置同样固定不右挪
                 }
                 // 倒影与大字同色（v1.4.2 Yard 反馈）：五段深色旧版
                 // 倒影写死蓝灰、与橙色大字打架扎眼；改跟随段色只降
@@ -2209,7 +2210,7 @@ struct ChargeContentView: View {
                             .init(color: .clear, location: 0.92)],  // v1.5.39 照旧版12%倒影：贴字底、钢蓝较实、长渐隐到0.92
                             startPoint: .top, endPoint: .bottom))
                 .frame(height: 100, alignment: .top)  // v1.5.38 Yard 反馈倒影数字边缘被裁一部分：根源 frame(height:84).clipped() 把倒影模糊/辉光和字形边缘切平。改去掉 clipped、帧高84→100，边缘完整露出靠遮罩渐隐收尾
-                .offset(x: -8, y: 58)  // v1.5.42 照 v1.5.19 B 款预览的镜像口径：那版先裁出字形真实边界再翻转贴到字底线下，所以不重叠。旧预览脚本没裁字形边界、数字底低于地面线，误判重叠后把倒影一路下推到77，实机反而隔空。按120pt字盒高约145、基线约0.79、等比0.70翻转反算，offset58时倒影顶落在字底下方约3pt，只留一条缝；横向-8对齐不变，倒影底在功率卡上方完整露出
+                .offset(x: pctOffsetX, y: 58)  // v1.5.44 倒影横向与大字同 offset 右移对齐；v1.5.42 照 v1.5.19 B 款预览的镜像口径：那版先裁出字形真实边界再翻转贴到字底线下，所以不重叠。旧预览脚本没裁字形边界、数字底低于地面线，误判重叠后把倒影一路下推到77，实机反而隔空。按120pt字盒高约145、基线约0.79、等比0.70翻转反算，offset58时倒影顶落在字底下方约3pt，只留一条缝；横向-8对齐不变，倒影底在功率卡上方完整露出
                 .allowsHitTesting(false)
             }
             .padding(.top, 2)
@@ -2958,10 +2959,13 @@ struct ChargeCurtainBg: View {
                                 // 到地面线为止，不受影响。百分比位置
                                 // 两车型相同，S5/T5 都裁。
                                 // v1.5.41 字体缩小后轮廓同步：数字字顶248、百分号字顶278
+                                // v1.5.44 百分比右移30、百分号右缘约160，
+                                // 轮廓同步右移；100% 数字往左展开左缘约3
+                                let pctLeft = 38.0 - Double(max(intText(soc).count - 2, 0)) * 42
                                 let pctContour: [(Double, Double)] = [
-                                    (0, 248), (92, 248), (100, 278),
-                                    (132, 278), (138, 308)]
-                                if xRef < 138 {
+                                    (pctLeft, 248), (122, 248), (130, 278),
+                                    (162, 278), (168, 308)]
+                                if xRef > pctLeft - 6 && xRef < 168 {
                                     for i in 1..<pctContour.count
                                     where xRef <= pctContour[i].0 {
                                         let (x0p, y0p) = pctContour[i - 1]
@@ -4000,7 +4004,7 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
-        ("v1.5.43", "2026-12-21", "行程地图恢复苹果地图图层（Yard 反馈）。问题：行程路线页深色下地图底图是棕绿色、太丑。根源：v1.2.5 因苹果瓦片偶发整页灰网格，换成高德浅色瓦片并在深色下反色+转色相凑深色，浅色米白绿底反色后变成棕绿。改法：撤掉高德瓦片层和反色处理，恢复 MKMapView 苹果标准地图，深浅色跟随系统自动切换，轨迹线、起终点、框选范围不变；轨迹坐标本就是 GCJ-02，与苹果中国区地图同口径不偏移。取舍：苹果瓦片偶发加载慢/灰网格的老问题可能再现，Yard 拍板恢复。待实机确认：深浅色地图都是苹果样式、路线贴路、起终点正常。"),
+        ("v1.5.44", "2026-12-21", "百分比右移对齐、演示开关灵敏、行程地图恢复苹果图层（Yard 反馈）。一、百分比：倒影一条缝已确认没问题，但百分比整体太靠左、右边空一大截。改法：百分比整体右移30pt，百分号右缘停在车头左侧不重合；100% 不再缩小，改百分号位置固定、数字往左展开；上方续航里程和两行小字/进度线同步右移与百分比左边缘对齐，页眉不随位数跳。光柱扫光避让轮廓同步右移。二、演示开关：挪到右上角菜单后不灵敏、关演示要按很多下，根源菜单里 Toggle 点按不关菜单且与演示动画抢刷新；改普通按钮带对勾，点一下立即开关并关菜单，特效选择同改。三、行程地图：深色下高德瓦片反色成棕绿太丑，撤掉高德瓦片层恢复苹果地图，深浅色跟随系统，轨迹线起终点不变；苹果瓦片偶发灰网格老问题可能再现。待实机确认：百分比与页眉对齐、百分号不碰车、100% 不缩小不贴边、演示点一下开关、行程地图苹果样式路线贴路。"),
         ("v1.5.42", "2026-12-21", "百分比倒影照 v1.5.19 B 款间距、演示电池温度明示（Yard 反馈）。问题一：v1.5.41 预览倒影仍看着与数字重叠，Yard 指出 v1.5.19 B 款那版没重叠。根源查明：v1.5.19 预览先裁出字形真实边界再翻转贴到字底线下；后面几版预览脚本没裁边界，数字底画得低于地面线，误判重叠后把软件倒影一路下推，实机反而与数字隔空。改法：预览改回 v1.5.19 的裁边界镜像口径，数字底正好落在轮底地面线、倒影顶在字底下方约3pt只留一条缝；软件倒影 offset 由77改回58（按120pt字盒、基线0.79、等比0.70翻转反算），字体大小、横向对齐、钢蓝长渐隐、功率卡位置不变，倒影完整露出在功率卡上方。问题二：演示时电池温度是按演示电量公式算的假数据，标题却没写演示。改法：演示时标题改「电池温度（演示）」；非演示时取云端上报的电池最低温度字段（minBatteryTemp 等，兜底 S109），是车辆上报的真实数据、不是软件编的。待实机确认：倒影一条缝不重叠不隔空、完整露出不被功率卡挡，演示温度标题带演示二字。"),
         ("v1.5.41", "2026-12-21", "百分比倒影一条缝、字体稍小、修演示重影（Yard 实机反馈）。问题一：倒影与数字隔太开没有立体感，照旧版12%应是中间只有一条缝；字体偏大，倒影下半被功率模块挡住。改法：百分比等比0.78→0.70稍改小，字底仍贴地面线，倒影同缩小且顶落在字底下方约3pt、只留一条缝不重叠，倒影底完整露出在功率卡上方，钢蓝较实长渐隐与左右对齐不变。问题二：演示开关时功率卡新旧文字曲线重影错位。根源：功率卡整卡1.4秒段色动画在电量跳变跨段时把整卡内容一起动画化交叉淡入。改法：去掉整卡动画并关动画事务，数值加identity过渡直接换；五段背景自身平滑上色不变。待实机确认：倒影一条缝有立体感且完整露出不被功率卡挡、反复开关演示无重影、深浅色与两种特效都一样。"),
         ("v1.5.40", "2026-12-21", "百分比倒影保留旧版质感但明确下移不重叠（Yard 看 v1.5.39 预览反馈）。问题：照旧版12%把倒影顶贴住字底后，预览里倒影与数字仍看着重叠。改法：只动倒影位置——整体下移14pt，顶部明确落在数字底/地面线下方、中间留出看得见的空隙；旧版钢蓝较实、遮罩长渐隐到0.92、百分号倒影完整、边缘不裁切的质感全部保留，横向-8与大字左右对齐不偏。其他全部不变。待实机确认：倒影在数字下方不重叠、质感像旧版、左右对齐不偏、深浅色与两种特效都一样。"),
