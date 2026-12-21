@@ -1831,7 +1831,8 @@ struct ChargePage: View {
             // 竖线光帘（默认，照 Gemini 效果图）/ 五段光影（整页按电量变色）
             if fxStyle == "curtain" {
                 // 光帘款未充电也在（代码 idle 光柱 opacity .45 不呼吸），与场景车图同底
-                ChargeCurtainBg(soc: displaySoc, active: fxOn).ignoresSafeArea()
+                ChargeCurtainBg(soc: displaySoc, active: fxOn,
+                                bakedCharging: fxOn || state.car?.plugged == true).ignoresSafeArea()
             } else if fxOn {
                 ChargeBgLight(soc: displaySoc).ignoresSafeArea()
             } else {
@@ -1892,6 +1893,9 @@ struct ChargeContentView: View {
         // 百分比行右侧车图（覆盖层，不占布局）：两种特效统一
         // 斜置车图 244×125 靠右、轮底对齐百分比基线（v1.4.6）。
         // 车图下方不叠黑色地面阴影，图内倒影保留、边缘羽化
+        // v1.5.16 S5 光帘用烘图整页背景（车已在图里），不再叠车图层；
+        // T5 无烘图仍叠旧车图层，五段光影两车型都叠车图层不变
+        if fxStyle != "curtain" || Prefs.isT5 {
         ChargeCarAnim(charging: car.charging == true, plugged: car.plugged == true,
                           soc: displaySoc, fxOn: fxOn, fxStyle: fxStyle, demo: demo)
             // 车图顶距锚死、两种状态同一个值（v1.3.8，Yard 视频反馈
@@ -1901,6 +1905,7 @@ struct ChargeContentView: View {
             // 只交叉淡入换图（带枪/不带枪），位置大小完全不动
             .padding(.top, 91)  // v1.5.8 车图下移23pt：轮底与百分比底齐平、车顶与百分比顶齐平（实机截图量：原轮底比百分比底高23pt）
             .offset(x: 0)  // v1.5.8 车图左移10pt，让百分号右半边压进车头后面
+        }
         }
         .onAppear { startLiveRefresh(); syncDemoTask() }
         .onDisappear { liveTask?.cancel(); liveTask = nil
@@ -2090,7 +2095,7 @@ struct ChargeContentView: View {
                 // 模糊收小保字形、遮罩拉长到 0.92 才淡完（展开约
                 // 46pt 落进 106 高区内、不压下方控件），再加一层蓝
                 // 辉光与大字同光源，百分号倒影一并完整露出
-                .scaleEffect(x: displaySoc >= 99.5 ? 0.69 : 0.84, y: -1.37)
+                .scaleEffect(x: displaySoc >= 99.5 ? 0.69 : 0.84, y: -1.37, anchor: UnitPoint(x: 0, y: 0.5))  // v1.5.16 倒影横向锚点与大字同为左缘（旧版中心锚，收窄后倒影整体右移、与大字错位看着斜），现上下严丝合缝对正
                 .blur(radius: 1.2)
                 .opacity(scheme == .dark ? (fxOn ? 0.68 : 0.52) : (fxOn ? 0.36 : 0.28))
                 .shadow(color: scheme == .dark
@@ -2632,6 +2637,7 @@ struct ChargeCurtainBg: View {
     @Environment(\.colorScheme) private var scheme
     var soc: Double?
     var active: Bool = true  // 充电/演示呼吸扫光；未充电静止
+    var bakedCharging: Bool = false  // S5 烘图取充电图（真充电/演示/已插枪）还是未充电图
     /// 强调色电蓝（特效选中胶囊/功率卡同色）
     static func accent(scheme: ColorScheme) -> Color {
         scheme == .dark ? Color(red: 0.22, green: 0.68, blue: 1.0)
@@ -2644,7 +2650,22 @@ struct ChargeCurtainBg: View {
                 (scheme == .dark
                     ? Color(red: 1/255, green: 3/255, blue: 15/255)
                     : Color(red: 169/255, green: 186/255, blue: 202/255))
-                if let img = scheme == .dark ? CurtainBgImages.dark
+                if !Prefs.isT5, let baked = bakedCharging
+                    ? (scheme == .dark ? CurtainBakedImages.darkCharging
+                                       : CurtainBakedImages.lightCharging)
+                    : (scheme == .dark ? CurtainBakedImages.darkIdle
+                                       : CurtainBakedImages.lightIdle) {
+                    // v1.5.16 S5 烘图整页铺满：原图 1344×2910 与屏
+                    // 同宽高比，aspectFill 不裁切；整体下移 24pt，
+                    // 轮底落到百分比底线、车顶近百分比顶，顶部露
+                    // 出的底色与图顶同色（上方底色层）不露边
+                    Image(uiImage: baked)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: geo.size.width, height: geo.size.height)
+                        .clipped()
+                        .offset(y: 24)
+                } else if let img = scheme == .dark ? CurtainBgImages.dark
                                              : CurtainBgImages.light {
                     // 台面前缘对齐轮底线 342pt（v1.5.15）：
                     // 框高加 80pt 保证缩放后底部不露边，倍率与
@@ -3650,6 +3671,7 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.5.16", "2026-12-21", "S5 光帘改烘图整页背景、百分比倒影对正（Yard 定）。问题一：车图单独叠在台面背景上始终对不齐、融合差。改法照 Yard 方案：车模直接烘进背景图（深/浅×充电/未充电四张，AI 超分清晰化后嵌入），光帘模式整页铺烘图，软件只叠续航/百分比/卡片，不再单独叠车图层，车与台面光柱一次融合无接缝；百分号完整压在车头上（Yard 定不保半挡）。T5 还没有烘图，先走旧台面背景+车图层，等 T5 图好了再换；五段光影不变。问题二：百分比倒影与大字没对整、看着斜。根源：大字横向缩放锚点在左缘，倒影锚点却在中心，收窄后倒影整体右移十几 pt 与大字错位。改法：倒影锚点改与大字同为左缘，上下严丝合缝对正，位置高度不变。待实机确认：S5 光帘深浅×充电/未充电烘图铺满无露边、车清晰、百分比倒影对正不斜、呼吸扫光还在；T5 光帘仍旧样子。"),
         ("v1.5.15", "2026-12-21", "修光帘车没坐在台面上、远侧后轮被清影切掉（Yard 看预览反馈）。问题一：车模没有正好在车台上——上一版轮底量错，实机轮底约 338-343pt，背景台面前缘只到约 308pt，车飘在台面前方。改法：按背景图几何反算偏移（原图台面前缘 y≈545，偏移=342-545×缩放倍率再扣居中裁切），台面前缘精确落到轮底线，轮胎压在台面前缘内侧，车图与百分比位置不变。问题二：v1.5.14 清车底阴影过头，远侧后轮（右后轮）被切掉、近侧轮底削平。改法：从清影前素材按车轮椭圆保护区只恢复轮胎像素，S5 远侧轮透明度补实，车底阴影倒影仍保持透明、不再叠一层地面。待实机确认：深浅色车正坐在台面上、四个轮子完整、轮胎不悬空不陷台面。"),
         ("v1.5.14", "2026-12-21", "去掉光帘车图自带车底阴影和倒影（Yard 反馈）。问题：S5/T5 深浅色车图底部自带阴影与倒影，叠在光帘台面背景上等于两层地面，车和台面对不上。改法：S5/T5 深色/浅色×充电/未充电八张车图，车底半透明阴影、倒影和白色地面残留全部清成透明，只保留车身、轮胎、远侧轮和充电线；车图尺寸与位置不变。原理：阴影倒影是半透明层、车身轮胎是不透明层，按透明度和轮胎范围分界清理，不伤轮廓。待实机确认：深浅色车底干净透明、轮胎完整、车正坐在台面上。"),
         ("v1.5.13", "2026-12-21", "光帘模式整页背景换 Yard 提供的两张台面图。问题：光帘背景一直是代码逐列画的竖线光柱，没有台面地面，车像飘在光柱前面。改法：深色用深蓝台面图、浅色用白台面图，整页铺满（图内已有竖线光柱与发光台面），不再代码画光柱；原图等比使用、不重绘改形。车坐台面对齐：实机量轮底约 308pt、原图台面前缘约 320pt，背景整体上移 18pt 后台面前缘约 312pt，轮胎正压在台面顶部、离前缘一小截，车图与百分比位置高度完全不变，五段光影不受影响。充电/演示时图上保留整页呼吸明暗、横扫光带与纵向柔光，未充电静止不重绘。待实机确认：深浅色车都正坐在台面上、轮胎不悬空不陷台面、背景铺满无露边、文字卡片可读、充电呼吸扫光还在。"),
