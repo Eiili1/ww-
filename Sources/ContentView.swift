@@ -2056,14 +2056,14 @@ struct ChargeContentView: View {
                 // 横向0.82、右移减到4pt，防数字被车头挡。倒影同步
                 HStack(alignment: .firstTextBaseline, spacing: 1) {
                     Text(intText(displaySoc))
-                        .font(.system(size: 88, weight: .bold))  // v1.5.12 DIN Bold 风格：700 字重+标准宽度几何字形，去掉 condensed 窄宽与 heavy
+                        .font(.system(size: 120, weight: .bold))  // v1.5.19 Yard 选 B 自然粗体：字号放大到自然字高与车身等高，不再纵向拉伸扯高
                         .contentTransition(.identity)
                     Text("%")
-                        .font(.system(size: 44, weight: .bold))  // v1.5.17 Yard 定：百分号缩小到数字字高一半（88→44pt），基线与数字同线、底齐轮底，画面不满更有立体感；数字高度不变仍与车身等高
+                        .font(.system(size: 60, weight: .bold))  // v1.5.19 百分号仍为数字字高一半（120→60pt），基线同线、底齐轮底
                 }
                 .foregroundColor(socColor)
-                .scaleEffect(x: displaySoc >= 99.5 ? 0.69 : 0.84, y: 1.37, anchor: UnitPoint(x: 0, y: 0.79))  // v1.5.12 标准宽度比 condensed 宽约一成，横向收至右缘不变、百分号半挡不变，位置高度不变
-                .offset(x: displaySoc >= 99.5 ? -6 : 2)  // v1.5.9 再左移10pt：百分号右下小圈只被车头挡一半
+                .scaleEffect(x: displaySoc >= 99.5 ? 0.62 : 1.0, y: 1.0, anchor: UnitPoint(x: 0, y: 0.79))  // v1.5.19 B 自然粗体不拉伸不收窄（100% 三位数才横向收至右缘与两位数接近，防整块压车）
+                .offset(x: displaySoc >= 99.5 ? -6 : 2, y: -30)  // v1.5.19 字号变大后上移，基线/字顶/字底与拉伸版同一位置：顶齐车顶、底齐轮底
                 .shadow(color: scheme == .dark
                         ? (fxStyle == "curtain"
                            ? Color(red: 0.35, green: 0.75, blue: 1.0)
@@ -2073,10 +2073,10 @@ struct ChargeContentView: View {
                         radius: 5)
                 HStack(alignment: .firstTextBaseline, spacing: 1) {
                     Text(intText(displaySoc))
-                        .font(.system(size: 88, weight: .bold))  // v1.5.12 DIN Bold 风格：700 字重+标准宽度几何字形，去掉 condensed 窄宽与 heavy
+                        .font(.system(size: 120, weight: .bold))  // v1.5.19 Yard 选 B 自然粗体：字号放大到自然字高与车身等高，不再纵向拉伸扯高
                         .contentTransition(.identity)
                     Text("%")
-                        .font(.system(size: 44, weight: .bold))  // v1.5.17 Yard 定：百分号缩小到数字字高一半（88→44pt），基线与数字同线、底齐轮底，画面不满更有立体感；数字高度不变仍与车身等高
+                        .font(.system(size: 60, weight: .bold))  // v1.5.19 百分号仍为数字字高一半（120→60pt），基线同线、底齐轮底
                 }
                 // 倒影与大字同色（v1.4.2 Yard 反馈）：五段深色旧版
                 // 倒影写死蓝灰、与橙色大字打架扎眼；改跟随段色只降
@@ -2095,7 +2095,7 @@ struct ChargeContentView: View {
                 // 模糊收小保字形、遮罩拉长到 0.92 才淡完（展开约
                 // 46pt 落进 106 高区内、不压下方控件），再加一层蓝
                 // 辉光与大字同光源，百分号倒影一并完整露出
-                .scaleEffect(x: displaySoc >= 99.5 ? 0.69 : 0.84, y: -1.37, anchor: UnitPoint(x: 0, y: 0.5))  // v1.5.16 倒影横向锚点与大字同为左缘（旧版中心锚，收窄后倒影整体右移、与大字错位看着斜），现上下严丝合缝对正
+                .scaleEffect(x: displaySoc >= 99.5 ? 0.62 : 1.0, y: -1.0, anchor: UnitPoint(x: 0, y: 0.5))  // v1.5.19 倒影同 B 自然粗体不拉伸，锚点与大字同为左缘，上下对正不斜
                 .blur(radius: 1.2)
                 .opacity(scheme == .dark ? (fxOn ? 0.68 : 0.52) : (fxOn ? 0.36 : 0.28))
                 .shadow(color: scheme == .dark
@@ -2110,7 +2110,7 @@ struct ChargeContentView: View {
                             .init(color: .clear, location: 0.58)],
                             startPoint: .top, endPoint: .bottom))
                 .frame(height: 84, alignment: .top).clipped()
-                .offset(x: displaySoc >= 99.5 ? -6 : 2, y: 72)  // v1.5.11 倒影基线贴大字基线，不再重合
+                .offset(x: displaySoc >= 99.5 ? -6 : 2, y: 63)  // v1.5.19 字号变大后倒影偏移相应减小，倒影基线仍贴大字基线往下渐隐
                 .allowsHitTesting(false)
             }
             .padding(.top, 2)
@@ -3708,6 +3708,7 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.5.19", "2026-12-21", "充电百分比字体改 B 自然粗体、不再拉伸（Yard 四款对比后选定）。问题：数字纵向拉伸 1.37 倍像被扯高，Yard 始终觉得字体怪、不好看。改法：去掉纵向拉伸和横向收窄，字号 88→120pt 放大到自然字高与右侧车模等高，顶齐车顶、底齐轮底不变；百分号 44→60pt 仍为数字字高一半、基线同线。自然粗体比拉伸版宽，百分号会挨到车头/前轮（预览 B 款即如此，Yard 已选定）；100% 三位数时才横向收窄到右缘与两位数接近，防整块压车。倒影同字号不拉伸、锚点与大字同为左缘，上下对齐不斜。原理：字形保持字体本身比例，只靠字号定高度，不靠变形凑高度。待实机确认：数字自然顺眼不怪、与车等高、百分号半高、倒影对齐、100% 不整块压车、深浅色与两种特效都一样。"),
         ("v1.5.18", "2026-12-21", "光帘背景图整屏铺满、不留空白区域（Yard 定）。问题：烘图为对齐轮底与百分比底线整体下移 24pt，顶部露出一截纯色底色，看着像一条空白带，没有整屏铺满。改法：主图上方叠一份同图上下镜像延展，镜像份下缘正好接主图上缘、接缝无痕（竖线光柱上下翻转不变样），顶部也全是背景图；车模、百分比、倒影位置一分不动，底部主图本就超出屏底不露边。T5 旧台面背景同口径上下镜像延展，小屏也不露空白。原理：镜像延展补的是图本身的内容而不是纯色，任意屏高都盖满。待实机确认：深浅色光帘背景从屏顶到屏底全是图、无纯色空白带，车与百分比对齐不变。"),
         ("v1.5.17", "2026-12-21", "充电百分比百分号缩小一半（Yard 定）。问题：百分号与数字同大同高，画面有点满、百分号整块压在车头上。改法照老规矩：左侧数字高度不变、仍与右侧车模等高（顶齐车顶、底齐轮底），只把百分号字号 88→44pt 缩到数字字高一半，基线与数字同线、底仍齐轮底；倒影同一套字号同步缩小，横向锚点与大字同为左缘，上下严丝合缝对正不斜。原理：数字与倒影共用同一排版参数，改一处两处同变，对齐关系不靠目测。待实机确认：百分号半高顺眼不抢、数字仍与车等高、倒影与数字对齐、深浅色与两种特效都一样、100% 不压车头。"),
         ("v1.5.16", "2026-12-21", "S5 光帘改烘图整页背景、百分比倒影对正（Yard 定）。问题一：车图单独叠在台面背景上始终对不齐、融合差。改法照 Yard 方案：车模直接烘进背景图（深/浅×充电/未充电四张，AI 超分清晰化后嵌入），光帘模式整页铺烘图，软件只叠续航/百分比/卡片，不再单独叠车图层，车与台面光柱一次融合无接缝；百分号完整压在车头上（Yard 定不保半挡）。T5 还没有烘图，先走旧台面背景+车图层，等 T5 图好了再换；五段光影不变。问题二：百分比倒影与大字没对整、看着斜。根源：大字横向缩放锚点在左缘，倒影锚点却在中心，收窄后倒影整体右移十几 pt 与大字错位。改法：倒影锚点改与大字同为左缘，上下严丝合缝对正，位置高度不变。待实机确认：S5 光帘深浅×充电/未充电烘图铺满无露边、车清晰、百分比倒影对正不斜、呼吸扫光还在；T5 光帘仍旧样子。"),
