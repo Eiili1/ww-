@@ -386,20 +386,6 @@ final class AppState: ObservableObject {
         }
     }
 
-    /// 充电采样抽稀到 36 点内（均匀取点、保留首尾当前点），
-    /// 同步给中号小组件充电曲线模块；无采样返回 nil。
-    private static func downsampledCurve(
-        _ samples: [ChargeSample]) -> [Double]? {
-        guard !samples.isEmpty else { return nil }
-        let kw = samples.map { ($0.kw * 10).rounded() / 10 }
-        guard kw.count > 36 else { return kw }
-        var out: [Double] = []
-        for i in 0..<36 {
-            out.append(kw[i * (kw.count - 1) / 35])
-        }
-        return out
-    }
-
     /// 以当前车况为底生成小组件快照（保留后备箱/按钮/外观/地址等
     /// 车况里没有的字段），控车保护覆盖锁/空调/车窗/后备箱。
     private func widgetSnapshot(car state: CarState?) -> CarSnapshot {
@@ -414,17 +400,15 @@ final class AppState: ObservableObject {
             snap.locked = state.locked
             snap.vehicleReportedAt = state.reportedAt
             snap.acOn = state.acOn; snap.windowOpen = state.windowOpen
-            // 中号充电曲线模块字段（v1.4.9）：必须在覆盖
-            // snap.charging 前调用，靠上一份状态判断是否刚
-            // 开始充电（曲线重新起一条）。曲线用充电页同一份
-            // 真实采样，抽稀到 36 点内同步给小组件；未充电
-            // 清空全部字段，模块隐藏不占位。
+            // 中号充电功率模块字段（v1.5.1 纯文字）：实时/
+            // 需求功率、剩余、上限同步给小组件；未充电清空
+            // 全部字段，模块隐藏不占位。
             snap.updateChargeFields(
                 charging: state.charging,
                 powerKw: state.effectivePowerKw,
+                demandKw: state.chargeDemandKw,
                 leftMin: state.chargeLeftMin,
-                limit: state.chargeLimit,
-                curve: Self.downsampledCurve(chargeSamples))
+                limit: state.chargeLimit)
             snap.charging = state.charging
             snap.speedKmh = state.speedKmh.map { $0.rounded() }
             snap.tiresKpa = state.tiresKpa.map { $0.map { $0.rounded() } }

@@ -3656,6 +3656,8 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.5.1", "2026-12-21",
+         "中号小组件充电模块改纯文字（车友反馈纯文字就够、进度左侧电量百分比已能体现）。问题：v1.4.9 曲线款在小空位里信息挤、和左侧电量重复。改法：去掉曲线和图标，只留三行文字、背景透明无卡片底——实时功率大字、需求功率、剩余时间；未充电整模块隐藏不占位，调节页预览半透明占位明示「充电时显示」。原理：需求功率从云端单独字段解析（官方充电中心同款口径），与实时功率分开、不拿需求冒充实时；云端没上报需求功率就整行省略，没给剩余时间就显示充电上限，再没有只写「充电中」，不编数据。软件同步和小组件自拉云端都更新这三个数。待实机确认：充电时空位出现实时/需求/剩余三行、未充电消失、深浅色看得清。"),
         ("v1.5.0", "2026-12-21",
          "新增使用告示（Yard 准备分享给车友前定的口径）。问题：很多车友不会签名，装完发现小组件用不了容易误会是软件坏了，也有人来问安装方法。改法：「更多」新增「使用告示」页，免责声明同步加一条，写清四件事——软件免费提供、不收费不卖解锁；不提供安装方法、不教签名，安装与签名自行解决；桌面小组件需要企业证书自签才能使用，个人 ID 签名小组件用不了，装完没有小组件是签名方式的问题、不是软件坏了；非官方应用、风险自担。原理：提前把边界说清，装之前就知道小组件和签名的关系，少误会。待实机确认：更多里能打开使用告示页、深浅色看得清。"),
         ("v1.4.9", "2026-12-21",
@@ -4034,7 +4036,7 @@ struct WidgetGlobalSettingsView: View {
 }
 
 /// 单个尺寸小组件的自定义页（v1.3.0 模块化，v1.4.9 关互锁）：
-/// 第一排就是模块（电量百分比/续航里程/车图/充电曲线/位置/
+/// 第一排就是模块（电量百分比/续航里程/车图/充电功率/位置/
 /// 快捷按钮/反馈），点哪个调哪个。每个模块设置都一样：
 /// 上下、左右、尺寸大小；电量/续航另加字体大小和字体粗细
 /// （两项分开），快捷按钮另加间距和小模块格子（逐格添加
@@ -4330,7 +4332,7 @@ struct WidgetSizePage: View {
         if size == "large" && layout == "classic" {
             opts.append(("odo", "总里程"))
         }
-        if size == "medium" { opts.append(("charge", "充电曲线（充电时）")) }
+        if size == "medium" { opts.append(("charge", "充电功率（充电时）")) }
         opts.append(("car", layout == "tire" ? "俯视车图" : "车图"))
         if layout != "diagonal" { opts.append(("buttons", "快捷按钮")) }
         return opts
@@ -4343,7 +4345,7 @@ struct WidgetSizePage: View {
                 WidgetPreview(size: size, cfg: cfg, snap: snap,
                               selected: activeElement)
                     .frame(maxWidth: .infinity)
-                Text("每个虚线框是一个模块能显示的全部地方；保持三层：背景最下、车图中间当底图可以放大、功能模块最上。功能模块之间可以互相重叠，重叠部分字和图案会叠在一起看不清，自己调的时候留意。充电曲线只在中号真充电时显示。调节实时预览，点下方「保存」后桌面小组件生效。")
+                Text("每个虚线框是一个模块能显示的全部地方；保持三层：背景最下、车图中间当底图可以放大、功能模块最上。功能模块之间可以互相重叠，重叠部分字和图案会叠在一起看不清，自己调的时候留意。充电功率只在中号真充电时显示。调节实时预览，点下方「保存」后桌面小组件生效。")
                     .font(.footnote).foregroundColor(Theme.ink3)
                     .fixedSize(horizontal: false, vertical: true)
             }.card()
@@ -4660,10 +4662,10 @@ struct WidgetPreview: View {
         case "charge":
             // 预览与桌面同一视图、透明背景；未充电时半透明
             // 占位明示「充电时显示」，方便调位置，桌面隐藏。
-            ChargeCurveModuleView(
+            ChargeTextModuleView(
                 powerKw: snap.charging == true ? snap.chargePowerKw : nil,
+                demandKw: snap.chargeDemandKw,
                 leftMin: snap.chargeLeftMin, limit: snap.chargeLimit,
-                curveKw: snap.chargeCurveKw ?? [],
                 ink: ink, ink2: ink2, accent: Theme.mint, k: k,
                 placeholder: snap.charging != true)
                 .frame(width: rect.width, height: rect.height,

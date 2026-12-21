@@ -10,13 +10,15 @@ struct CarSnapshot: Codable, Equatable {
     var acOn: Bool?
     var windowOpen: Bool?
     var charging: Bool?
-    /// 中号小组件充电曲线模块（v1.4.9）：实时功率 kW / 剩余分钟 /
-    /// 充电上限 % / 本次充电功率采样（kW，最多 36 点）。
-    /// 只在真充电时有值，未充电一律 nil，模块隐藏不占位；
-    /// 云端没给的字段保持 nil，不编数据。
+    /// 中号小组件充电功率模块（v1.5.1 纯文字）：实时功率 kW /
+    /// 需求功率 kW / 剩余分钟 / 充电上限 %。只在真充电时有值，
+    /// 未充电一律 nil，模块隐藏不占位；云端没给的字段保持
+    /// nil 不编数据（需求功率没上报就整行不显示）。
     var chargePowerKw: Double?
+    var chargeDemandKw: Double?
     var chargeLeftMin: Double?
     var chargeLimit: Double?
+    /// v1.4.9 曲线款遗留字段，仅为兼容旧快照解码保留，不再写入。
     var chargeCurveKw: [Double]?
     var chargeCurveAt: Date?
     var speedKmh: Double?
@@ -262,40 +264,28 @@ enum WidgetConfigStore {
 
 extension CarSnapshot {
     /// 写入充电模块字段（App 同步与小组件自拉共用同一口径）：
-    /// 未充电清空全部字段（模块隐藏）；充电时功率/剩余/上限以
-    /// 本次真值为准（云端没给就 nil、不留旧值冒充），曲线点
-    /// 最多每 50 秒追加一个（App 5 秒轮询/小组件频繁 reload
-    /// 不把曲线挤成一团），上限 36 点；刚开始充电（上一份
-    /// 不是充电中）曲线重新起一条，不接上一次的。
+    /// 未充电清空全部字段（模块隐藏）；充电时实时/需求功率、
+    /// 剩余/上限以本次真值为准（云端没给或为 0 就 nil、
+    /// 不留旧值冒充，需求行整行省略）。
     mutating func updateChargeFields(charging: Bool?, powerKw: Double?,
+                                     demandKw: Double? = nil,
                                      leftMin: Double?, limit: Double?,
-                                     curve: [Double]? = nil,
                                      at date: Date = Date()) {
-        // 云端没给充电状态（nil）时保留上一份，不误清曲线；
+        // 云端没给充电状态（nil）时保留上一份，不误清；
         // 明确未充电才清空、模块隐藏。
         guard charging != nil else { return }
         guard charging == true else {
-            chargePowerKw = nil; chargeLeftMin = nil
-            chargeLimit = nil; chargeCurveKw = nil; chargeCurveAt = nil
+            chargePowerKw = nil; chargeDemandKw = nil
+            chargeLeftMin = nil; chargeLimit = nil
+            chargeCurveKw = nil; chargeCurveAt = nil
             return
         }
-        let wasCharging = self.charging == true
-        chargePowerKw = powerKw.map { ($0 * 10).rounded() / 10 }
+        chargePowerKw = powerKw.flatMap {
+            $0 > 0 ? ($0 * 10).rounded() / 10 : nil }
+        chargeDemandKw = demandKw.flatMap {
+            $0 > 0 ? ($0 * 10).rounded() / 10 : nil }
         chargeLeftMin = leftMin.flatMap { $0 > 0 ? $0.rounded() : nil }
         chargeLimit = limit
-        if let curve, !curve.isEmpty {
-            // App 有完整采样时以它为准（已抽稀到 36 点内）
-            chargeCurveKw = Array(curve.suffix(36))
-            chargeCurveAt = date
-        } else if let kw = chargePowerKw {
-            var pts = wasCharging ? (chargeCurveKw ?? []) : []
-            let due = chargeCurveAt.map {
-                date.timeIntervalSince($0) >= 50 } ?? true
-            if pts.isEmpty || due {
-                pts.append(kw)
-                chargeCurveKw = Array(pts.suffix(36))
-                chargeCurveAt = date
-            }
-        }
+        chargeCurveKw = nil; chargeCurveAt = nil
     }
 }

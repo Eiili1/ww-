@@ -86,12 +86,12 @@ struct Provider: TimelineProvider {
         snap.vehicleReportedAt = st.reportedAt ?? snap.vehicleReportedAt
         snap.acOn = st.acOn ?? snap.acOn
         snap.windowOpen = st.windowOpen ?? snap.windowOpen
-        // 充电曲线模块字段（v1.4.9）：覆盖 charging 前调用，
-        // 靠上一份判断刚开始充电；小组件自拉时曲线点最多
-        // 每 50 秒追加一个，未充电清空、模块隐藏。
+        // 充电功率模块字段（v1.5.1 纯文字）：小组件自拉
+        // 同步实时/需求功率、剩余、上限，未充电清空隐藏。
         if st.charging != nil {
             snap.updateChargeFields(charging: st.charging,
                                     powerKw: st.effectivePowerKw,
+                                    demandKw: st.chargeDemandKw,
                                     leftMin: st.chargeLeftMin,
                                     limit: st.chargeLimit)
         }
@@ -445,14 +445,14 @@ struct WCarWidgetView: View {
                 }
             }
         case "charge":
-            // 中号充电曲线（v1.4.9）：真充电才显示，未充电
-            // 整模块隐藏不占位；背景透明、无卡片底。
+            // 中号充电功率（v1.5.1 纯文字）：真充电才显示，
+            // 未充电整模块隐藏不占位；背景透明、无卡片底。
             if snap.charging == true {
-                ChargeCurveModuleView(
+                ChargeTextModuleView(
                     powerKw: snap.chargePowerKw,
+                    demandKw: snap.chargeDemandKw,
                     leftMin: snap.chargeLeftMin,
                     limit: snap.chargeLimit,
-                    curveKw: snap.chargeCurveKw ?? [],
                     ink: ink, ink2: ink2, accent: mint, k: k)
                     .frame(width: rect.width, height: rect.height,
                            alignment: .topLeading)

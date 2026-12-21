@@ -36,6 +36,9 @@ struct CarState: Codable {
     var effectivePowerKw: Double?
     var powerEstimated = false
     var chargePowerKw: Double?
+    /// 需求功率 kW（官方充电中心「需求功率」）：云端 chrgDmPwr，
+    /// 与实时功率分开解析，不拿需求冒充实时；没上报为 nil。
+    var chargeDemandKw: Double?
     var chargeLeftMin: Double?
     var tireText: String?
     var tiresKpa: [Double?] = [nil, nil, nil, nil]  // LF RF LB RB，kPa
@@ -66,7 +69,9 @@ struct CarState: Codable {
         s.outsideTemp = num(["outsideTemperature", "outTemperature", "outsideTemp", "exteriorTemperature"])
         if s.outsideTemp == 0 { s.outsideTemp = nil }  // 服务端无数据时回 0，不显示假 0
         s.speedKmh = num(["vehSpd", "speed"])
-        s.chargePowerKw = num(["chrgDchaPwrDisp", "chrgDmPwr", "chargingPower", "chargePower"])
+        s.chargePowerKw = num(["chrgDchaPwrDisp", "chargingPower", "chargePower"])
+        s.chargeDemandKw = num(["chrgDmPwr", "chrgDemandPwr",
+                                "demandPower", "chargeDemandPower"])
         s.chargeLeftMin = num(["chargingleft", "chargeLeftTime", "remainingChargeTime"])
 
         // 门锁：S4=0 已锁 / S4=1 未锁；无 S4 时看 S3，再看四门 S49-S52 全 4

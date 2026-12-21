@@ -2,7 +2,7 @@ import Foundation
 import SwiftUI
 
 /// 小组件模块化调节（v1.3.0 起，v1.4.9 Yard 改规矩）：
-/// 模块——电量百分比 / 续航里程 / 车图 / 充电曲线（仅中号）/
+/// 模块——电量百分比 / 续航里程 / 车图 / 充电功率（仅中号）/
 /// 位置 / 快捷按钮 / 反馈。保持三层：背景最下、车图中间当
 /// 底图、功能模块最上（车图可放大盖满、永远不盖功能模块）。
 /// v1.4.9 起关掉模块互锁：功能模块之间可以互相重叠，滑杆
@@ -51,7 +51,7 @@ enum WidgetModules {
                         "location", "buttons", "feedback", "tire"]
     static func name(_ key: String) -> String {
         ["soc": "电量百分比", "range": "续航里程", "car": "车图",
-         "charge": "充电曲线",
+         "charge": "充电功率",
          "location": "位置", "buttons": "快捷按钮", "feedback": "反馈",
          "tire": "胎压"][key] ?? key
     }
@@ -74,7 +74,7 @@ enum WidgetModules {
             case "range": return cfg.shows("range")
             case "car": return cfg.shows("car")
             case "charge":
-                // 充电曲线只在中号电量与车图中间的空位（v1.4.9）；
+                // 充电功率只在中号电量与车图中间的空位（v1.4.9）；
                 // 未充电时模块隐藏（渲染层判），调节页仍可调位置
                 return size == "medium" && cfg.shows("charge")
             case "location":
@@ -308,28 +308,28 @@ extension WidgetSizeConfig {
     }
 }
 
-/// 中号小组件充电曲线模块（v1.4.9，桌面与软件内预览共用）：
-/// 背景透明、无卡片底，直接画在小组件背景上。实线是本次
-/// 充电真实功率采样、亮点是当前功率；上方实时功率，下方
-/// 剩余时间（云端没给剩余时间就显示充电上限，再没有就
-/// 只写「充电中」，不编数据）。未充电时桌面不渲染本模块；
-/// placeholder 只给调节页预览占位调位置，明示充电时显示。
-struct ChargeCurveModuleView: View {
+/// 中号小组件充电功率模块（v1.5.1 纯文字，桌面与软件内预览
+/// 共用）：背景透明、无卡片底、无图标无图表，直接文字排版
+/// 在小组件背景上——实时功率大字、需求功率（云端没上报
+/// 整行省略）、剩余时间（没给就显示充电上限，再没有只写
+/// 「充电中」，不编数据）。未充电桌面不渲染；placeholder 只
+/// 给调节页预览占位调位置，明示充电时显示。
+struct ChargeTextModuleView: View {
     var powerKw: Double?
+    var demandKw: Double?
     var leftMin: Double?
     var limit: Double?
-    var curveKw: [Double]
     var ink: Color
     var ink2: Color
     var accent: Color
     var k: CGFloat = 1
     var placeholder: Bool = false
 
-    private var points: [Double] {
-        if placeholder && curveKw.isEmpty {
-            return [18, 55, 88, 105, 98, 76, 58, 46]
-        }
-        return curveKw
+    private var shownPower: Double? {
+        powerKw ?? (placeholder ? 42.6 : nil)
+    }
+    private var shownDemand: Double? {
+        demandKw ?? (placeholder && powerKw == nil ? 45.0 : nil)
     }
     private var bottomText: String {
         if placeholder && powerKw == nil { return "充电时显示" }
@@ -345,84 +345,35 @@ struct ChargeCurveModuleView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2 * k) {
-            HStack(alignment: .firstTextBaseline, spacing: 2 * k) {
-                Image(systemName: "bolt.fill")
-                    .font(.system(size: 10 * k, weight: .semibold))
-                    .foregroundColor(accent)
-                Text(powerKw.map { String(format: "%.1f", $0) } ?? "--")
-                    .font(.system(size: 16 * k, weight: .bold,
-                                  design: .rounded))
-                    .foregroundColor(ink)
-                Text("kW")
-                    .font(.system(size: 9 * k, weight: .semibold,
-                                  design: .rounded))
-                    .foregroundColor(ink2)
-            }.lineLimit(1).minimumScaleFactor(0.5)
-            curve
-            Text(bottomText)
+        VStack(alignment: .leading, spacing: 1 * k) {
+            Text("实时功率")
                 .font(.system(size: 10 * k, weight: .medium,
                               design: .rounded))
                 .foregroundColor(ink2)
+            HStack(alignment: .firstTextBaseline, spacing: 2 * k) {
+                Text(shownPower.map { String(format: "%.1f", $0) } ?? "--")
+                    .font(.system(size: 20 * k, weight: .bold,
+                                  design: .rounded))
+                    .foregroundColor(ink)
+                Text("kW")
+                    .font(.system(size: 10 * k, weight: .semibold,
+                                  design: .rounded))
+                    .foregroundColor(accent)
+            }.lineLimit(1).minimumScaleFactor(0.5)
+            if let shownDemand {
+                Text("需求 \(String(format: "%.1f", shownDemand)) kW")
+                    .font(.system(size: 11 * k, weight: .medium,
+                                  design: .rounded))
+                    .foregroundColor(ink2)
+                    .lineLimit(1).minimumScaleFactor(0.5)
+            }
+            Text(bottomText)
+                .font(.system(size: 11 * k, weight: .semibold,
+                              design: .rounded))
+                .foregroundColor(ink)
                 .lineLimit(1).minimumScaleFactor(0.5)
         }
         .opacity(placeholder && powerKw == nil ? 0.55 : 1)
-    }
-
-    private var curve: some View {
-        GeometryReader { g in
-            let pts = points
-            let maxV = max(pts.max() ?? 0, powerKw ?? 0, 10) * 1.15
-            let w = g.size.width, h = g.size.height
-            func xy(_ i: Int, _ v: Double) -> CGPoint {
-                CGPoint(x: pts.count > 1
-                            ? w * CGFloat(i) / CGFloat(pts.count - 1) : w,
-                        y: h - h * CGFloat(min(max(v, 0), maxV)) / CGFloat(maxV))
-            }
-            ZStack {
-                // 两条淡虚线网格，不加底色
-                ForEach([0.33, 0.66], id: \.self) { f in
-                    Path { p in
-                        p.move(to: CGPoint(x: 0, y: h * CGFloat(f)))
-                        p.addLine(to: CGPoint(x: w, y: h * CGFloat(f)))
-                    }
-                    .stroke(ink.opacity(0.14),
-                            style: StrokeStyle(lineWidth: 0.7,
-                                               dash: [3, 3]))
-                }
-                if pts.count > 1 {
-                    Path { p in
-                        p.move(to: CGPoint(x: 0, y: h))
-                        for (i, v) in pts.enumerated() {
-                            p.addLine(to: xy(i, v))
-                        }
-                        p.addLine(to: CGPoint(x: w, y: h))
-                        p.closeSubpath()
-                    }.fill(accent.opacity(0.16))
-                    Path { p in
-                        for (i, v) in pts.enumerated() {
-                            if i == 0 { p.move(to: xy(i, v)) }
-                            else { p.addLine(to: xy(i, v)) }
-                        }
-                    }
-                    .stroke(accent,
-                            style: StrokeStyle(lineWidth: 1.8 * k,
-                                               lineCap: .round,
-                                               lineJoin: .round))
-                }
-                if let last = pts.last {
-                    let c = xy(pts.count - 1, last)
-                    Circle().fill(accent.opacity(0.25))
-                        .frame(width: 11 * k, height: 11 * k)
-                        .position(c)
-                    Circle().fill(Color.white)
-                        .overlay(Circle().stroke(accent, lineWidth: 1.6 * k))
-                        .frame(width: 6 * k, height: 6 * k)
-                        .position(c)
-                }
-            }
-        }
-        .frame(minHeight: 26 * k)
     }
 }
 
