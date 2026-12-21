@@ -1861,10 +1861,11 @@ struct ChargePage: View {
                 // v1.5.31 光柱扫光不跟重点色，保持默认电蓝
                 ChargeCurtainBg(soc: displaySoc, active: fxOn,
                                 bakedCharging: fxOn || state.car?.plugged == true).ignoresSafeArea()
-            } else if fxOn {
-                ChargeBgLight(soc: displaySoc).ignoresSafeArea()
             } else {
-                Theme.bg.ignoresSafeArea()
+                // v1.5.32 Yard 定：五段未充电也保留静态背景样式
+                // （浅色浅灰白、深色黑灰，保留光带/细纹/星点），
+                // 充电时动画从同一背景起，不再纯色突然跳有色背景
+                ChargeBgLight(soc: displaySoc, active: fxOn).ignoresSafeArea()
             }
         }
         // 系统导航栏 inline 标题：与返回按钮、右侧刷新同一行，不再占第二行往下压
@@ -3036,6 +3037,11 @@ struct ChargeBgLight: View {
     @Environment(\.colorScheme) private var scheme
     @State private var drift = false
     var soc: Double?
+    /// v1.5.32 是否充电/演示激活：未激活时静态中性背景
+    /// （浅色浅灰白、深色黑灰，只保留光带/细纹/星点样式，
+    /// 不带红橙等段色）；激活后同一背景上色并开始漂移，
+    /// 避免纯色背景突然跳到有色动画背景。3D 页默认激活不变。
+    var active: Bool = true
 
     /// 分段调色板：底色渐变 / 四层光带色 / 光幕细纹色 / 带倾角 / 漂移周期 / 点缀元素
     private struct Palette {
@@ -3048,6 +3054,31 @@ struct ChargeBgLight: View {
     }
     private var stage: Int { ChargeStage.index(soc: soc) }
     private var palette: Palette {
+        if !active {
+            // 静态中性版：样式（光带倾角/细纹/星点）保留，
+            // 颜色只用灰阶——浅色浅灰白、深色黑灰，不带段色
+            if scheme == .dark {
+                return Palette(
+                    base: [Color(red: 0.10, green: 0.10, blue: 0.11),
+                           Color(red: 0.05, green: 0.05, blue: 0.06), .black],
+                    bands: [Color(red: 0.55, green: 0.56, blue: 0.58),
+                            Color(red: 0.42, green: 0.43, blue: 0.45),
+                            Color(red: 0.62, green: 0.63, blue: 0.65),
+                            Color(red: 0.48, green: 0.49, blue: 0.51)],
+                    curtain: Color(red: 0.75, green: 0.76, blue: 0.78),
+                    angle: -20, duration: 10, sparkle: true)
+            }
+            return Palette(
+                base: [Color(red: 0.98, green: 0.98, blue: 0.99),
+                       Color(red: 0.93, green: 0.94, blue: 0.95),
+                       Color(red: 0.96, green: 0.96, blue: 0.97)],
+                bands: [Color(red: 0.78, green: 0.80, blue: 0.83),
+                        Color(red: 0.68, green: 0.70, blue: 0.73),
+                        Color(red: 0.84, green: 0.85, blue: 0.87),
+                        Color(red: 0.73, green: 0.75, blue: 0.78)],
+                curtain: Color(red: 0.60, green: 0.62, blue: 0.65),
+                angle: -20, duration: 10, sparkle: true)
+        }
         switch stage {
         case 0:  // 余烬红
             return Palette(
@@ -3116,8 +3147,10 @@ struct ChargeBgLight: View {
                                startPoint: .top, endPoint: .bottom)
             } else {
                 // 浅色融合底：纯白向段色淡染渐变，光带融进底色不贴片
-                LinearGradient(colors: [Theme.bg, pal.curtain.opacity(0.12),
-                                        pal.bands[1].opacity(0.07), pal.curtain.opacity(0.10)],
+                LinearGradient(colors: active
+                                    ? [Theme.bg, pal.curtain.opacity(0.12),
+                                       pal.bands[1].opacity(0.07), pal.curtain.opacity(0.10)]
+                                    : [pal.base[0], pal.base[1], pal.base[2]],
                                startPoint: .top, endPoint: .bottom)
             }
             // 光带：长椭圆斜铺，缓慢漂移+呼吸；倾角/周期随分段变
@@ -3152,10 +3185,10 @@ struct ChargeBgLight: View {
             .offset(x: drift ? 46 : -46, y: -40)
             .blur(radius: 16)
             // 点缀：余烬火星上升 / 星云星点闪烁（位置由序号确定，不随机跳）
-            if pal.sparkle && scheme == .dark {
+            if pal.sparkle && (scheme == .dark || !active) {
                 ForEach(0..<26, id: \.self) { i in
                     Circle()
-                        .fill(pal.curtain.opacity(0.55))
+                        .fill(pal.curtain.opacity(scheme == .dark ? 0.55 : 0.35))
                         .frame(width: i % 3 == 0 ? 3.5 : 2, height: i % 3 == 0 ? 3.5 : 2)
                         .offset(x: CGFloat((i * 67) % 340) - 170,
                                 y: CGFloat((i * 113) % 920) - 460
@@ -3168,12 +3201,19 @@ struct ChargeBgLight: View {
         .clipped()
         // 跨电量段时整套颜色平滑过渡，不硬切
         .animation(.easeInOut(duration: 1.4), value: stage)
-        .onAppear {
-            withAnimation(.easeInOut(duration: palette.duration)
-                            .repeatForever(autoreverses: true)) {
-                drift = true
-            }
+        // v1.5.32 静态↔激活颜色平滑过渡，背景样式不动不跳变
+        .animation(.easeInOut(duration: 1.4), value: active)
+        .onAppear { if active { startDrift() } }
+        .onChange(of: active) { on in
+            if on { startDrift() }
+            else { withAnimation(.easeInOut(duration: 1.4)) { drift = false } }
         }
+        }
+    }
+    private func startDrift() {
+        withAnimation(.easeInOut(duration: palette.duration)
+                        .repeatForever(autoreverses: true)) {
+            drift = true
         }
     }
     private func auroraBand(_ color: Color, width: CGFloat, height: CGFloat,
@@ -3960,6 +4000,7 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.5.32", "2026-12-21", "五段光影未充电保留静态中性背景（Yard 定）。问题：五段光影未充电时整页纯色，开始充电/演示突然跳成有色动画背景，落差大；浅色下段色背景（红/橙）也不好看。改法：未充电时五段背景样式保留（光带、光幕细纹、星点都在）但静止不动，颜色改中性灰阶——浅色浅灰白、深色黑灰，不带红橙等段色；开始充电/演示后同一背景平滑上段色并开始漂移呼吸，不再从纯色跳变。原理：背景层常驻、只切调色板与漂移动画开关，样式几何不变，颜色 1.4 秒平滑过渡。光帘与 3D 页五段不变。待实机确认：五段未充电浅色浅灰白/深色黑灰自然、样式保留，开演示背景平滑上色动起来不跳。"),
         ("v1.5.31", "2026-12-21", "页面重点色收窄到只管图标和曲线（Yard 定）。问题：调色盘选了重点色以后全页都跟着变——进度线、选中胶囊、卡片染色、百分比辉光、光柱扫光一起染色，太满。改法：重点色只用在功率曲线（线/面积/端点/当前功率文字）和图标（数据小格图标、充电上限图标、调色盘入口图标）上；进度线、特效选中胶囊、数据小格底色描边、分隔线、五段卡身染色、百分比与倒影辉光、光柱扫光全部恢复默认配色（光帘深电蓝浅石墨灰、五段跟段色、扫光默认电蓝），选什么重点色都不再染它们。百分比颜色单独设置不变，「跟重点色」仍可让百分比随重点色走。原理：默认配色与重点色拆成两个来源，曲线图标认重点色、其余认默认配色。待实机确认：选红色只有曲线和图标变红、页面其他地方不变色、深浅色都对。"),
         ("v1.5.30", "2026-12-21", "光柱扫光避开电量百分比（Yard 反馈）。问题：v1.5.29 光柱不压车了，但扫到左侧电量百分比时光线从数字上划过、像少了一道。改法：同不压车的轮廓裁剪——按百分比轮廓逐根算高度（数字区字顶、百分号半高字顶分开算），光柱只画到轮廓上方 3pt 为止，像光在数字后背景里扫、被数字挡住让过去；倒影在地面线以下、光柱本就到地面线为止，不受影响。百分比位置两车型相同，S5/T5 都裁。扫光速度、呼吸包络、颜色跟页面重点色、未充电静止都不变，五段光影不变。待实机确认：扫过百分比不划数字、扫过车身不压车、深浅色都对。"),
         ("v1.5.29", "2026-12-21", "光柱扫光不压车、放慢加呼吸（Yard 反馈）。问题：v1.5.28 光柱扫光方向对了，但扫到车子处光线直接压在车身上很难看，速度也太快。根源：S5 车模烘在背景图里，扫光画在图上层，旧版每根光柱整根画到地面线。改法：按烘图实测车身轮廓逐根算高度，光柱只画到轮廓上方为止，像光在车后背景里扫、被车身挡住，车外区域仍到地面线（T5 车图独立上层本就遮挡，不裁剪）；扫光周期 3.6 秒放慢到约 7.2 秒，光束放宽过渡更柔，整体亮度乘约 4.5 秒呼吸包络明暗起伏。颜色跟页面重点色走，未充电静止省电，五段光影不变。待实机确认：光柱不压车身、节奏慢而有呼吸感、深浅色都对。"),
