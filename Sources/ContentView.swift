@@ -1803,7 +1803,7 @@ struct VehicleMapPage: View {
 // MARK: - 充电页
 
 /// 充电页调色（v1.5.23 Yard 定）：两个选项分开命名——
-/// 「页面重点色」管曲线/进度线/选中胶囊/图标强调/水波浪动画，
+/// 「页面重点色」管曲线/进度线/选中胶囊/图标强调/光柱扫光动画，
 /// 「百分比颜色」只管左侧大电量数字（含倒影），互不牵连。
 /// 存 hex 字符串，空=默认（重点色深色电蓝/浅色石墨灰，
 /// 百分比深色白/浅色石墨灰/五段跟段色），"accent"=百分比跟随页面重点色。
@@ -2463,7 +2463,7 @@ struct ChargeContentView: View {
 
 /// 充电页调色盘（v1.5.23 Yard 定）：两个选项分开——
 /// 「页面重点色」一选全页重点色一起变（曲线/进度线/选中胶囊/
-/// 图标强调/水波浪动画），「百分比颜色」只管左侧大电量数字。
+/// 图标强调/光柱扫光动画），「百分比颜色」只管左侧大电量数字。
 /// 每项都是预设色块 + 系统取色器自定义（拖动色盘选色），
 /// 选完立即生效并记住，关掉弹窗回页面就是新颜色。
 struct ChargePaletteSheet: View {
@@ -2482,7 +2482,7 @@ struct ChargePaletteSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     section(title: "页面重点色",
-                            note: "功率曲线、进度线、选中胶囊、图标和水波浪动画一起变。",
+                            note: "功率曲线、进度线、选中胶囊、图标和光柱扫光动画一起变。",
                             value: $accentHex, followOption: false)
                     section(title: "百分比颜色",
                             note: "只管左侧大电量数字和它的倒影，单独设置。",
@@ -2790,14 +2790,14 @@ enum ChargeStage {
 /// 倍率由铺满尺寸决定，偏移 = 342 - 545×倍率（再扣居中
 /// 裁切量），台面前缘精确落到轮底线 342pt，轮胎压在台面
 /// 前缘内侧；车图/百分比位置高度不变。充电/演示时图上叠
-/// 水波浪波纹扩散（v1.5.27 Yard 定，取代横扫光带），
+/// 光柱扫光（v1.5.28 Yard 定，取代 v1.5.27 水波浪），
 /// 未充电静止不重绘省电。
 struct ChargeCurtainBg: View {
     @Environment(\.colorScheme) private var scheme
     var soc: Double?
-    var active: Bool = true  // 充电/演示水波浪动画；未充电静止
+    var active: Bool = true  // 充电/演示光柱扫光动画；未充电静止
     var bakedCharging: Bool = false  // S5 烘图取充电图（真充电/演示/已插枪）还是未充电图
-    var accentOverride: Color? = nil  // v1.5.23 页面重点色（水波浪跟它走），空=默认电蓝
+    var accentOverride: Color? = nil  // v1.5.23 页面重点色（光柱扫光跟它走），空=默认电蓝
     /// 强调色电蓝（特效选中胶囊/功率卡同色）
     static func accent(scheme: ColorScheme) -> Color {
         // v1.5.22 Yard 定浅色蓝色主题不好看：浅色曲线/文字强调改石墨灰，深色保留电蓝
@@ -2889,52 +2889,67 @@ struct ChargeCurtainBg: View {
                             let core = accentOverride ?? (scheme == .dark
                                 ? Color(red: 64/255, green: 178/255, blue: 1.0)
                                 : Color(red: 34/255, green: 158/255, blue: 1.0))
-                            // v1.5.27 Yard 定扫光效果不好，改水波浪：
-                            // 柔光波纹从车下地面一圈圈慢慢往外扩散、
-                            // 越扩越淡散去，像水面波浪，不再横扫/纵降。
-                            // 整页只留极弱呼吸明暗垫底，波纹是主角。
-                            let breath = 0.5 + 0.5 * sin(t * 0.9)
-                            gc.fill(Path(CGRect(origin: .zero, size: size)),
-                                    with: .color(core.opacity(
-                                        (scheme == .dark ? 0.03 : 0.02)
-                                        + (scheme == .dark ? 0.04 : 0.02) * breath)))
-                            // 波纹中心在车下地面（轮底线附近），椭圆
-                            // 压扁贴地面透视；4 圈错相，每圈约 7 秒
-                            // 从中心扩到整页宽并渐隐散去，循环不断。
-                            let cx = size.width * 0.56
-                            let cy = size.height * 0.40
-                            let maxR = size.width * 1.05
-                            for i in 0..<4 {
-                                let phase = ((t / 7.0) + Double(i) / 4.0)
-                                    .truncatingRemainder(dividingBy: 1)
-                                // easeOut：先快后慢，散去感
-                                let eased = 1 - pow(1 - phase, 2.2)
-                                let r = 24 + (maxR - 24) * eased
-                                // 透明度：生起渐显、扩散渐隐到零
-                                let fade = sin(min(phase * 1.15, 1) * .pi)
-                                let a = (scheme == .dark ? 0.30 : 0.20) * fade
-                                if a <= 0.004 { continue }
-                                let rect = CGRect(x: cx - r, y: cy - r * 0.34,
-                                                  width: r * 2, height: r * 0.68)
-                                // 双层描边：宽柔光晕 + 细亮波峰
-                                gc.stroke(Path(ellipseIn: rect),
-                                          with: .color(core.opacity(a * 0.45)),
-                                          lineWidth: 14)
-                                gc.stroke(Path(ellipseIn: rect),
-                                          with: .color(core.opacity(a)),
-                                          lineWidth: 2.5)
+                            // v1.5.28 Yard 定：不要水波浪涟漪，改光柱扫光——
+                            // 一束光从左往右依次扫过背景图的光柱，扫到哪根
+                            // 哪根亮起来。关键是正好对准背景上的光柱线条：
+                            // 实测烘图光柱网格（393pt 宽参考系）间距约
+                            // 9.66pt、首根 x≈3.8，左短右高（柱顶 y 随 x
+                            // 从约 254 升到约 113），柱底到地面线 y≈308。
+                            // 按烘图/台面图实际铺满几何（缩放+居中裁切+
+                            // 下移 24pt）把参考坐标映射到屏幕，任意屏宽
+                            // 光线都压在图内光柱上，不另画一排错位竖线。
+                            let w = size.width, h = size.height
+                            var ox = 0.0, oy = 24.0, dispW = w, dispH = h
+                            if !Prefs.isT5 {
+                                let sc = max(w / 1344, h / 2910)
+                                dispW = 1344 * sc; dispH = 2910 * sc
+                                ox = (w - dispW) / 2; oy = 24 + (h - dispH) / 2
+                            } else {
+                                let frameH = h + 80
+                                let sc = max(w / 672, frameH / 1455)
+                                dispW = 672 * sc; dispH = 1455 * sc
+                                ox = (w - dispW) / 2
+                                let offY = 342 - 545 * sc - (frameH - dispH) / 2
+                                oy = offY + (frameH - dispH) / 2
                             }
-                            // 中心一团柔光随呼吸明暗，像波源
-                            let glowR = size.width * (0.30 + 0.05 * breath)
-                            gc.fill(Path(ellipseIn: CGRect(
-                                        x: cx - glowR, y: cy - glowR * 0.34,
-                                        width: glowR * 2, height: glowR * 0.68)),
-                                    with: .radialGradient(
-                                        Gradient(colors: [
-                                            core.opacity(scheme == .dark ? 0.14 : 0.08),
-                                            core.opacity(0)]),
-                                        center: CGPoint(x: cx, y: cy),
-                                        startRadius: 0, endRadius: glowR))
+                            // 扫光位置：约 3.6 秒从左扫到右，首尾留白
+                            // 让光束完整进出画面，高斯衰减决定每根柱亮度
+                            let phase = (t / 3.6).truncatingRemainder(dividingBy: 1)
+                            let sweepFx = -0.18 + 1.36 * phase
+                            let sigma = 0.085
+                            for n in 0..<42 {
+                                let xRef = 3.8 + 9.66 * Double(n)
+                                let fx = xRef / 393
+                                let d = (fx - sweepFx) / sigma
+                                let b = exp(-d * d)
+                                if b < 0.012 { continue }
+                                let x = ox + fx * dispW
+                                if x < -10 || x > w + 10 { continue }
+                                let topRef = max(100.0, 262 - 0.383 * xRef)
+                                let y0 = oy + (topRef / 852) * dispH
+                                let y1 = oy + (308.0 / 852) * dispH
+                                var path = Path()
+                                path.move(to: CGPoint(x: x, y: y0))
+                                path.addLine(to: CGPoint(x: x, y: y1))
+                                let glowA = (scheme == .dark ? 0.38 : 0.24) * b
+                                let coreA = (scheme == .dark ? 0.92 : 0.62) * b
+                                // 纵向渐变：柱顶柱底淡出，中段最亮，
+                                // 贴合图内光柱本身的明暗走向
+                                gc.stroke(path, with: .linearGradient(
+                                    Gradient(colors: [
+                                        core.opacity(0), core.opacity(glowA),
+                                        core.opacity(glowA * 0.85), core.opacity(0)]),
+                                    startPoint: CGPoint(x: x, y: y0),
+                                    endPoint: CGPoint(x: x, y: y1)),
+                                    style: StrokeStyle(lineWidth: 8, lineCap: .round))
+                                gc.stroke(path, with: .linearGradient(
+                                    Gradient(colors: [
+                                        core.opacity(0), core.opacity(coreA),
+                                        core.opacity(coreA * 0.85), core.opacity(0)]),
+                                    startPoint: CGPoint(x: x, y: y0),
+                                    endPoint: CGPoint(x: x, y: y1)),
+                                    style: StrokeStyle(lineWidth: 2.6, lineCap: .round))
+                            }
                         }
                     }
                 }
@@ -3879,6 +3894,7 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.5.28", "2026-12-21", "光帘充电动画改光柱扫光、对准背景光柱（Yard 反馈）。问题：v1.5.27 水波浪涟漪不是 Yard 要的效果。改法：去掉波纹，改成一束光从左往右依次扫过背景图的光柱、扫到哪根哪根亮起来；实测烘图光柱网格间距约 9.66pt、左短右高，按烘图实际铺满几何映射坐标，光线逐根压在图内光柱线条上，不另画错位竖线；约 3.6 秒扫一遍，高斯衰减让相邻光柱依次亮起熄灭，柱顶柱底纵向淡出。颜色跟页面重点色走，未充电静止省电，五段光影不变。待实机确认：扫光与背景光柱对齐不错位、节奏自然不抢字、深浅色都对。"),
         ("v1.5.27", "2026-12-21", "光帘充电动画改水波浪、预览绿线对齐修正（Yard 反馈）。问题一：横扫光带加纵向柔光的扫光效果不好。改法：去掉横扫和纵降，改成柔光波纹从车下地面一圈圈慢慢往外扩散、越扩越淡散去，像水波浪；椭圆压扁贴地面透视，4 圈错相、每圈约 7 秒先快后慢扩到整页，中心一团柔光像波源，整页只留极弱呼吸垫底。颜色跟页面重点色走，未充电静止省电。问题二：v1.5.26 预览图绿线没和车模底部对齐。根源：预览脚本忘了软件里烘图整体下移 24pt，车在预览里比软件高 24pt，绿线按软件位置画就错位——软件里百分比底与轮底本来同线，预览已按同几何重出。待实机确认：水波浪扩散散去自然不抢字、深浅色都对、百分比底与轮底平行。"),
         ("v1.5.26", "2026-12-21", "充电百分比字体自然比例、不再扯高（Yard 实机反馈）。问题：数字字体怪、像被扯高。根源：上一版横向压到0.55、纵向0.90，横竖比例失真，字形被拉窄扯高。改法：改用系统窄体字形本身（字体设计即窄）加横竖等比0.78缩放，完全不拉扯变形；百分号同窄体、半高、等宽数字位置固定，右缘仍停在车头左侧不挡车，倒影同等比贴字底。代价如实说：自然比例下字高比车身略矮、字顶低于车顶，字底仍贴地面线——等高、不挡车、自然比例三者不能同时满足，优先自然不怪。待实机确认：数字顺眼不扯高、百分号不压车、倒影对齐。"),
         ("v1.5.25", "2026-12-21", "充电百分比再左收，百分号不挡车。\n字顶齐车顶、字底贴地面线不变。\n倒影贴住字底，88/56/100% 都不压车头。"),
