@@ -179,6 +179,21 @@ final class AppState: ObservableObject {
         await refresh(silent: true, quietFail: true, manual: true)
     }
 
+    /// 每次从后台切回前台自动刷新一次（v1.4.5 Yard 要求）：
+    /// 以前回前台只预热连接、不刷车况，停在更多页/子页回来
+    /// 看到的还是切走前的数据。口径与冷启动一致：静默不弹
+    /// 提示、manual 真值覆盖锁车保护、刷完立即同步小组件
+    /// （refresh 内 reloadNow）。已有刷新在途时等它结束再真
+    /// 拉一次，不被 performRefresh 的在途保护吞掉。
+    func refreshOnForeground() async {
+        var waited = 0
+        while refreshing && waited < 50 {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+            waited += 1
+        }
+        await refresh(silent: true, quietFail: true, manual: true)
+    }
+
     // MARK: 小组件同步（节流 + 控车保护）
 
     /// 指令对应的小组件钮 key（与小组件视图 buttonKeys 一致）
@@ -311,11 +326,13 @@ final class AppState: ObservableObject {
 
     /// 普通变化（电量/续航/胎压等）合并节流：只安排一次延迟
     /// reload，不丢更新；期间有重要变化或切后台会立即 reload 并取消它。
-    /// （60→5→2 秒逐步缩短；锁/后备箱等重要变化本来就立即 reload。）
+    /// （60→5→2→1 秒逐步缩短，v1.4.5 Yard 要求小组件同步
+    /// 再快一点；锁/后备箱等重要变化本来就立即 reload，
+    /// 手动/冷启动/回前台刷新也立即 reload、不走这里。）
     private func scheduleWidgetReload() {
         guard pendingWidgetReloadTask == nil else { return }
         pendingWidgetReloadTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
             guard !Task.isCancelled else { return }
             self?.pendingWidgetReloadTask = nil
             self?.reloadWidgetNow()

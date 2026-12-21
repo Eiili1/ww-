@@ -40,9 +40,11 @@ struct Provider: TimelineProvider {
         // 小组件自拉云端车况（2026-12-18）：以前只读 App 写的快照、
         // 30 分钟重排，行驶中自动锁车等车端变化要等开 App 手动刷新
         // 才同步。现在每次 timeline 先拉一次真值（5 秒超时退回快照），
-        // 2 分钟后请求系统再排（原 5 分钟，Yard 反馈锁车/后备箱
-        // 与软件不一致；WidgetKit 预算内系统自行节流，做不到秒级
-        // 实时，间隔再短只会更快耗光预算被系统拉长）。
+        // 1 分钟后请求系统再排（5 分钟→2 分钟→1 分钟，v1.4.5
+        // Yard 要求再快一点）。如实说：这是向系统申请的最早
+        // 重排时间，WidgetKit 有预算、系统可能推迟，做不到秒级
+        // 实时；再短只会更快耗光预算被系统拉得更长。软件打开/
+        // 切后台/重要变化时 App 主动 reload，不受此间隔限制。
         Task {
             let snap = await Self.fetchFreshSnapshot()
             Self.finish(snap: snap, completion: completion)
@@ -127,7 +129,7 @@ struct Provider: TimelineProvider {
                 entries.append(Entry(date: expiry, snap: snap))
             }
         }
-        let next = Calendar.current.date(byAdding: .minute, value: 2,
+        let next = Calendar.current.date(byAdding: .minute, value: 1,
                                          to: now) ?? now
         completion(Timeline(entries: entries, policy: .after(next)))
     }

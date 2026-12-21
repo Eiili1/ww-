@@ -417,6 +417,9 @@ struct MainTabView: View {
     @EnvironmentObject var state: AppState
     @Environment(\.scenePhase) private var scenePhase
     @State private var tab = 0
+    /// 是否真去过后台：回前台自动刷新只认 background→active，
+    /// 拉通知栏/控制中心那种 inactive→active 不重复刷
+    @State private var wentBackground = false
     @State private var confirm: ArcApi.Control?
     @State private var address = ""
     var body: some View {
@@ -465,8 +468,18 @@ struct MainTabView: View {
             CarSceneCache.prewarm()
         }
         .onChange(of: scenePhase) { phase in
-            // 回前台只预热连接（控车省握手），不刷新车况
-            if phase == .active { ArcApi.prewarm() }
+            // 每次打开软件自动刷新一次（v1.4.5 Yard 要求）：冷启动
+            // 上面 .task 已刷；从后台切回前台再刷一次，静默不弹
+            // 提示，刷完立即同步小组件。只认真去过后台的回前台，
+            // 拉通知栏/控制中心回来不重复刷。
+            if phase == .background { wentBackground = true }
+            if phase == .active {
+                ArcApi.prewarm()
+                if wentBackground {
+                    wentBackground = false
+                    Task { await state.refreshOnForeground() }
+                }
+            }
             // 切后台/退回主页前强制把当前状态（含刚下发的乐观状态）
             // 写进小组件快照并 reload，桌面小组件按钮立刻最新
             if phase == .inactive || phase == .background {
@@ -3591,6 +3604,8 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.4.5", "2026-12-21",
+         "每次打开软件自动刷新车况、小组件同步再提速（Yard 要求）。问题一：以前只有冷启动自动刷一次，从后台切回软件只预热连接、不刷车况，停在更多页或子页切走再回来，看到的还是切走前的数据，要手动点刷新。改法：从后台切回前台自动静默刷新一次，与冷启动同一口径（不弹提示、真值覆盖、刷完立即同步小组件）；拉通知栏/控制中心那种短暂切走不算打开软件、不重复刷。主页停留每 5 秒实时轮询口径不变。问题二：小组件同步偏慢。改法：小组件自己拉云端的重排间隔由 2 分钟缩到 1 分钟；软件内普通数据变化（电量/续航等）同步小组件的合并延迟由 2 秒缩到 1 秒；锁车/空调/车窗/后备箱/充电等重要变化、手动刷新、冷启动和回前台刷新本来就是立即同步，不变。原理与限制如实说：WidgetKit 有系统预算，1 分钟只是向系统申请的最早重排时间，系统可能推迟、做不到秒级实时，间隔再短只会更快耗光预算被系统拉得更长；软件打开/切后台/重要变化时主动推送同步，不受这个间隔限制。待实机确认：切后台再回软件车况自动变新、不用手动刷；小组件数据跟随比以前快。"),
         ("v1.4.4", "2026-12-21",
          "充电页车图三修（Yard 截图反馈）。一、竖线光帘浅色后轮被阴影遮：S5 光帘两张图地面倒影压在左后轮下半截上，浅色下轮子下半截发虚像被遮住。改法：后轮下半部压暗并补实透明度、保留轮辐对比，轮子完整露出，倒影其余部分不变。二、五段光影车底白块：五段款充电/未充电图自带白色地面条和轮下白楔，翻转倒影又放大一遍，深色下车底一块白。改法：S5/T5 五段四张图车底亮色地面全部抠透明、只留淡暗影，倒影只剩自然车身翻转，深浅色都不露白。三、五段充电/未充电车身大小不一：充电图带充电桩占宽、车身被挤小，切换演示车身跳一下。改法：四张图统一 760×305 画布，按车头/车尾标志点等比缩放平移对齐——S5/T5 充电与未充电车身同长（600px）、轮底同线（y292），充电桩只占车尾右侧空位、不再挤压车身，只等比不变形。原理：车身几何在图片里先对齐，显示框同一 244×98，切换只换图不换几何。待实机确认：光帘浅色后轮完整、五段深浅色车底无白块、五段开关演示车身不跳。"),
         ("v1.4.3", "2026-12-21",
