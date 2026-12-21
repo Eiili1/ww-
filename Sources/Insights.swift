@@ -4,7 +4,6 @@ import UserNotifications
 import MapKit
 import CoreLocation
 import UIKit
-import CoreImage
 
 /// 充电提醒：本地通知。无推送服务器，只能在 App/小组件刷新拿到
 /// 新车况时判断并提醒；App 长时间不打开、车辆状态变化不会实时
@@ -397,13 +396,10 @@ struct TripCalendarCard: View {
 /// 标记。点在刷新时记录，稀疏时是点间直线、不是真实道路轨迹，
 /// 页内如实说明，不冒充。
 ///
-/// 底图不用 SwiftUI Map 的苹果瓦片：实机多次整页灰网格（轨迹线在、
-/// 底图瓦片取不到，苹果中国区瓦片走其 CDN、取不到就只剩占位网格，
-/// 软件侧无重试也无兜底）。改 MKMapView + 高德栅格瓦片层
-/// （MKTileOverlay，canReplaceMapContent 替换苹果底图）：高德瓦片
-/// 本身就是 GCJ-02，与轨迹坐标同口径不偏移，国内 CDN 直连；
-/// 深色模式把浅色瓦片反色+色相旋转成深色底图。瓦片带内存缓存，
-/// 失败自动换子域名重试一次。
+/// 底图恢复苹果地图（MKMapView 标准图层，深浅色跟随系统，
+/// v1.5.43 Yard 拍板）：此前 v1.2.5 因苹果瓦片偶发整页灰网格
+/// 换成高德瓦片+深色反色，深色下反色成棕绿底太丑，撤掉。
+/// 轨迹坐标已是 GCJ-02，与苹果中国区地图同口径不偏移。
 struct TripRoutePage: View {
     var trip: TripRecord
     @Environment(\.colorScheme) private var scheme
@@ -427,22 +423,6 @@ struct TripRoutePage: View {
                     TripRouteMapView(coords: coords,
                                      dark: scheme == .dark)
                         .ignoresSafeArea(edges: .bottom)
-                    // 底图数据出处（高德瓦片层替换苹果底图后，
-                    // 系统 Legal 标注之外再明示数据来源）
-                    VStack {
-                        HStack {
-                            Spacer()
-                            Text("地图数据 © 高德地图")
-                                .font(.caption2)
-                                .foregroundColor(Theme.ink2)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 4)
-                                .background(.ultraThinMaterial,
-                                            in: Capsule())
-                        }
-                        Spacer()
-                    }
-                    .padding(.top, 8).padding(.horizontal, 12)
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
                             Text(trip.startText).font(.headline)
@@ -487,101 +467,6 @@ struct TripRoutePage: View {
     }
 }
 
-/// 高德栅格瓦片层：标准电子底图（style=8，道路名+POI，z≤18）。
-/// 自己发请求而不是用 urlTemplate，是为了失败换子域名重试、
-/// 深色反色和内存缓存；校验 HTTP 200 且是真图片才交图，
-/// 免得把错误页当瓦片画成花屏。
-final class GaodeTileOverlay: MKTileOverlay {
-    private let dark: Bool
-    private static let cache = NSCache<NSString, NSData>()
-    private static let ciContext = CIContext()
-
-    init(dark: Bool) {
-        self.dark = dark
-        super.init(urlTemplate: nil)
-        canReplaceMapContent = true
-        minimumZ = 3
-        maximumZ = 18   // style=8 到 z18，z19 是空白图
-        tileSize = CGSize(width: 256, height: 256)
-    }
-
-    override func loadTile(at path: MKTileOverlayPath,
-                           result: @escaping (Data?, Error?) -> Void) {
-        let key = "\(dark ? "d" : "l")-\(path.z)-\(path.x)-\(path.y)"
-            as NSString
-        if let cached = Self.cache.object(forKey: key) {
-            result(cached as Data, nil)
-            return
-        }
-        fetch(path: path, attempt: 0, key: key, result: result)
-    }
-
-    private func fetch(path: MKTileOverlayPath, attempt: Int,
-                       key: NSString,
-                       result: @escaping (Data?, Error?) -> Void) {
-        let host = (path.x + path.y + attempt) % 4 + 1
-        guard let url = URL(string:
-            "https://webrd0\(host).is.autonavi.com/appmaptile"
-            + "?lang=zh_cn&size=1&scale=1&style=8"
-            + "&x=\(path.x)&y=\(path.y)&z=\(path.z)") else {
-            result(nil, URLError(.badURL))
-            return
-        }
-        var req = URLRequest(url: url,
-                             cachePolicy: .returnCacheDataElseLoad,
-                             timeoutInterval: 15)
-        req.setValue("WCar (iOS)", forHTTPHeaderField: "User-Agent")
-        URLSession.shared.dataTask(with: req) { [weak self] data, resp, err in
-            guard let self else {
-                result(nil, err ?? URLError(.cancelled))
-                return
-            }
-            let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
-            if let data, status == 200, UIImage(data: data) != nil {
-                let out = self.dark ? (Self.darkened(data) ?? data) : data
-                Self.cache.setObject(out as NSData, forKey: key)
-                result(out, nil)
-            } else if attempt == 0 {
-                // 换一个子域名再试一次，单点故障不整页灰
-                self.fetch(path: path, attempt: 1, key: key,
-                           result: result)
-            } else {
-                result(nil, err ?? URLError(.badServerResponse))
-            }
-        }.resume()
-    }
-
-    /// 浅色瓦片反色成深色：反色+色相转 180° 保住道路/水系色相，
-    /// 再压一点亮度饱和度，贴合 App 纯黑深色底
-    private static func darkened(_ data: Data) -> Data? {
-        guard let cg = UIImage(data: data)?.cgImage else { return nil }
-        var ci = CIImage(cgImage: cg)
-        if let f = CIFilter(name: "CIColorInvert") {
-            f.setValue(ci, forKey: kCIInputImageKey)
-            ci = f.outputImage ?? ci
-        }
-        if let f = CIFilter(name: "CIHueAdjust") {
-            f.setValue(ci, forKey: kCIInputImageKey)
-            f.setValue(NSNumber(value: Float.pi),
-                       forKey: kCIInputAngleKey)
-            ci = f.outputImage ?? ci
-        }
-        if let f = CIFilter(name: "CIColorControls") {
-            f.setValue(ci, forKey: kCIInputImageKey)
-            f.setValue(NSNumber(value: -0.04),
-                       forKey: kCIInputBrightnessKey)
-            f.setValue(NSNumber(value: 0.92),
-                       forKey: kCIInputContrastKey)
-            f.setValue(NSNumber(value: 0.75),
-                       forKey: kCIInputSaturationKey)
-            ci = f.outputImage ?? ci
-        }
-        guard let out = ciContext.createCGImage(ci, from: ci.extent)
-        else { return nil }
-        return UIImage(cgImage: out).pngData()
-    }
-}
-
 /// 起/终点标记（MKAnnotationView 画圆+字，与旧 SwiftUI 标记同样子）
 final class RouteEndAnnotation: NSObject, MKAnnotation {
     let coordinate: CLLocationCoordinate2D
@@ -605,7 +490,7 @@ final class TripMKMapView: MKMapView {
     }
 }
 
-/// 行程地图本体：高德瓦片底图 + 轨迹线 + 起终点，可拖动缩放。
+/// 行程地图本体：苹果地图底图 + 轨迹线 + 起终点，可拖动缩放。
 /// 记录中的行程点数增长时线和终点跟着更新，相机不跳。
 struct TripRouteMapView: UIViewRepresentable {
     var coords: [CLLocationCoordinate2D]
@@ -621,7 +506,6 @@ struct TripRouteMapView: UIViewRepresentable {
         map.showsCompass = true
         map.showsScale = true
         map.isPitchEnabled = false
-        map.pointOfInterestFilter = .excludingAll
         map.overrideUserInterfaceStyle = dark ? .dark : .light
         c.install(on: map, coords: coords, dark: dark)
         // 先给一个能看的区域兜底，布局完成后再按边距精确框选
@@ -655,7 +539,6 @@ struct TripRouteMapView: UIViewRepresentable {
     }
 
     final class Coordinator: NSObject, MKMapViewDelegate {
-        private var tile: GaodeTileOverlay?
         private var line: MKPolyline?
         private var ends: [RouteEndAnnotation] = []
         private var dark = false
@@ -672,9 +555,6 @@ struct TripRouteMapView: UIViewRepresentable {
                      coords: [CLLocationCoordinate2D], dark: Bool) {
             self.dark = dark
             self.coords = coords
-            let t = GaodeTileOverlay(dark: dark)
-            tile = t
-            map.addOverlay(t, level: .aboveRoads)
             rebuildRoute(on: map)
         }
 
@@ -682,14 +562,10 @@ struct TripRouteMapView: UIViewRepresentable {
                     coords: [CLLocationCoordinate2D], dark: Bool) {
             map.overrideUserInterfaceStyle = dark ? .dark : .light
             if dark != self.dark {
+                // 苹果底图深浅色由 overrideUserInterfaceStyle 自动切换，
+                // 只需重画轨迹线换深浅色线色
                 self.dark = dark
-                if let old = tile { map.removeOverlay(old) }
-                let t = GaodeTileOverlay(dark: dark)
-                tile = t
-                map.addOverlay(t, level: .aboveRoads)
-                rebuildRoute(on: map)   // 轨迹线重加，保证压在瓦片上
-                self.coords = coords
-                return
+                rebuildRoute(on: map)
             }
             // 记录中点数/终点变了才重画线，相机不动
             if coords.count != self.coords.count
@@ -748,9 +624,6 @@ struct TripRouteMapView: UIViewRepresentable {
 
         func mapView(_ mapView: MKMapView,
                      rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
-            if let t = overlay as? MKTileOverlay {
-                return MKTileOverlayRenderer(tileOverlay: t)
-            }
             if let p = overlay as? MKPolyline {
                 let r = MKPolylineRenderer(polyline: p)
                 r.strokeColor = mint
