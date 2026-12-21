@@ -2401,7 +2401,7 @@ struct ChargeContentView: View {
     /// 充电上限可设置：点按弹出 60%–100%（步进 5%）菜单，
     /// 选后走 CMD16 P1 真指令；回执确认才算成功，失败/无回执
     /// 由 AppState 回滚到原上限并提示，不假装已改。
-    private func chargeLimitRow(_ car: CarState, accent: Color?) -> some View {
+    private func chargeLimitRow(_ car: CarState, accent: Color?, tint: Color? = nil) -> some View {
         let current = car.chargeLimit.map { Int($0.rounded()) }
         return HStack(spacing: 12) {
             Image(systemName: "battery.100")
