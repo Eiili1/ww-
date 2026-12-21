@@ -1954,7 +1954,7 @@ struct ChargeContentView: View {
         let stageAccent = ChargeStage.accent(soc: displaySoc, scheme: scheme)
         let socColor: Color = !fxOn ? Theme.ink
             : fxStyle == "curtain"
-                ? (scheme == .dark ? .white : Color(red: 0.02, green: 0.52, blue: 1.0))
+                ? (scheme == .dark ? .white : Color(red: 0.30, green: 0.34, blue: 0.40))  // v1.5.22 Yard 定浅色蓝不好看：百分比改石墨灰（白字在浅底看不清），深色仍白
                 : stageAccent
         return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 14) {
@@ -1991,8 +1991,11 @@ struct ChargeContentView: View {
                     Capsule().fill(Theme.ink3.opacity(0.18)).frame(width: 168, height: 3)
                     Capsule().fill(LinearGradient(
                         colors: fxStyle == "curtain"
-                            ? [Color(red: 0.05, green: 0.55, blue: 1.0),
-                               Color(red: 0.35, green: 0.85, blue: 1.0)]
+                            ? (scheme == .dark
+                               ? [Color(red: 0.05, green: 0.55, blue: 1.0),
+                                  Color(red: 0.35, green: 0.85, blue: 1.0)]
+                               : [Color(red: 0.30, green: 0.34, blue: 0.40),
+                                  Color(red: 0.62, green: 0.66, blue: 0.72)])  // v1.5.22 浅色进度线同步去蓝改灰
                             : [stageAccent, stageAccent.opacity(0.55)],
                         startPoint: .leading, endPoint: .trailing))
                         .frame(width: 168 * min(max(displaySoc, 0), 100) / 100, height: 3)
@@ -2072,7 +2075,7 @@ struct ChargeContentView: View {
                         .offset(x: displaySoc >= 99.5 ? -67 : 0)
                 }
                 .foregroundColor(socColor)
-                .scaleEffect(x: 0.86, y: 1.0, anchor: UnitPoint(x: 0, y: 0.79))  // v1.5.20 Yard 定百分号不要和左前车轮重合：整体横向收至 0.86（高度不变），百分号右缘停在左前轮前留间隙；v1.5.21 100% 也不变，靠数字缩小适配
+                .scaleEffect(x: 0.71, y: 0.82, anchor: UnitPoint(x: 0, y: 0.79))  // v1.5.22 Yard 实机定百分比太大遮车：整体等比收至约82%（横向0.86×0.82≈0.71），锚基线左缘底不动、右缘左收不遮车；v1.5.20 Yard 定百分号不要和左前车轮重合：整体横向收至 0.86（高度不变），百分号右缘停在左前轮前留间隙；v1.5.21 100% 也不变，靠数字缩小适配
                 .offset(x: 2, y: -30)  // v1.5.19 字号变大后上移，基线/字顶/字底与拉伸版同一位置：顶齐车顶、底齐轮底
                 .shadow(color: scheme == .dark
                         ? (fxStyle == "curtain"
@@ -2111,7 +2114,7 @@ struct ChargeContentView: View {
                 // 模糊收小保字形、遮罩拉长到 0.92 才淡完（展开约
                 // 46pt 落进 106 高区内、不压下方控件），再加一层蓝
                 // 辉光与大字同光源，百分号倒影一并完整露出
-                .scaleEffect(x: 0.86, y: -1.0, anchor: UnitPoint(x: 0, y: 0.5))  // v1.5.20 倒影同收至 0.86，锚点与大字同为左缘，上下对正不斜；v1.5.21 100% 不变
+                .scaleEffect(x: 0.71, y: -0.82, anchor: UnitPoint(x: 0, y: 0.5))  // v1.5.22 倒影同收82%与大字对齐；v1.5.20 倒影同收至 0.86，锚点与大字同为左缘，上下对正不斜；v1.5.21 100% 不变
                 .blur(radius: 1.2)
                 .opacity(scheme == .dark ? (fxOn ? 0.68 : 0.52) : (fxOn ? 0.36 : 0.28))
                 .shadow(color: scheme == .dark
@@ -2168,7 +2171,9 @@ struct ChargeContentView: View {
                     .foregroundColor(fxStyle == tag ? .white : Theme.ink3)
                     .padding(.horizontal, 10).padding(.vertical, 7)
                     .liquidGlassCapsule(tint: tag != "aurora"
-                                    ? Color(red: 0.05, green: 0.55, blue: 1.0)
+                                    ? (scheme == .dark
+                                       ? Color(red: 0.05, green: 0.55, blue: 1.0)
+                                       : Color(red: 0.30, green: 0.34, blue: 0.40))  // v1.5.22 浅色选中胶囊去蓝改石墨灰
                                     : ChargeStage.accent(soc: displaySoc, scheme: scheme),
                         interactive: true, enabled: fxStyle == tag)
                 }
@@ -2228,7 +2233,7 @@ struct ChargeContentView: View {
             ? ChargeCurtainBg.accent(scheme: scheme)
             : !charging ? Theme.mint
             : ChargeStage.accent(soc: displaySoc, scheme: scheme)
-        let rowAccent: Color? = charging ? accent : nil
+        let rowAccent: Color? = (charging && fxStyle != "curtain") ? accent : nil  // v1.5.22 光帘功率卡走无色玻璃透底，小格/分隔/图标不再蓝染色；五段仍跟段色
         return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
                 Text(car.charging == true ? "实时充电功率"
@@ -2340,8 +2345,8 @@ struct ChargeContentView: View {
         // 光帘浅蓝/五段浅绿整卡带色不好看；只有真充电/演示动画
         // 激活时卡底才跟随效果色，未充电只留曲线本身的颜色
         .liquidGlass(cornerRadius: 24,
-                     tint: charging
-                         ? accent.opacity(scheme == .dark ? 0.20 : 0.14) : nil)
+                     tint: (charging && fxStyle != "curtain")
+                         ? accent.opacity(scheme == .dark ? 0.20 : 0.14) : nil)  // v1.5.22 Yard 定功率卡像一块玻璃反射底图颜色：光帘不染色，液态玻璃无色透出整页烘图（底白透白、底蓝透蓝）；五段保留段色染色
         .animation(.easeInOut(duration: 1.4), value: ChargeStage.index(soc: displaySoc))
         // 不再对 charging 做动画（v1.3.9）：它与演示开关同一次更新
         // 注入动画事务，是页眉数字重影的来源之一；卡片配色瞬时切换
@@ -2656,8 +2661,9 @@ struct ChargeCurtainBg: View {
     var bakedCharging: Bool = false  // S5 烘图取充电图（真充电/演示/已插枪）还是未充电图
     /// 强调色电蓝（特效选中胶囊/功率卡同色）
     static func accent(scheme: ColorScheme) -> Color {
+        // v1.5.22 Yard 定浅色蓝色主题不好看：浅色曲线/文字强调改石墨灰，深色保留电蓝
         scheme == .dark ? Color(red: 0.22, green: 0.68, blue: 1.0)
-                        : Color(red: 0.02, green: 0.52, blue: 1.0)
+                        : Color(red: 0.30, green: 0.34, blue: 0.40)
     }
     var body: some View {
         GeometryReader { geo in
@@ -3724,6 +3730,7 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.5.22", "2026-12-21", "充电百分比缩小、浅色去蓝、功率卡玻璃透底（Yard 实机反馈）。问题：百分比比右侧车模还大、有遮挡；浅色模式蓝色主题（百分比蓝字、功率卡浅蓝底）不好看。改法：一、百分比整体等比收至约 82%，锚基线左缘、底仍齐轮底，右缘左收不遮车，百分号半高与 100% 数字缩小口径不变，倒影同倍数收小对齐。二、浅色百分比改石墨灰（纯白在浅底看不清），进度线、选中胶囊、功率曲线强调色同步去蓝改灰；深色白字电蓝不变，五段光影段色不变。三、功率卡像一块玻璃反射底图：光帘卡片去掉蓝色染色走无色液态玻璃，整页烘图颜色透上来（底白透白、底蓝透蓝），数据小格同步中性透底。待实机确认：百分比大小顺眼不遮车、浅色灰字看得清、功率卡透出底图颜色、深色与五段不变。"),
         ("v1.5.21", "2026-12-21", "充电 100% 时数字缩小、百分号位置固定（Yard 看预览后定）。问题：电量到 100% 变三位数，若整体横向压扁，字形又会被压怪，百分号位置也会跟着变、可能再压到左前车轮。改法：100% 时只把数字本身等比缩小到 2/3，三位数字正好占原来两位数宽度，底仍齐轮底；百分号大小和位置与两位数时完全一致、不往右挪、不挡车。倒影数字同缩小、百分号倒影同固定，上下对齐不斜；两位数时与 v1.5.20 完全一样。原理：数字宽度与字号成正比，三位数缩到 2/3 宽度不变，百分号只需抵消布局里多出的一位数字宽即可原地不动。待实机确认：演示或充到 100% 时数字变小一圈、百分号原地不动不压前轮、倒影对齐。"),
         ("v1.5.20", "2026-12-21", "充电百分号不与左前车轮重合（Yard 看 B 款预览后定）。问题：B 自然粗体比拉伸版宽，百分号右下部分压到左前车轮上。改法：数字与百分号整体横向收至 0.86，高度、顶齐车顶、底齐轮底、百分号半高全不变，百分号右缘停在左前轮前并留间隙；100% 三位数同比例收至 0.53。倒影同倍数横向收窄、锚点与大字同为左缘，上下对齐不斜。原理：只收宽度不拉高度，字形不再被扯高，右缘按预览量测避开前轮。待实机确认：百分号与左前轮不重合、数字仍与车等高、倒影对齐、深浅色与两种特效都一样。"),
         ("v1.5.19", "2026-12-21", "充电百分比字体改 B 自然粗体、不再拉伸（Yard 四款对比后选定）。问题：数字纵向拉伸 1.37 倍像被扯高，Yard 始终觉得字体怪、不好看。改法：去掉纵向拉伸和横向收窄，字号 88→120pt 放大到自然字高与右侧车模等高，顶齐车顶、底齐轮底不变；百分号 44→60pt 仍为数字字高一半、基线同线。自然粗体比拉伸版宽，百分号会挨到车头/前轮（预览 B 款即如此，Yard 已选定）；100% 三位数时才横向收窄到右缘与两位数接近，防整块压车。倒影同字号不拉伸、锚点与大字同为左缘，上下对齐不斜。原理：字形保持字体本身比例，只靠字号定高度，不靠变形凑高度。待实机确认：数字自然顺眼不怪、与车等高、百分号半高、倒影对齐、100% 不整块压车、深浅色与两种特效都一样。"),
