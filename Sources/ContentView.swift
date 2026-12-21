@@ -3652,6 +3652,8 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.4.9", "2026-12-21",
+         "小组件模块关互锁、中号充电曲线模块（Yard 要求+车友建议）。一、关互锁：以前功能模块之间不能重合，滑杆推到会盖住别的模块就停在边界，调位置很受限。改法：保持三层不变（背景最下、车图中间当底图、功能模块最上，车图永远不盖功能模块），功能模块之间可以互相重叠，滑杆只受画布边界限制（不能调出小组件外）；同层重叠不会谁盖谁，只是字和图案叠在一起看不清，自己调时留意。旧配置里已重叠的不再被自动收回。二、中号充电曲线：车友建议小组件显示充电剩余时间和实时功率，电量与车图中间正好有块空。改法：中号新增「充电曲线」模块放在那块空位，背景透明、无卡片底；真充电时显示实时功率、功率曲线（实线是本次充电真实采样、亮点是当前功率）和剩余时间，未充电整模块隐藏不占位。原理：功率/剩余时间/充电上限/曲线采样由软件同步进小组件快照，小组件自己拉云端时也同步更新、曲线点最多每 50 秒追加一个；云端没给的字段不编（没剩余时间就显示充电上限，再没有只写充电中）。调节页可调它的位置大小、显示数据里可关。三、胎压拆独立模块：以前胎压挤在反馈行右侧、票据款还只显示两轮。改法：中号经典/票据与大号经典胎压拆成独立模块，默认四轮全显横排，调节页可切 2×2 两行（模块框自动长高），位置大小可单独调，超 3.2 或低于 2.0 红字口径不变；小号贴纸和大号胎压款保持原样。待实机确认：模块可互相重叠调节保存后桌面生效；充电时中号空位出现曲线和功率剩余、未充电消失；胎压横排/2×2 切换与单独挪位生效、反馈行不再重复显示胎压；深浅色都看得清。"),
         ("v1.4.8", "2026-12-21",
          "充电页百分比拉长、光帘充电呼吸、S5 后轮去白影（Yard 反馈）。一、百分比纵向拉长：字号粗细不变（72pt），以基线为锚纵向拉伸 1.3 倍，字高约 51→66pt，顶部多占约 15pt 用掉上方空白，基线不动仍对齐轮底，66pt 不超过右侧车身高（S5 约 91pt/T5 约 100pt），宽度不变不压车图，倒影同倍数拉伸贴基线。二、竖线光帘充电呼吸：以前只有很弱的微呼吸、几乎看不出在充电。改法：真充电/演示时整页明暗呼吸（约 4.5 秒一周期）+一束光从左往右扫过光柱（扫到哪列哪列提亮）+一层柔光从上往下缓降，整个页面有明暗交替的呼吸感；未充电静止同亮度、不跳亮且暂停重绘省电。原理：Canvas 逐列光柱亮度乘高斯扫光带，30fps 上限，每帧约 52 列渐变加两层柔光，不卡。三、S5 后轮白影：左后轮下部被地面白色反光盖住轮廓。根源是地面倒影渐隐把轮胎下部透明度一并压低，浅色底透上来像白影盖轮。改法：S5 充电/未充电×深浅四图轮胎椭圆内下部透明度补实、轮内残留亮灰反光压暗、绿色卡钳保留，车轮压在地面阴影上方轮廓完整，阴影仍在轮下。待实机确认：百分比拉长不超车身高不压车图、倒影贴基线；充电/演示光帘呼吸扫光明显且不卡、未充电静止；S5 四态后轮完整无白影。"),
         ("v1.4.7", "2026-12-21",
@@ -4025,15 +4027,14 @@ struct WidgetGlobalSettingsView: View {
     }
 }
 
-/// 单个尺寸小组件的自定义页（v1.3.0 模块化重做，Yard 定规矩）：
-/// 第一排就是模块（电量百分比/续航里程/车图/位置/快捷按钮/反馈），
-/// 点哪个调哪个。每个模块设置都一样：上下、左右、尺寸大小；
-/// 电量/续航另加字体大小和字体粗细（两项分开），快捷按钮另加间距
-/// 和小模块格子（逐格添加功能、格子间可交换）。车图在最下层
-/// 当底图可放大、其他模块都在它上方；其余模块之间不能重合：
-/// 滑杆推到会盖住别的模块或出界时只走到刚好不重合的边界，
-/// 冲突只能靠调尺寸或位置解决。预览里每个模块都有虚线框，
-/// 框内就是它能显示的全部地方，内容在框内完整显示。
+/// 单个尺寸小组件的自定义页（v1.3.0 模块化，v1.4.9 关互锁）：
+/// 第一排就是模块（电量百分比/续航里程/车图/充电曲线/位置/
+/// 快捷按钮/反馈），点哪个调哪个。每个模块设置都一样：
+/// 上下、左右、尺寸大小；电量/续航另加字体大小和字体粗细
+/// （两项分开），快捷按钮另加间距和小模块格子（逐格添加
+/// 功能、格子间可交换）。保持三层：背景最下、车图中间当
+/// 底图可放大、功能模块最上；功能模块之间可以互相重叠，
+/// 滑杆只受画布边界限制。预览里每个模块都有虚线框。
 /// 调节先在草稿里预览，点「保存」才写入独立配置存储。
 struct WidgetSizePage: View {
     var size: String
@@ -4048,7 +4049,7 @@ struct WidgetSizePage: View {
     init(size: String, title: String) {
         self.size = size
         self.title = title
-        // 旧配置若已重合，进页先自动收回互不重合再调
+        // 旧配置若已出界，进页先收回画布内再调（重叠保留）
         let raw = CarSnapshot.load().widgetConfig(size: size)
         let c = raw.sanitized(size: size, layout: raw.layout ?? "classic")
         _cfg = State(initialValue: c)
@@ -4093,6 +4094,34 @@ struct WidgetSizePage: View {
                     cfg.modules?[key]?.weight = Int(v)
                 }), 0...5, 1,
                       { ["细", "常规", "中等", "半粗", "粗", "特粗"][Int($0)] })
+        }
+        if key == "tire" {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("排布")
+                HStack(spacing: 8) {
+                    ForEach([(0, "横排四轮"), (1, "2×2 四轮")],
+                            id: \.0) { style, title in
+                        Button {
+                            cfg.materializeModules()
+                            cfg.modules?[key]?.tireStyle = style
+                        } label: {
+                            Text(title).font(.subheadline)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 8)
+                                .background(cfg.module(key).tireStyleValue
+                                            == style
+                                            ? Theme.mint
+                                            : Theme.ink.opacity(0.08))
+                                .clipShape(Capsule())
+                                .foregroundColor(
+                                    cfg.module(key).tireStyleValue == style
+                                        ? .white : Theme.ink)
+                        }.buttonStyle(.plain)
+                    }
+                }
+                Text("默认横排四轮全显；2×2 两行显示，模块框自动长高。")
+                    .font(.footnote).foregroundColor(Theme.ink3)
+            }
         }
         if key == "buttons" {
             adjSlider("按钮间距",
@@ -4213,9 +4242,9 @@ struct WidgetSizePage: View {
         cfg.buttonSlots = slots
     }
 
-    /// 模块滑杆绑定：新值若让模块与别人重合或出界，只走到
-    /// 刚好不重合的边界（二分逼近旧值与新值之间），
-    /// 绝不直接盖住另一个模块。
+    /// 模块滑杆绑定（v1.4.9 关互锁）：模块可以互相重叠，
+    /// 只在新值让模块出画布时二分逼近到刚好不出界的边界，
+    /// 免得模块被调到小组件外找不回来。
     private func moduleBinding(
         _ key: String,
         _ kp: WritableKeyPath<WidgetModuleConfig, Double?>,
@@ -4227,9 +4256,8 @@ struct WidgetSizePage: View {
                 next.materializeModules()
                 let old = next.modules?[key]?[keyPath: kp] ?? def
                 next.modules?[key]?[keyPath: kp] = newValue
-                // 车图只受画布限制、与别的模块无关；其他模块
-                // 只看彼此重合/出界，不看车图。旧版整组一起判，
-                // 别处一不合法车图滑杆就被连带停住。
+                // 车图与功能模块都只受画布限制，彼此重叠
+                // 不再拦截（互锁已关）。
                 let valid: (WidgetSizeConfig) -> Bool = { c in
                     key == "car"
                         ? WidgetModules.isCarValid(size: size,
@@ -4241,7 +4269,7 @@ struct WidgetSizePage: View {
                     cfg = next
                     return
                 }
-                // 二分找刚好不重合的最大步幅
+                // 二分找刚好不出界的最大步幅
                 var lo = old, hi = newValue
                 for _ in 0..<24 {
                     let mid = (lo + hi) / 2
@@ -4289,12 +4317,14 @@ struct WidgetSizePage: View {
             opts.append(("address", "位置"))
         }
         if (size == "medium" && layout != "capsule")
-            || layout == "sticker" || layout == "tire" {
+            || layout == "sticker" || layout == "tire"
+            || (size == "large" && layout == "classic") {
             opts.append(("tire", "胎压"))
         }
         if size == "large" && layout == "classic" {
             opts.append(("odo", "总里程"))
         }
+        if size == "medium" { opts.append(("charge", "充电曲线（充电时）")) }
         opts.append(("car", layout == "tire" ? "俯视车图" : "车图"))
         if layout != "diagonal" { opts.append(("buttons", "快捷按钮")) }
         return opts
@@ -4307,7 +4337,7 @@ struct WidgetSizePage: View {
                 WidgetPreview(size: size, cfg: cfg, snap: snap,
                               selected: activeElement)
                     .frame(maxWidth: .infinity)
-                Text("每个虚线框是一个模块能显示的全部地方，内容在框内完整显示；车图在最下层当底图、可以放大，其他模块都在车图上方显示、互不重合，推到会盖住别的模块时滑杆会停在边界。调节实时预览，点下方「保存」后桌面小组件生效。")
+                Text("每个虚线框是一个模块能显示的全部地方；保持三层：背景最下、车图中间当底图可以放大、功能模块最上。功能模块之间可以互相重叠，重叠部分字和图案会叠在一起看不清，自己调的时候留意。充电曲线只在中号真充电时显示。调节实时预览，点下方「保存」后桌面小组件生效。")
                     .font(.footnote).foregroundColor(Theme.ink3)
                     .fixedSize(horizontal: false, vertical: true)
             }.card()
@@ -4442,8 +4472,8 @@ struct WidgetSizePage: View {
 }
 
 /// 小组件预览（软件内示意渲染）：与桌面小组件共用同一套模块
-/// 几何（WidgetModules 设计坐标），车图在最下层当底图、其余
-/// 模块互不重合，虚线框就是模块能显示的全部地方。
+/// 几何（WidgetModules 设计坐标），三层不变（背景/车图/
+/// 功能模块），功能模块可互相重叠，虚线框是模块的框。
 struct WidgetPreview: View {
     var size: String
     var cfg: WidgetSizeConfig
@@ -4453,7 +4483,7 @@ struct WidgetPreview: View {
     @Environment(\.colorScheme) private var scheme
 
     private var layout: String { cfg.layout ?? "classic" }
-    /// 渲染前修复重合（旧配置/换样式后），与桌面同一口径
+    /// 渲染前修复出界（旧配置/换样式后），与桌面同一口径
     private var mcfg: WidgetSizeConfig {
         cfg.sanitized(size: size, layout: layout)
     }
@@ -4621,6 +4651,17 @@ struct WidgetPreview: View {
                         .rotationEffect(.degrees(-10))
                 }
             }
+        case "charge":
+            // 预览与桌面同一视图、透明背景；未充电时半透明
+            // 占位明示「充电时显示」，方便调位置，桌面隐藏。
+            ChargeCurveModuleView(
+                powerKw: snap.charging == true ? snap.chargePowerKw : nil,
+                leftMin: snap.chargeLeftMin, limit: snap.chargeLimit,
+                curveKw: snap.chargeCurveKw ?? [],
+                ink: ink, ink2: ink2, accent: Theme.mint, k: k,
+                placeholder: snap.charging != true)
+                .frame(width: rect.width, height: rect.height,
+                       alignment: .topLeading)
         case "location":
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 4) {
@@ -4642,6 +4683,12 @@ struct WidgetPreview: View {
                 }
             }
             .frame(width: rect.width, height: rect.height, alignment: .leading)
+        case "tire":
+            TireModuleView(tiresKpa: snap.tiresKpa,
+                           style: m.tireStyleValue,
+                           ink: ink, ink2: ink2, red: Theme.socLow, k: k)
+                .frame(width: rect.width, height: rect.height,
+                       alignment: .leading)
         case "buttons":
             buttonRow(rect: rect)
         default: // feedback
@@ -4686,18 +4733,7 @@ struct WidgetPreview: View {
                     .foregroundColor(ink2).lineLimit(1)
                     .minimumScaleFactor(0.5)
                 Spacer(minLength: 0)
-                if size == "medium" && layout == "classic"
-                    && mcfg.shows("tire") {
-                    Text("胎压 \(tireText(0)) \(tireText(1)) \(tireText(2)) \(tireText(3))")
-                        .font(.system(size: 11 * k, design: .rounded))
-                        .foregroundColor(ink2).lineLimit(1)
-                        .minimumScaleFactor(0.5)
-                } else if layout == "ticket" && mcfg.shows("tire") {
-                    Text("胎压 \(tireText(0)) \(tireText(1))")
-                        .font(.system(size: 11 * k, design: .rounded))
-                        .foregroundColor(ink2).lineLimit(1)
-                        .minimumScaleFactor(0.5)
-                }
+                // 胎压已拆为独立模块（v1.4.9），反馈行不再带胎压
             }
             .frame(width: rect.width, height: rect.height, alignment: .leading)
         }

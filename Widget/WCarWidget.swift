@@ -86,6 +86,15 @@ struct Provider: TimelineProvider {
         snap.vehicleReportedAt = st.reportedAt ?? snap.vehicleReportedAt
         snap.acOn = st.acOn ?? snap.acOn
         snap.windowOpen = st.windowOpen ?? snap.windowOpen
+        // 充电曲线模块字段（v1.4.9）：覆盖 charging 前调用，
+        // 靠上一份判断刚开始充电；小组件自拉时曲线点最多
+        // 每 50 秒追加一个，未充电清空、模块隐藏。
+        if st.charging != nil {
+            snap.updateChargeFields(charging: st.charging,
+                                    powerKw: st.effectivePowerKw,
+                                    leftMin: st.chargeLeftMin,
+                                    limit: st.chargeLimit)
+        }
         snap.charging = st.charging ?? snap.charging
         snap.speedKmh = st.speedKmh.map { $0.rounded() } ?? snap.speedKmh
         snap.tiresKpa = st.tiresKpa.map { $0.map { $0.rounded() } }
@@ -218,11 +227,10 @@ struct WCarWidgetView: View {
         }
     }
 
-    // MARK: - 模块化渲染（v1.3.0）
-    // 与软件内预览共用 WidgetModules 设计坐标：六个模块
-    // （电量/续航/车图/位置/快捷按钮/反馈）内容在模块框内完整
-    // 显示；车图在最下层当底图（可放大、被其他模块压在上方），
-    // 其余模块互不重合；旧配置重合时渲染前自动收回。
+    // MARK: - 模块化渲染（v1.3.0，v1.4.9 关互锁）
+    // 与软件内预览共用 WidgetModules 设计坐标：三层不变
+    // （背景最下、车图中间、功能模块最上），功能模块之间
+    // 可以互相重叠；旧配置只在出界时渲染前收回画布内。
 
     private var sizeKey: String {
         isSmall ? "small" : (isMedium ? "medium" : "large")
@@ -436,6 +444,22 @@ struct WCarWidgetView: View {
                         .rotationEffect(.degrees(-10))
                 }
             }
+        case "charge":
+            // 中号充电曲线（v1.4.9）：真充电才显示，未充电
+            // 整模块隐藏不占位；背景透明、无卡片底。
+            if snap.charging == true {
+                ChargeCurveModuleView(
+                    powerKw: snap.chargePowerKw,
+                    leftMin: snap.chargeLeftMin,
+                    limit: snap.chargeLimit,
+                    curveKw: snap.chargeCurveKw ?? [],
+                    ink: ink, ink2: ink2, accent: mint, k: k)
+                    .frame(width: rect.width, height: rect.height,
+                           alignment: .topLeading)
+            } else {
+                Color.clear
+                    .frame(width: rect.width, height: rect.height)
+            }
         case "location":
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 4) {
@@ -457,6 +481,12 @@ struct WCarWidgetView: View {
                 }
             }
             .frame(width: rect.width, height: rect.height, alignment: .leading)
+        case "tire":
+            TireModuleView(tiresKpa: snap.tiresKpa,
+                           style: m.tireStyleValue,
+                           ink: ink, ink2: ink2, red: red, k: k)
+                .frame(width: rect.width, height: rect.height,
+                       alignment: .leading)
         case "buttons":
             moduleButtons(rect: rect, sx: sx)
         default:
@@ -530,19 +560,7 @@ struct WCarWidgetView: View {
                     .foregroundColor(actionText != " " ? actionColor : ink2)
                     .lineLimit(1).minimumScaleFactor(0.5)
                 Spacer(minLength: 0)
-                if isMedium && layout == "classic" && shows("tire") {
-                    Text("胎压 \(tireBarText(0)) \(tireBarText(1)) \(tireBarText(2)) \(tireBarText(3))")
-                        .font(.system(size: 11 * k, weight: .medium,
-                                      design: .rounded))
-                        .foregroundColor(ink2).lineLimit(1)
-                        .minimumScaleFactor(0.5)
-                } else if layout == "ticket" && shows("tire") {
-                    Text("胎压 \(tireBarText(0)) \(tireBarText(1))")
-                        .font(.system(size: 11 * k, weight: .medium,
-                                      design: .rounded))
-                        .foregroundColor(ink2).lineLimit(1)
-                        .minimumScaleFactor(0.5)
-                }
+                // 胎压已拆为独立模块（v1.4.9），反馈行不再带胎压
             }
             .frame(width: rect.width, height: rect.height)
         }

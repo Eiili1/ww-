@@ -1,24 +1,23 @@
 import Foundation
 import SwiftUI
 
-/// 小组件模块化调节（v1.3.0，Yard 定规矩）：
-/// 小组件就六个模块——电量百分比 / 续航里程 / 车图 / 位置 /
-/// 快捷按钮 / 反馈。每个模块有自己的一块地（虚线框就是它能
-/// 显示的全部地方，内容必须在框内完整显示），模块之间不能
-/// 相互重合：位置冲突时只能调某一个模块的尺寸或位置，
-/// 不能直接盖住另一个模块。车图例外（v1.3.3 Yard 定）：
-/// 车图放在所有模块最下方当底图，其他模块都能在车图上方
-/// 显示、车图不能盖住其他模块，这样车图可以调得更大，
-/// 不再和其他模块挤占小组件里有限的位置。每个模块的设置都一样：
-/// 上下位置、左右位置、尺寸大小；电量/续航另加字体大小和字体粗细（两项分开），
+/// 小组件模块化调节（v1.3.0 起，v1.4.9 Yard 改规矩）：
+/// 模块——电量百分比 / 续航里程 / 车图 / 充电曲线（仅中号）/
+/// 位置 / 快捷按钮 / 反馈。保持三层：背景最下、车图中间当
+/// 底图、功能模块最上（车图可放大盖满、永远不盖功能模块）。
+/// v1.4.9 起关掉模块互锁：功能模块之间可以互相重叠，滑杆
+/// 不再停在互不重合的边界；同层重叠不会谁盖谁，只是字和
+/// 图案叠在一起看不清，那是用户自己调的结果。只保留画布
+/// 边界（模块不能被调出小组件外找不回来），旧配置若已
+/// 出界，渲染前自动把偏移/缩放往默认收回画布内；重叠的
+/// 旧配置原样保留、不再被自动收回。
+/// 每个模块的设置都一样：上下位置、左右位置、尺寸大小；
+/// 电量/续航另加字体大小和字体粗细（两项分开），
 /// 快捷按钮另加按钮间距。
 ///
 /// 实现口径：预览与桌面小组件共用同一套设计坐标（小 168×164、
 /// 中 330×164、大 330×330），桌面按实际尺寸等比映射。
 /// 模块框 = 基础框按尺寸缩放（中心锚点）+ 左右/上下偏移。
-/// 调节时新位置若与别的模块重合或出界，滑杆只走到刚好
-/// 不重合的边界（二分逼近），盖不住别人；旧配置若已重合，
-/// 渲染前自动把偏移/缩放往默认收，直到互不重合。
 
 struct WidgetModuleConfig: Codable, Equatable {
     var dx: Double?
@@ -31,6 +30,8 @@ struct WidgetModuleConfig: Codable, Equatable {
     var fontScale: Double?
     /// 快捷按钮间距（pt）
     var spacing: Double?
+    /// 胎压模块排布（v1.4.9）：0 横排四轮（默认）/ 1 四轮 2×2
+    var tireStyle: Int?
 
     var dxValue: CGFloat { CGFloat(dx ?? 0) }
     var dyValue: CGFloat { CGFloat(dy ?? 0) }
@@ -41,14 +42,18 @@ struct WidgetModuleConfig: Codable, Equatable {
     }
     var spacingValue: CGFloat { CGFloat(min(max(spacing ?? 8, 0), 24)) }
     var fontScaleValue: CGFloat { CGFloat(min(max(fontScale ?? 1, 0.6), 1.6)) }
+    var tireStyleValue: Int { tireStyle == 1 ? 1 : 0 }
 }
 
 enum WidgetModules {
     /// 模块顺序（调节页第一排就按这个顺序）
-    static let order = ["soc", "range", "car", "location", "buttons", "feedback"]
+    static let order = ["soc", "range", "car", "charge",
+                        "location", "buttons", "feedback", "tire"]
     static func name(_ key: String) -> String {
         ["soc": "电量百分比", "range": "续航里程", "car": "车图",
-         "location": "位置", "buttons": "快捷按钮", "feedback": "反馈"][key] ?? key
+         "charge": "充电曲线",
+         "location": "位置", "buttons": "快捷按钮", "feedback": "反馈",
+         "tire": "胎压"][key] ?? key
     }
 
     static func canvas(size: String) -> CGSize {
@@ -68,8 +73,18 @@ enum WidgetModules {
             case "soc": return cfg.shows("soc")
             case "range": return cfg.shows("range")
             case "car": return cfg.shows("car")
+            case "charge":
+                // 充电曲线只在中号电量与车图中间的空位（v1.4.9）；
+                // 未充电时模块隐藏（渲染层判），调节页仍可调位置
+                return size == "medium" && cfg.shows("charge")
             case "location":
                 return cfg.shows("address")
+                    && ((size == "medium" && layout != "capsule")
+                        || (size == "large" && layout == "classic"))
+            case "tire":
+                // 胎压独立模块（v1.4.9 从反馈拆出）：中号经典/票据
+                // 与大号经典；小号贴纸/大号胎压款保持原样不拆。
+                return cfg.shows("tire")
                     && ((size == "medium" && layout != "capsule")
                         || (size == "large" && layout == "classic"))
             case "buttons":
@@ -105,16 +120,19 @@ enum WidgetModules {
                     "buttons": r(14, 118, 140, 36)]
         case ("medium", "capsule"):
             return ["soc": r(14, 10, 84, 46), "range": r(14, 58, 84, 22),
-                    "car": r(172, 10, 144, 62), "feedback": r(14, 84, 302, 18),
+                    "car": r(172, 10, 144, 62), "charge": r(102, 8, 68, 74),
+                    "feedback": r(14, 84, 302, 18),
                     "buttons": r(14, 112, 302, 38)]
         case ("medium", "ticket"):
             return ["soc": r(14, 12, 96, 46), "range": r(14, 60, 96, 22),
-                    "car": r(216, 12, 100, 58), "feedback": r(14, 86, 302, 18),
+                    "car": r(216, 12, 100, 58), "charge": r(114, 10, 96, 72),
+                    "feedback": r(14, 86, 148, 18), "tire": r(166, 86, 150, 18),
                     "location": r(14, 106, 190, 16),
                     "buttons": r(14, 126, 190, 32)]
         case ("medium", _):
             return ["soc": r(14, 10, 84, 46), "range": r(14, 58, 84, 22),
-                    "car": r(172, 10, 144, 66), "feedback": r(14, 84, 302, 18),
+                    "car": r(172, 10, 144, 66), "charge": r(102, 8, 68, 74),
+                    "feedback": r(14, 84, 168, 18), "tire": r(186, 84, 130, 18),
                     "location": r(14, 104, 302, 16),
                     "buttons": r(14, 124, 302, 34)]
         case ("large", "tire"):
@@ -125,7 +143,7 @@ enum WidgetModules {
         default:
             return ["soc": r(14, 16, 96, 48), "range": r(14, 66, 96, 24),
                     "car": r(154, 16, 162, 72), "feedback": r(14, 104, 302, 20),
-                    "location": r(14, 128, 302, 38),
+                    "location": r(14, 128, 302, 38), "tire": r(14, 176, 160, 20),
                     "buttons": r(14, 276, 302, 40)]
         }
     }
@@ -176,7 +194,12 @@ enum WidgetModules {
         for key in present(size: size, layout: layout, cfg: cfg) {
             guard let b = base[key] else { continue }
             let m = cfg.module(key)
-            let w = b.width * m.scaleValue, h = b.height * m.scaleValue
+            let w = b.width * m.scaleValue
+            // 胎压 2×2 需要两行高：框高自动长到 34pt（中心锚点），
+            // 横排保持单行高；切换排布不用再手动拉尺寸。
+            let h = key == "tire" && m.tireStyleValue == 1
+                ? max(b.height * m.scaleValue, 34 * m.scaleValue)
+                : b.height * m.scaleValue
             out[key] = CGRect(x: b.midX - w / 2 + m.dxValue,
                               y: b.midY - h / 2 + m.dyValue,
                               width: w, height: h)
@@ -184,12 +207,10 @@ enum WidgetModules {
         return out
     }
 
-    /// 合法 = 全部模块在画布内，且除车图外两两不重合（贴边可以）。
-    /// 车图是底层底图，允许被其他模块压在上方、可以放大盖满，
-    /// 只要求不出画布；其他模块之间仍不能重合、不能被车图盖住
-    /// （渲染顺序保证车图永远在最下层）。
-    /// 车图单独校验：只受画布限制（可贴边盖满），
-    /// 与其他模块的位置/尺寸完全无关。
+    /// 合法 = 全部模块在画布内（v1.4.9 关互锁：功能模块之间
+    /// 可以互相重叠，只查不出界）。三层不变：背景最下、车图
+    /// 中间、功能模块最上，渲染顺序保证车图不盖功能模块。
+    /// 车图单独校验：只受画布限制（可贴边盖满）。
     static func isCarValid(size: String, layout: String,
                            cfg: WidgetSizeConfig) -> Bool {
         let c = canvas(size: size)
@@ -199,25 +220,16 @@ enum WidgetModules {
             && r.maxX <= c.width && r.maxY <= c.height
     }
 
-    /// 非车图模块校验：画布内（留 4pt 边）且两两不重合，
-    /// 不看车图——车图多大都不影响它们。
+    /// 非车图模块校验：只查画布内（留 4pt 边），不查彼此
+    /// 重叠（v1.4.9 互锁已关），也不看车图。
     static func isOthersValid(size: String, layout: String,
                               cfg: WidgetSizeConfig) -> Bool {
         let c = canvas(size: size)
         let dict = rects(size: size, layout: layout, cfg: cfg)
-        let rs = dict.filter { $0.key != "car" }.map { $0.value }
-        for r in rs {
+        for r in dict.filter({ $0.key != "car" }).map({ $0.value }) {
             if r.minX < 4 || r.minY < 4
                 || r.maxX > c.width - 4 || r.maxY > c.height - 4 {
                 return false
-            }
-        }
-        for i in rs.indices {
-            for j in rs.indices where j > i {
-                let inter = rs[i].intersection(rs[j])
-                if !inter.isNull && inter.width > 0.5 && inter.height > 0.5 {
-                    return false
-                }
             }
         }
         return true
@@ -256,7 +268,7 @@ extension WidgetSizeConfig {
         }
     }
 
-    /// 把六个模块全部物化进 modules（编辑任一模块前先调用，
+    /// 把全部模块物化进 modules（编辑任一模块前先调用，
     /// 免得其余模块的旧迁移值丢失）
     mutating func materializeModules() {
         guard modules == nil else { return }
@@ -265,17 +277,17 @@ extension WidgetSizeConfig {
         modules = all
     }
 
-    /// 渲染前修复：旧配置若已重合/出界（车图压别人不算，
-    /// 它是底层），把偏移与缩放往默认一步步收回，直到合法
-    /// （默认布局本身合法，必收敛）。
+    /// 渲染前修复：旧配置若已出界，把偏移与缩放往默认
+    /// 一步步收回画布内（默认布局本身合法，必收敛）。
+    /// 模块互相重叠不再修复（v1.4.9 互锁已关，用户调的
+    /// 重叠原样保留）。
     func sanitized(size: String, layout: String) -> WidgetSizeConfig {
         var c = self
         c.materializeModules()
         guard !WidgetModules.isValid(size: size, layout: layout, cfg: c)
         else { return c }
-        // 车图只因出画布才收回；其他模块重合/出界只收它们自己，
-        // 绝不连带缩小车图（v1.3.6 Yard 反馈：拖车图大小仍被
-        // 其他模块影响，根源就是旧修复整组一起收）。
+        // 车图只因出画布才收回；其他模块出界只收它们自己，
+        // 绝不连带缩小车图。
         for _ in 0..<80 {
             let carBad = !WidgetModules.isCarValid(
                 size: size, layout: layout, cfg: c)
@@ -293,5 +305,172 @@ extension WidgetSizeConfig {
             }
         }
         return c
+    }
+}
+
+/// 中号小组件充电曲线模块（v1.4.9，桌面与软件内预览共用）：
+/// 背景透明、无卡片底，直接画在小组件背景上。实线是本次
+/// 充电真实功率采样、亮点是当前功率；上方实时功率，下方
+/// 剩余时间（云端没给剩余时间就显示充电上限，再没有就
+/// 只写「充电中」，不编数据）。未充电时桌面不渲染本模块；
+/// placeholder 只给调节页预览占位调位置，明示充电时显示。
+struct ChargeCurveModuleView: View {
+    var powerKw: Double?
+    var leftMin: Double?
+    var limit: Double?
+    var curveKw: [Double]
+    var ink: Color
+    var ink2: Color
+    var accent: Color
+    var k: CGFloat = 1
+    var placeholder: Bool = false
+
+    private var points: [Double] {
+        if placeholder && curveKw.isEmpty {
+            return [18, 55, 88, 105, 98, 76, 58, 46]
+        }
+        return curveKw
+    }
+    private var bottomText: String {
+        if placeholder && powerKw == nil { return "充电时显示" }
+        if let leftMin, leftMin > 0 {
+            return leftMin >= 60
+                ? "还剩 \(Int(leftMin) / 60)小时\(Int(leftMin) % 60)分"
+                : "还剩 \(Int(leftMin.rounded())) 分钟"
+        }
+        if let limit, limit > 0, limit < 100 {
+            return "充至 \(Int(limit.rounded()))%"
+        }
+        return "充电中"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2 * k) {
+            HStack(alignment: .firstTextBaseline, spacing: 2 * k) {
+                Image(systemName: "bolt.fill")
+                    .font(.system(size: 10 * k, weight: .semibold))
+                    .foregroundColor(accent)
+                Text(powerKw.map { String(format: "%.1f", $0) } ?? "--")
+                    .font(.system(size: 16 * k, weight: .bold,
+                                  design: .rounded))
+                    .foregroundColor(ink)
+                Text("kW")
+                    .font(.system(size: 9 * k, weight: .semibold,
+                                  design: .rounded))
+                    .foregroundColor(ink2)
+            }.lineLimit(1).minimumScaleFactor(0.5)
+            curve
+            Text(bottomText)
+                .font(.system(size: 10 * k, weight: .medium,
+                              design: .rounded))
+                .foregroundColor(ink2)
+                .lineLimit(1).minimumScaleFactor(0.5)
+        }
+        .opacity(placeholder && powerKw == nil ? 0.55 : 1)
+    }
+
+    private var curve: some View {
+        GeometryReader { g in
+            let pts = points
+            let maxV = max(pts.max() ?? 0, powerKw ?? 0, 10) * 1.15
+            let w = g.size.width, h = g.size.height
+            func xy(_ i: Int, _ v: Double) -> CGPoint {
+                CGPoint(x: pts.count > 1
+                            ? w * CGFloat(i) / CGFloat(pts.count - 1) : w,
+                        y: h - h * CGFloat(min(max(v, 0), maxV)) / CGFloat(maxV))
+            }
+            ZStack {
+                // 两条淡虚线网格，不加底色
+                ForEach([0.33, 0.66], id: \.self) { f in
+                    Path { p in
+                        p.move(to: CGPoint(x: 0, y: h * CGFloat(f)))
+                        p.addLine(to: CGPoint(x: w, y: h * CGFloat(f)))
+                    }
+                    .stroke(ink.opacity(0.14),
+                            style: StrokeStyle(lineWidth: 0.7,
+                                               dash: [3, 3]))
+                }
+                if pts.count > 1 {
+                    Path { p in
+                        p.move(to: CGPoint(x: 0, y: h))
+                        for (i, v) in pts.enumerated() {
+                            p.addLine(to: xy(i, v))
+                        }
+                        p.addLine(to: CGPoint(x: w, y: h))
+                        p.closeSubpath()
+                    }.fill(accent.opacity(0.16))
+                    Path { p in
+                        for (i, v) in pts.enumerated() {
+                            if i == 0 { p.move(to: xy(i, v)) }
+                            else { p.addLine(to: xy(i, v)) }
+                        }
+                    }
+                    .stroke(accent,
+                            style: StrokeStyle(lineWidth: 1.8 * k,
+                                               lineCap: .round,
+                                               lineJoin: .round))
+                }
+                if let last = pts.last {
+                    let c = xy(pts.count - 1, last)
+                    Circle().fill(accent.opacity(0.25))
+                        .frame(width: 11 * k, height: 11 * k)
+                        .position(c)
+                    Circle().fill(Color.white)
+                        .overlay(Circle().stroke(accent, lineWidth: 1.6 * k))
+                        .frame(width: 6 * k, height: 6 * k)
+                        .position(c)
+                }
+            }
+        }
+        .frame(minHeight: 26 * k)
+    }
+}
+
+/// 胎压独立模块（v1.4.9 从反馈拆出，桌面与预览共用）：
+/// 默认四轮全显，横排一行或 2×2 两行（调节页切换）。
+/// 顺序左前/右前/左后/右后，单位 bar；超过 3.2 或低于
+/// 2.0 红字（与主页胎压口径一致）。背景透明、无卡片底。
+struct TireModuleView: View {
+    var tiresKpa: [Double?]?
+    var style: Int          // 0 横排 / 1 2×2
+    var ink: Color
+    var ink2: Color
+    var red: Color
+    var k: CGFloat = 1
+
+    private func bar(_ i: Int) -> String {
+        guard let t = tiresKpa, i < t.count, let v = t[i] else { return "--" }
+        return String(format: "%.2f", v / 100)
+    }
+    private func warn(_ i: Int) -> Bool {
+        guard let t = tiresKpa, i < t.count, let v = t[i] else { return false }
+        return v < 200 || v > 320
+    }
+    private func cell(_ i: Int) -> some View {
+        Text(bar(i))
+            .font(.system(size: 11 * k, weight: .medium, design: .rounded))
+            .foregroundColor(warn(i) ? red : ink)
+            .lineLimit(1).minimumScaleFactor(0.5)
+    }
+
+    var body: some View {
+        if style == 1 {
+            HStack(alignment: .center, spacing: 6 * k) {
+                Text("胎压")
+                    .font(.system(size: 11 * k, weight: .medium))
+                    .foregroundColor(ink2).lineLimit(1)
+                VStack(alignment: .leading, spacing: 2 * k) {
+                    HStack(spacing: 8 * k) { cell(0); cell(1) }
+                    HStack(spacing: 8 * k) { cell(2); cell(3) }
+                }
+            }
+        } else {
+            HStack(spacing: 6 * k) {
+                Text("胎压")
+                    .font(.system(size: 11 * k, weight: .medium))
+                    .foregroundColor(ink2).lineLimit(1)
+                cell(0); cell(1); cell(2); cell(3)
+            }
+        }
     }
 }
