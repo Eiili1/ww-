@@ -629,13 +629,13 @@ struct Car3DPage: View {
                        lightEnvIndex: lightEnvIndex,
                        lightEnvOn: lightEnvOn, lightsOn: lightsOn,
                        bgMode: bgMode, wrapIndex: WrapPattern.effectiveId(wrapIndex),
-                       panelExpanded: panelExpanded,
                        photoVersion: photoVersion, mode: mode,
                        brushIndex: brushIndex, brushSize: brushSize,
                        sticker: sticker, locked: car?.locked ?? true,
                        charging: car?.charging ?? false,
                        clearToken: clearToken, saveToken: saveToken,
-                       partsOpen: effectiveParts)
+                       partsOpen: effectiveParts,
+                       panelExpanded: panelExpanded)
     }
 
     /// 本页实时刷新：与空调/充电页同口径，停留在 3D 页时每 3 秒
