@@ -2044,7 +2044,9 @@ struct ChargeContentView: View {
                 // 底不动；车图下移23pt（顶距68→91）轮底落到百分
                 // 比底、车顶升到百分比顶，两者同一水平面。百分比
                 // 右移12pt、横向0.9→1.0，车图左移10pt，百分号右
-                // 半边压进车头后面被车图盖住（车图是 ZStack 后层）
+                // 半边压进车头后面被车图盖住（车图是 ZStack 后层）；
+                // v1.5.9 Yard 看预览后定再左移一点点（10pt），百分号
+                // 右下小圈只被车头挡住一半、露出一半，立体感保留又看得清
                 // 有立体感，数字本身不被挡；100% 三位数自动收窄
                 // 横向0.82、右移减到4pt，防数字被车头挡。倒影同步
                 HStack(alignment: .firstTextBaseline, spacing: 1) {
@@ -2056,7 +2058,7 @@ struct ChargeContentView: View {
                 }
                 .foregroundColor(socColor)
                 .scaleEffect(x: displaySoc >= 99.5 ? 0.82 : 1.0, y: 1.37, anchor: UnitPoint(x: 0, y: 0.79))
-                .offset(x: displaySoc >= 99.5 ? 4 : 12)
+                .offset(x: displaySoc >= 99.5 ? -6 : 2)  // v1.5.9 再左移10pt：百分号右下小圈只被车头挡一半
                 .shadow(color: scheme == .dark
                         ? (fxStyle == "curtain"
                            ? Color(red: 0.35, green: 0.75, blue: 1.0)
@@ -2103,7 +2105,7 @@ struct ChargeContentView: View {
                             .init(color: .clear, location: 0.92)],
                             startPoint: .top, endPoint: .bottom))
                 .frame(height: 84, alignment: .top).clipped()
-                .offset(x: displaySoc >= 99.5 ? 4 : 12, y: 58)
+                .offset(x: displaySoc >= 99.5 ? -6 : 2, y: 58)  // v1.5.9 倒影同步左移10pt
                 .allowsHitTesting(false)
             }
             .padding(.top, 2)
@@ -3669,6 +3671,8 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.5.9", "2026-12-21",
+         "充电百分比再往左一点点（Yard 看 v1.5.8 预览后定）。问题：v1.5.8 百分号右半边压进车头后面，右下那个小圈几乎全被车头挡住、只露一小条，看着像缺了一块。改法：百分比（连倒影）整体左移 10pt，100% 时同样左移 10pt，顶齐车顶、底齐轮底的对齐不变。原理：按预览图量，百分号右下小圈宽约 56px（约 19pt）、车头翼子板缘切在小圈左起约 16px 处，左移 10pt（约 29px）后小圈露出一半、被车头挡一半，前后立体感保留又看得清是百分号。待实机确认：百分号右下小圈半露半挡、数字完整、深浅色与两种特效都一样。"),
         ("v1.5.8", "2026-12-21",
          "充电百分比与车图对齐同一水平面（Yard 实机截图反馈）。问题：百分比顶部没有和车顶一样高、底部和轮底也不齐，百分号和车头没有重叠、缺立体感。实机截图量：百分比字高约70pt、车身（车顶到轮底）约86pt，百分比顶比车顶低38pt、底比轮底低23pt。改法：百分比纵向拉伸加大到与车身等高（以基线为锚、底不动），车图下移23pt使轮底落到百分比底、车顶与百分比顶齐平；百分比右移、车图左移，百分号右半边压进车头后面被车图盖住一截，数字本身不被挡，100% 时自动收窄防数字被挡。原理：百分比和车图共用同一顶线和同一地面线，层序上车图在百分比上方，重叠处自然形成前后关系。待实机确认：百分比顶齐车顶、底齐轮底，百分号被车头挡住一部分，深浅色与两种特效都对齐。"),
         ("v1.5.7", "2026-12-21",
