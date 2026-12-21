@@ -20,8 +20,12 @@ import UIKit
 // 判定有新版：build 大于当前，或 build 相同但 version 大于当前。
 @MainActor
 final class UpdateChecker: ObservableObject {
-    /// 版本文件地址：GitHub 公开仓库直链（只放版本文件，不放代码）。发新版同步改该文件 version/build/notes/url。
-    static let versionFileURLString = "https://raw.githubusercontent.com/Eiili1/-/main/wcar-version.json"
+    /// 版本文件双通道：jsDelivr 镜像优先（国内可通），raw 原地址备用。
+    /// 发新版同步改该文件 version/build/notes/url。
+    static let versionFileURLStrings = [
+        "https://cdn.jsdelivr.net/gh/Eiili1/-@latest/wcar-version.json",
+        "https://raw.githubusercontent.com/Eiili1/-/main/wcar-version.json",
+    ]
 
     struct UpdateInfo: Decodable, Identifiable {
         var version: String
@@ -55,7 +59,7 @@ final class UpdateChecker: ObservableObject {
     func checkOnLaunch() async {
         guard !autoChecked else { return }
         autoChecked = true
-        guard let info = await fetch(), isNewer(info) else { return }
+        guard let info = await fetch().0, isNewer(info) else { return }
         if info.build <= UserDefaults.standard.integer(forKey: ignoredBuildKey) { return }
         available = info
     }
@@ -65,8 +69,9 @@ final class UpdateChecker: ObservableObject {
         guard !checking else { return }
         checking = true
         defer { checking = false }
-        guard let info = await fetch() else {
-            manualMessage = "检查失败，请稍后再试"
+        let (info, reasons) = await fetch()
+        guard let info else {
+            manualMessage = "检查失败：\(reasons.joined(separator: "，"))。检查网络后重试，或联系作者直发安装包。"
             return
         }
         if isNewer(info) {
@@ -96,16 +101,19 @@ final class UpdateChecker: ObservableObject {
         UIApplication.shared.open(url)
     }
 
-    private func fetch() async -> UpdateInfo? {
-        guard let url = URL(string: Self.versionFileURLString) else { return nil }
-        var request = URLRequest(url: url)
-        request.timeoutInterval = 8
-        request.cachePolicy = .reloadIgnoringLocalCacheData
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
-              (response as? HTTPURLResponse)?.statusCode == 200,
-              let info = try? JSONDecoder().decode(UpdateInfo.self, from: data),
-              URL(string: info.url) != nil else { return nil }
-        return info
+    /// 双通道拉版本文件：镜像优先、raw 备用，每通道 10 秒超时重试一次。
+    /// 全失败返回每通道具体原因，供手动检查提示；冷启动仍静默。
+    private func fetch() async -> (UpdateInfo?, [String]) {
+        let (data, reasons) = await DualChannelFetch.data(
+            urlStrings: Self.versionFileURLStrings) {
+            guard let info = try? JSONDecoder().decode(UpdateInfo.self, from: $0)
+            else { return false }
+            return URL(string: info.url) != nil
+        }
+        guard let data,
+              let info = try? JSONDecoder().decode(UpdateInfo.self, from: data)
+        else { return (nil, reasons) }
+        return (info, [])
     }
 
     private func isNewer(_ info: UpdateInfo) -> Bool {

@@ -2,6 +2,60 @@ import Foundation
 import CryptoKit
 import SwiftUI
 
+/// 双通道拉取公开仓库小文件（版本文件/停用名单共用）。
+/// 问题：raw.githubusercontent.com 在国内经常连不上或极慢，
+/// 只走它时车友检查更新直接失败。改法：先试 jsDelivr 镜像
+/// （国内可通），失败再试 raw 原地址；每通道超时 10 秒、
+/// 失败重试一次，任一通道拿到且通过校验即成功。
+/// @latest 有 CDN 缓存延迟，新版同步后可能晚几分钟刷新，
+/// 所以 raw 仍保留作备用、不是删掉。
+enum DualChannelFetch {
+    /// 依次试每个地址。validate 返回 false 视为该通道数据不对、继续试下一个。
+    /// 成功返回 (data, [])；全失败返回 (nil, 每通道一句具体原因)。
+    static func data(urlStrings: [String],
+                     validate: (Data) -> Bool) async -> (Data?, [String]) {
+        var reasons: [String] = []
+        for (index, string) in urlStrings.enumerated() {
+            let channel = index == 0 ? "镜像通道" : "备用通道"
+            guard let url = URL(string: string) else {
+                reasons.append("\(channel)地址无效")
+                continue
+            }
+            var lastReason = "\(channel)连不上"
+            for _ in 0..<2 {   // 每通道试两次（失败重试一次）
+                var request = URLRequest(url: url)
+                request.timeoutInterval = 10
+                request.cachePolicy = .reloadIgnoringLocalCacheData
+                do {
+                    let (data, response) = try await URLSession.shared.data(for: request)
+                    let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+                    if code != 200 {
+                        lastReason = "\(channel)服务器返回 \(code)"
+                    } else if validate(data) {
+                        return (data, [])
+                    } else {
+                        lastReason = "\(channel)数据格式不对"
+                    }
+                } catch let error as URLError {
+                    switch error.code {
+                    case .timedOut: lastReason = "\(channel)超时"
+                    case .notConnectedToInternet: lastReason = "手机没有网络"
+                    case .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed:
+                        lastReason = "\(channel)连不上服务器"
+                    case .secureConnectionFailed, .serverCertificateUntrusted:
+                        lastReason = "\(channel)安全连接失败"
+                    default: lastReason = "\(channel)\(error.localizedDescription)"
+                    }
+                } catch {
+                    lastReason = "\(channel)\(error.localizedDescription)"
+                }
+            }
+            reasons.append(lastReason)
+        }
+        return (nil, reasons)
+    }
+}
+
 /// W控车分享授权：离线签名激活码。
 ///
 /// 原理：激活码 = WC1.<payload>.<Ed25519签名>。payload 里只有
@@ -15,8 +69,11 @@ import SwiftUI
 enum LicenseCore {
     /// Ed25519 公钥（raw 32 字节 base64）。只有公钥，无私钥。
     private static let publicKeyBase64 = "zu6q2tlx7NxOLM6Uu/Oph49INFqDo0vgLZtLQGLqDCQ="
-    static let denylistURLString =
-        "https://raw.githubusercontent.com/Eiili1/-/main/wcar-licenses.json"
+    /// 停用名单双通道：jsDelivr 镜像优先，raw 备用（同版本文件口径）。
+    static let denylistURLStrings = [
+        "https://cdn.jsdelivr.net/gh/Eiili1/-@latest/wcar-licenses.json",
+        "https://raw.githubusercontent.com/Eiili1/-/main/wcar-licenses.json",
+    ]
 
     struct Payload: Codable, Equatable {
         var v: Int
@@ -175,12 +232,11 @@ enum LicenseCore {
     /// 上次缓存继续放行，不因断网把正常用户锁在门外；代价是被停用
     /// 的人若一直断网/屏蔽该地址，停用不会立刻生效——如实标注。
     static func refreshDenylist() async {
-        guard let url = URL(string: denylistURLString) else { return }
-        var request = URLRequest(url: url)
-        request.timeoutInterval = 8
-        request.cachePolicy = .reloadIgnoringLocalCacheData
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
-              (response as? HTTPURLResponse)?.statusCode == 200,
+        // 双通道都拉不到就静默用上次缓存继续放行（口径不变，不锁人）。
+        let (data, _) = await DualChannelFetch.data(urlStrings: denylistURLStrings) {
+            (try? JSONDecoder().decode(Denylist.self, from: $0)) != nil
+        }
+        guard let data,
               let list = try? JSONDecoder().decode(Denylist.self, from: data)
         else { return }
         storeRevokedIds(list.revoked)
