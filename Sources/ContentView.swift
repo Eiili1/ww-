@@ -2615,21 +2615,19 @@ enum ChargeStage {
     }
 }
 
-/// 竖线光帘（默认充电特效，恢复 v1.2.6 全页覆盖）：
-/// 光柱铺满整个页面（含底部导航栏区域），充电时整页动画
-/// 全覆盖，不再只在右上角一小块。光柱周期 7.5pt 与场景
-/// 车图内光柱同密度，左侧数字区略淡、车图左缘前已全亮，
-/// 竖向到底部保留约四成亮度+底部电蓝辉光。v1.4.8 Yard
-/// 要求充电呼吸感：真充电/演示时整页明暗呼吸（周期约
-/// 4.5 秒）+一束光从左往右扫过光柱（高斯光带逐列提亮）
-/// +一层柔光从上往下缓降，未充电静止同亮度不跳亮。
-/// 性能：Canvas 每帧约 52 列渐变+2 层柔光，30fps 上限，
-/// 未充电 TimelineView 暂停不重绘。底色深 #070d16、
-/// 浅 #f4f7fb（浅色光柱与扫光压淡）。
+/// 竖线光帘（默认充电特效，v1.5.13 Yard 提供整页背景图）：
+/// 深色深蓝台面、浅色白台面两张图整页铺满（CurtainBgImages），
+/// 图内已有竖线光柱与台面，不再代码逐列画光柱。车坐台面
+/// 对齐（Yard 定）：实机量轮底约 308pt、原图台面前缘约
+/// 320pt，背景整体上移 18pt（并加高 20pt 防底部露边）后
+/// 台面前缘约 312pt，轮胎正压在台面顶部、离前缘一小截，
+/// 车图/百分比位置高度不变。充电/演示时图上叠整页呼吸
+/// 明暗+横扫光带+纵向柔光（v1.4.8 呼吸感保留），未充电
+/// 静止不重绘省电。
 struct ChargeCurtainBg: View {
     @Environment(\.colorScheme) private var scheme
     var soc: Double?
-    var active: Bool = true  // 充电/演示微呼吸；未充电静止同亮度
+    var active: Bool = true  // 充电/演示呼吸扫光；未充电静止
     /// 强调色电蓝（特效选中胶囊/功率卡同色）
     static func accent(scheme: ColorScheme) -> Color {
         scheme == .dark ? Color(red: 0.22, green: 0.68, blue: 1.0)
@@ -2637,100 +2635,70 @@ struct ChargeCurtainBg: View {
     }
     var body: some View {
         GeometryReader { geo in
-            // 未充电暂停时间线不重绘（省电防卡），充电/演示 30fps
-            TimelineView(.animation(minimumInterval: active ? 1.0 / 30 : nil)) { ctx in
-                Canvas { gc, size in
-                    let t = ctx.date.timeIntervalSinceReferenceDate
-                    // 呼吸：充电整页明暗交替 0.42↔0.62（周期约4.5秒，
-                    // sin 角速度 1.4），未充电 0.45 静止（同档不跳亮）
-                    let breath = active
-                        ? 0.52 + 0.10 * sin(t * 1.4) : 0.45
-                    // 扫光位置：光带中心每 4.5 秒从左外扫到右外，
-                    // 与呼吸同周期，扫到哪列哪列光柱提亮
-                    let sweepPhase = active
-                        ? (t / 4.5).truncatingRemainder(dividingBy: 1) : -1
-                    let sweepX = -0.25 + 1.5 * sweepPhase
-                    // 纵向柔光：每 6 秒从上往下缓降一层，与横扫错相
-                    let dropPhase = active
-                        ? ((t / 6.0) + 0.35).truncatingRemainder(dividingBy: 1) : -1
-                    let dropY = -0.3 + 1.6 * dropPhase
-                    // 底色左暗右亮横向过渡，右侧车图区最亮与车身衔接
-                    gc.fill(Path(CGRect(origin: .zero, size: size)),
-                            with: .linearGradient(
-                                Gradient(colors: scheme == .dark
-                                    ? [Color(red: 0x03/255, green: 0x06/255, blue: 0x0c/255),
-                                       Color(red: 0x0a/255, green: 0x17/255, blue: 0x28/255)]
-                                    : [Color(red: 0xe9/255, green: 0xef/255, blue: 0xf6/255),
-                                       Color(red: 0xf8/255, green: 0xfb/255, blue: 0xfd/255)]),
-                                startPoint: .zero,
-                                endPoint: CGPoint(x: size.width, y: 0)))
-                    let core = scheme == .dark
-                        ? Color(red: 64/255, green: 178/255, blue: 1.0)
-                        : Color(red: 34/255, green: 158/255, blue: 1.0)
-                    let coreA = (scheme == .dark ? 0.55 : 0.34) * breath
-                    let edge = Color(red: 14/255, green: 72/255, blue: 148/255)
-                    let edgeA = (scheme == .dark ? 0.10 : 0.05) * breath
-                    // 纵向：顶部全亮→中段 .8→底部保留 .42（全页覆盖，
-                    // 底部导航栏区域也有光柱，不再半截消失）
-                    func vGrad(_ color: Color, _ a: Double) -> GraphicsContext.Shading {
-                        .linearGradient(
-                            Gradient(stops: [
-                                .init(color: color.opacity(a), location: 0),
-                                .init(color: color.opacity(a * 0.80), location: 0.55),
-                                .init(color: color.opacity(a * 0.42), location: 1)]),
-                            startPoint: .zero,
-                            endPoint: CGPoint(x: 0, y: size.height))
-                    }
-                    // 光柱铺满全宽：周期 7.5pt（2pt 亮线+5.5pt 间隙微光）。
-                    // 明暗从左到右过渡（Yard 定）：左侧数字区最暗
-                    // （0.32），往右平滑变亮，右侧车图区最亮（1.12），
-                    // 整页竖线有明暗层次、不再一个亮度
-                    var x: CGFloat = 0
-                    while x < size.width {
-                        let rel = Double(x / max(size.width, 1))
-                        // 扫光高斯带（宽约 16% 页宽）：带内光柱最高
-                        // 提亮约 55%，带外回落，整页像一束光流过
-                        let sweep = active
-                            ? 1 + 0.55 * exp(-pow(rel - sweepX, 2) / (2 * 0.16 * 0.16))
-                            : 1
-                        let hFade = (0.32 + 0.80 * pow(rel, 1.35)) * sweep
-                        gc.fill(Path(CGRect(x: x + 2, y: 0, width: 5.5,
-                                            height: size.height)),
-                                with: vGrad(edge, edgeA * hFade))
-                        gc.fill(Path(CGRect(x: x, y: 0, width: 2,
-                                            height: size.height)),
-                                with: vGrad(core, coreA * hFade))
-                        x += 7.5
-                    }
-                    // 底部电蓝辉光收尾（与光柱同色，整页一体）
-                    gc.fill(Path(CGRect(x: 0, y: size.height * 0.78,
-                                        width: size.width,
-                                        height: size.height * 0.22)),
-                            with: .linearGradient(
-                                Gradient(stops: [
-                                    .init(color: core.opacity(0), location: 0),
-                                    .init(color: core.opacity(
-                                        (scheme == .dark ? 0.16 : 0.08) * breath),
-                                          location: 1)]),
-                                startPoint: CGPoint(x: 0, y: size.height * 0.78),
-                                endPoint: CGPoint(x: 0, y: size.height)))
-                    // 纵向柔光缓降（充电/演示）：一层电蓝柔光带
-                    // 从上往下流过整页，与横扫+呼吸叠成充电呼吸感；
-                    // 透明度低（深 .14/浅 .07 峰值）不抢文字与卡片
-                    if active {
-                        let peak = scheme == .dark ? 0.14 : 0.07
-                        func stop(_ loc: Double, _ a: Double) -> Gradient.Stop {
-                            .init(color: core.opacity(a),
-                                  location: min(max(loc, 0), 1))
+            ZStack {
+                if let img = scheme == .dark ? CurtainBgImages.dark
+                                             : CurtainBgImages.light {
+                    Image(uiImage: img)
+                        .resizable()
+                        .scaledToFill()
+                        // 加高 20pt 再上移 18pt：台面前缘对到轮底
+                        // 下方约 4pt，车正坐在台面上，底部不露边
+                        .frame(width: geo.size.width,
+                               height: geo.size.height + 20)
+                        .clipped()
+                        .offset(y: -18)
+                } else {
+                    (scheme == .dark
+                        ? Color(red: 0x07/255, green: 0x0d/255, blue: 0x16/255)
+                        : Color(red: 0xf4/255, green: 0xf7/255, blue: 0xfb/255))
+                }
+                if active {
+                    TimelineView(.animation(minimumInterval: 1.0 / 30)) { ctx in
+                        Canvas { gc, size in
+                            let t = ctx.date.timeIntervalSinceReferenceDate
+                            let core = scheme == .dark
+                                ? Color(red: 64/255, green: 178/255, blue: 1.0)
+                                : Color(red: 34/255, green: 158/255, blue: 1.0)
+                            // 整页呼吸：电蓝柔光透明度 4.5 秒周期明暗交替
+                            let breath = 0.5 + 0.5 * sin(t * 1.4)
+                            gc.fill(Path(CGRect(origin: .zero, size: size)),
+                                    with: .color(core.opacity(
+                                        (scheme == .dark ? 0.05 : 0.03)
+                                        + (scheme == .dark ? 0.07 : 0.04) * breath)))
+                            // 横扫光带：每 4.5 秒一束光左→右扫过整页
+                            let sweepPhase = (t / 4.5).truncatingRemainder(dividingBy: 1)
+                            let sweepX = -0.25 + 1.5 * sweepPhase
+                            let peak = scheme == .dark ? 0.16 : 0.08
+                            func hStop(_ loc: Double, _ a: Double) -> Gradient.Stop {
+                                .init(color: core.opacity(a),
+                                      location: min(max(loc, 0), 1))
+                            }
+                            gc.fill(Path(CGRect(origin: .zero, size: size)),
+                                    with: .linearGradient(
+                                        Gradient(stops: [
+                                            hStop(sweepX - 0.22, 0),
+                                            hStop(sweepX, peak),
+                                            hStop(sweepX + 0.22, 0)]),
+                                        startPoint: .zero,
+                                        endPoint: CGPoint(x: size.width, y: 0)))
+                            // 纵向柔光缓降：每 6 秒从上往下流过，与横扫错相
+                            let dropPhase = ((t / 6.0) + 0.35)
+                                .truncatingRemainder(dividingBy: 1)
+                            let dropY = -0.3 + 1.6 * dropPhase
+                            let dPeak = scheme == .dark ? 0.12 : 0.06
+                            func vStop(_ loc: Double, _ a: Double) -> Gradient.Stop {
+                                .init(color: core.opacity(a),
+                                      location: min(max(loc, 0), 1))
+                            }
+                            gc.fill(Path(CGRect(origin: .zero, size: size)),
+                                    with: .linearGradient(
+                                        Gradient(stops: [
+                                            vStop(dropY - 0.28, 0),
+                                            vStop(dropY, dPeak),
+                                            vStop(dropY + 0.28, 0)]),
+                                        startPoint: .zero,
+                                        endPoint: CGPoint(x: 0, y: size.height)))
                         }
-                        gc.fill(Path(CGRect(origin: .zero, size: size)),
-                                with: .linearGradient(
-                                    Gradient(stops: [
-                                        stop(dropY - 0.28, 0),
-                                        stop(dropY, peak * breath / 0.52),
-                                        stop(dropY + 0.28, 0)]),
-                                    startPoint: .zero,
-                                    endPoint: CGPoint(x: 0, y: size.height)))
                     }
                 }
             }
@@ -3671,6 +3639,7 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+         ("v1.5.13", "光帘模式整页背景换 Yard 提供的两张台面图。问题：光帘背景一直是代码逐列画的竖线光柱，没有台面地面，车像飘在光柱前面。改法：深色用深蓝台面图、浅色用白台面图，整页铺满（图内已有竖线光柱与发光台面），不再代码画光柱；原图等比使用、不重绘改形。车坐台面对齐：实机量轮底约 308pt、原图台面前缘约 320pt，背景整体上移 18pt 后台面前缘约 312pt，轮胎正压在台面顶部、离前缘一小截，车图与百分比位置高度完全不变，五段光影不受影响。充电/演示时图上保留整页呼吸明暗、横扫光带与纵向柔光，未充电静止不重绘。待实机确认：深浅色车都正坐在台面上、轮胎不悬空不陷台面、背景铺满无露边、文字卡片可读、充电呼吸扫光还在。"),
          ("v1.5.12", "充电百分比字体改 DIN Bold 风格（Yard 照参考图定）。问题：v1.5.11 粗体数字字体不好看——heavy 加 condensed 窄宽再纵向拉伸，字形又窄又挤。改法：照参考图分析（DIN Bold、约 84pt、700 字重、几何无衬线），用系统 SF Bold 标准宽度实现同一口径：字重 heavy 降到 bold（700）、去掉 condensed 窄宽、百分号同字号同粗细；大小位置完全不变——顶齐车顶、底齐轮底、百分号右下小圈半挡、倒影贴基线照旧，横向微收补偿标准宽度多出的字宽、右缘不动。原理：DIN 的好看来自几何字形加均匀粗笔画，不靠窄宽拉伸；不内嵌第三方字体文件，避免来源与授权风险。待实机确认：数字顺眼、百分号半挡不变、深浅色与两种特效都一样。"),
          ("v1.5.11", "充电百分比字体改回粗体、倒影贴基线（Yard 实机反馈）。问题：v1.5.4 改细体后像强行扯高、看着怪；倒影与字体重合、不像立在同一立面往下倒。改法：字体改回以前的粗样子并再加粗一档（heavy），百分号同字号同粗细；位置和高度完全不变——顶齐车顶、底齐轮底、百分号右下小圈半挡照旧，横向微收补偿粗体字宽。倒影根源：偏移还是旧 72pt 字号的数值，88pt 后倒影顶比大字基线高约 14pt、压进字身。改法：倒影下移贴住大字基线、从基线往下展开渐隐，镜面立面感恢复。待实机确认：粗体顺眼不怪、倒影刚好接在字体下方不重合、百分号半挡不变。"),
         ("v1.5.10", "2026-12-21",
