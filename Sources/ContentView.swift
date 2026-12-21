@@ -3666,6 +3666,8 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.5.7", "2026-12-21",
+         "修小组件胎压切换没反应、胎压位置调不动、反馈行拉不到右边（Yard 实机反馈）。根源一：旧版保存的模块配置字典里没有后来新增的胎压/充电功率键，切换排布和位置滑杆的写入被可选链静默吞掉，点了等于没点。改法：物化模块时缺哪个键补哪个键，已有配置原样保留，胎压横排/2×2 切换和位置/大小调节恢复。根源二：左右/上下滑杆范围只有 ±80pt，反馈行基础框在左半边，拉到最右也只到画面中间；且调节校验连带全部模块、渲染修复又把全部模块一起往默认收，位置被连带拉回。改法：滑杆范围放宽到 ±240pt（实际边界仍由画布钳制、不能调出小组件外），校验和修复只针对被调/出界的那一个模块，不再连带其他模块。待实机确认：胎压横排/2×2 能切换、胎压位置能调、反馈行能拉到最右边并保存后桌面生效。"),
         ("v1.5.6", "2026-12-21",
          "小组件按钮提示音分开关两种（Yard 定）。改法：开/解锁类动作用柔和马林巴音——解锁、开空调、开窗、开后备箱、寻车；关/锁类用毛毡钢琴音——锁车、关空调、关窗、关后备箱，听声音就知道点的方向对不对。震动和跟随响铃/静音模式口径不变：响铃模式震动加提示音、静音模式只有震动。原理：两样本内嵌、首次点按注册系统声音，按指令方向选音。限制如实说：小组件在扩展进程执行，系统可能抑制震动和声音，以实机为准。待实机确认：解锁听到马林巴、锁车听到毛毡钢琴、静音无声。"),
         ("v1.5.5", "2026-12-21",
@@ -4107,8 +4109,12 @@ struct WidgetSizePage: View {
     /// 大小，快捷按钮另加间距。
     @ViewBuilder private var adjustSliders: some View {
         let key = activeElement
-        adjSlider("左右", moduleBinding(key, \.dx), -80...80, 2, ptText)
-        adjSlider("上下", moduleBinding(key, \.dy), -80...80, 2, ptText)
+        // 偏移范围按画布放宽（v1.5.7）：以前 ±80pt，反馈行
+        // 基础框在左半边，滑杆拉到最右 +80 也只到画面中间，
+        // 胎压在右半边想往左移同样不够。实际能移多远由
+        // 画布边界二分钳制，滑杆范围只管够不够得着。
+        adjSlider("左右", moduleBinding(key, \.dx), -240...240, 2, ptText)
+        adjSlider("上下", moduleBinding(key, \.dy), -240...240, 2, ptText)
         adjSlider("尺寸大小", moduleBinding(key, \.scale, default: 1),
                   WidgetModules.scaleRange(key), 0.05,
                   { "\(Int(($0 * 100).rounded()))%" })
@@ -4289,13 +4295,12 @@ struct WidgetSizePage: View {
                 let old = next.modules?[key]?[keyPath: kp] ?? def
                 next.modules?[key]?[keyPath: kp] = newValue
                 // 车图与功能模块都只受画布限制，彼此重叠
-                // 不再拦截（互锁已关）。
+                // 不再拦截（互锁已关）。只验被调的这一个模块
+                // （v1.5.7）：以前验全部，其他模块出界会把
+                // 当前滑杆逼回原值，看起来调不动。
                 let valid: (WidgetSizeConfig) -> Bool = { c in
-                    key == "car"
-                        ? WidgetModules.isCarValid(size: size,
-                                                   layout: layout, cfg: c)
-                        : WidgetModules.isOthersValid(size: size,
-                                                      layout: layout, cfg: c)
+                    WidgetModules.isModuleValid(key, size: size,
+                                                layout: layout, cfg: c)
                 }
                 if valid(next) {
                     cfg = next

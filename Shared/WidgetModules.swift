@@ -220,19 +220,31 @@ enum WidgetModules {
             && r.maxX <= c.width && r.maxY <= c.height
     }
 
+    /// 单个模块校验（v1.5.7）：只查这一个模块在画布内
+    /// （车图贴边 0、功能模块留 4pt 边）。调节滑杆只验
+    /// 被调的模块——以前验全部模块，任一其他模块出界，
+    /// 当前模块的滑杆就被二分逼回原值、看起来调不动。
+    static func isModuleValid(_ key: String, size: String,
+                              layout: String,
+                              cfg: WidgetSizeConfig) -> Bool {
+        guard let r = rects(size: size, layout: layout, cfg: cfg)[key]
+        else { return true }
+        let c = canvas(size: size)
+        let margin: CGFloat = key == "car" ? 0 : 4
+        return r.minX >= margin && r.minY >= margin
+            && r.maxX <= c.width - margin
+            && r.maxY <= c.height - margin
+    }
+
     /// 非车图模块校验：只查画布内（留 4pt 边），不查彼此
     /// 重叠（v1.4.9 互锁已关），也不看车图。
     static func isOthersValid(size: String, layout: String,
                               cfg: WidgetSizeConfig) -> Bool {
-        let c = canvas(size: size)
-        let dict = rects(size: size, layout: layout, cfg: cfg)
-        for r in dict.filter({ $0.key != "car" }).map({ $0.value }) {
-            if r.minX < 4 || r.minY < 4
-                || r.maxX > c.width - 4 || r.maxY > c.height - 4 {
-                return false
+        rects(size: size, layout: layout, cfg: cfg).keys
+            .filter { $0 != "car" }
+            .allSatisfy {
+                isModuleValid($0, size: size, layout: layout, cfg: cfg)
             }
-        }
-        return true
     }
 
     static func isValid(size: String, layout: String,
@@ -269,11 +281,18 @@ extension WidgetSizeConfig {
     }
 
     /// 把全部模块物化进 modules（编辑任一模块前先调用，
-    /// 免得其余模块的旧迁移值丢失）
+    /// 免得其余模块的旧迁移值丢失）。v1.5.7 修：旧版保存的
+    /// modules 字典里没有后来新增的模块键（胎压 tire /
+    /// 充电功率 charge），以前只在 modules 为 nil 时物化，
+    /// 缺键时各处 `modules?[key]?.字段 = 值` 的可选链赋值
+    /// 被静默吞掉——胎压横排/2×2 切换没反应、胎压位置
+    /// 滑杆调不动就是这个根源。现在缺哪个键补哪个键
+    /// （补迁移/默认值），已有的原样保留。
     mutating func materializeModules() {
-        guard modules == nil else { return }
-        var all: [String: WidgetModuleConfig] = [:]
-        for key in WidgetModules.order { all[key] = module(key) }
+        var all = modules ?? [:]
+        for key in WidgetModules.order where all[key] == nil {
+            all[key] = module(key)
+        }
         modules = all
     }
 
@@ -286,23 +305,23 @@ extension WidgetSizeConfig {
         c.materializeModules()
         guard !WidgetModules.isValid(size: size, layout: layout, cfg: c)
         else { return c }
-        // 车图只因出画布才收回；其他模块出界只收它们自己，
-        // 绝不连带缩小车图。
+        // 只收回自己出界的那个模块（v1.5.7）：以前任一模块
+        // 出界就把全部模块的偏移/缩放一起往默认收，用户把
+        // 反馈行拉到右边，预览/桌面又被连带收回中间，
+        // 看起来像滑杆拉满了位置却不动。
         for _ in 0..<80 {
-            let carBad = !WidgetModules.isCarValid(
-                size: size, layout: layout, cfg: c)
-            let othersBad = !WidgetModules.isOthersValid(
-                size: size, layout: layout, cfg: c)
-            if !carBad && !othersBad { break }
+            var anyBad = false
             for key in WidgetModules.order {
-                if key == "car" && !carBad { continue }
-                if key != "car" && !othersBad { continue }
-                guard var m = c.modules?[key] else { continue }
+                guard !WidgetModules.isModuleValid(
+                    key, size: size, layout: layout, cfg: c),
+                      var m = c.modules?[key] else { continue }
+                anyBad = true
                 m.dx = (m.dx ?? 0) * 0.9
                 m.dy = (m.dy ?? 0) * 0.9
                 m.scale = 1 + ((m.scale ?? 1) - 1) * 0.9
                 c.modules?[key] = m
             }
+            if !anyBad { break }
         }
         return c
     }
