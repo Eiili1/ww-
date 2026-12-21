@@ -232,6 +232,16 @@ enum Prefs {
               return (v == "aurora" || v == "silhouette") ? "aurora" : "curtain" }
         set { SharedStore.setString(newValue, for: "chargeFxStyle") }
     }
+    /// 充电页调色（v1.5.23）：页面重点色/百分比颜色分开存 hex，
+    /// 空=默认，百分比 "accent"=跟随页面重点色
+    static var chargeAccentHex: String {
+        get { SharedStore.string("chargeAccentHex") }
+        set { SharedStore.setString(newValue, for: "chargeAccentHex") }
+    }
+    static var chargePercentHex: String {
+        get { SharedStore.string("chargePercentHex") }
+        set { SharedStore.setString(newValue, for: "chargePercentHex") }
+    }
     static var plate: String {
         get { SharedStore.string("plate") }
         set { SharedStore.setString(newValue, for: "plate") }

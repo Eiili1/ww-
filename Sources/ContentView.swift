@@ -1802,12 +1802,37 @@ struct VehicleMapPage: View {
 
 // MARK: - 充电页
 
+/// 充电页调色（v1.5.23 Yard 定）：两个选项分开命名——
+/// 「页面重点色」管曲线/进度线/选中胶囊/图标强调/呼吸扫光，
+/// 「百分比颜色」只管左侧大电量数字（含倒影），互不牵连。
+/// 存 hex 字符串，空=默认（重点色深色电蓝/浅色石墨灰，
+/// 百分比深色白/浅色石墨灰/五段跟段色），"accent"=百分比跟随页面重点色。
+extension Color {
+    init?(chargeHex hex: String) {
+        let h = hex.trimmingCharacters(in: CharacterSet(charactersIn: "# "))
+        guard h.count == 6, let v = UInt32(h, radix: 16) else { return nil }
+        self.init(red: Double((v >> 16) & 0xff) / 255,
+                  green: Double((v >> 8) & 0xff) / 255,
+                  blue: Double(v & 0xff) / 255)
+    }
+    var chargeHexString: String {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        UIColor(self).getRed(&r, green: &g, blue: &b, alpha: &a)
+        return String(format: "%02X%02X%02X",
+                      Int((r * 255).rounded()), Int((g * 255).rounded()),
+                      Int((b * 255).rounded()))
+    }
+}
+
 struct ChargePage: View {
     @EnvironmentObject var state: AppState
     @Environment(\.colorScheme) private var scheme
     @State private var chargeDemo = false  // 充电演示：不充电也能看特效（不假装真充电）
     @State private var fxStyle: String = Prefs.chargeFxStyle
     @State private var demoSoc: Double = 10
+    @State private var accentHex: String = Prefs.chargeAccentHex      // 页面重点色，空=默认
+    @State private var percentHex: String = Prefs.chargePercentHex    // 百分比颜色，空=默认
+    @State private var showPalette = false  // 调色盘入口在右上角刷新旁（v1.5.23）
     private var fxOn: Bool { state.car?.charging == true || chargeDemo }
     private var displaySoc: Double {
         (chargeDemo && state.car?.charging != true) ? demoSoc : (state.car?.soc ?? 0)
@@ -1819,6 +1844,7 @@ struct ChargePage: View {
             VStack(alignment: .leading, spacing: 16) {
                 if let car = state.car {
                     ChargeContentView(car: car, demo: $chargeDemo, fxStyle: $fxStyle, demoSoc: $demoSoc,
+                                      accentHex: $accentHex, percentHex: $percentHex,
                                       chartHeight: geo.size.height < 640 ? 72 : 84)
                 } else {
                     Text("暂无数据，点右上角刷新。").foregroundColor(Theme.ink3).padding(.top, 40)
@@ -1832,7 +1858,8 @@ struct ChargePage: View {
             if fxStyle == "curtain" {
                 // 光帘款未充电也在（代码 idle 光柱 opacity .45 不呼吸），与场景车图同底
                 ChargeCurtainBg(soc: displaySoc, active: fxOn,
-                                bakedCharging: fxOn || state.car?.plugged == true).ignoresSafeArea()
+                                bakedCharging: fxOn || state.car?.plugged == true,
+                                accentOverride: Color(chargeHex: accentHex)).ignoresSafeArea()
             } else if fxOn {
                 ChargeBgLight(soc: displaySoc).ignoresSafeArea()
             } else {
@@ -1842,7 +1869,22 @@ struct ChargePage: View {
         // 系统导航栏 inline 标题：与返回按钮、右侧刷新同一行，不再占第二行往下压
         .navigationTitle("充电")
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $showPalette) {
+            ChargePaletteSheet(accentHex: $accentHex, percentHex: $percentHex)
+                .presentationDetents([.medium, .large])
+        }
         .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                // 调色盘入口紧挨刷新（v1.5.23）：右上角顺手、不挤特效行
+                Button { showPalette = true } label: {
+                    Image(systemName: "paintpalette")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(Color(chargeHex: accentHex)
+                                         ?? (scheme == .dark
+                                             ? Color(red: 0.22, green: 0.68, blue: 1.0)
+                                             : Color(red: 0.30, green: 0.34, blue: 0.40)))
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button { Task { await state.refresh() } } label: {
                     Image(systemName: "arrow.clockwise")
@@ -1863,6 +1905,8 @@ struct ChargeContentView: View {
     @Binding var demo: Bool
     @Binding var fxStyle: String  // curtain=竖线光帘（默认）/ aurora=五段光影（旧 dots/silhouette 已在 Prefs 迁移）
     @Binding var demoSoc: Double  // 演示电量 10→100（仅演示且未真充电时用）
+    @Binding var accentHex: String    // 页面重点色 hex，空=默认
+    @Binding var percentHex: String   // 百分比颜色 hex，空=默认，"accent"=跟随页面重点色
     var chartHeight: CGFloat = 96
     @State private var demoTask: Task<Void, Never>?
     /// 特效是否开启：真充电，或手动开演示（演示只演动画，状态文案仍如实显示未充电）
@@ -1870,6 +1914,15 @@ struct ChargeContentView: View {
     /// 演示中（未真充电）显示电量自动 10→100 爬升看五段色；真充电永远真实电量
     private var displaySoc: Double {
         (demo && car.charging != true) ? demoSoc : (car.soc ?? 0)
+    }
+    /// 页面重点色：用户选了预设/自定义就全页用它（深浅色都生效），
+    /// 没选保持旧口径（光帘深电蓝浅石墨灰，五段跟电量段色）
+    private var accentColor: Color {
+        if let c = Color(chargeHex: accentHex) { return c }
+        return fxStyle == "curtain"
+            ? ChargeCurtainBg.accent(scheme: scheme)
+            : !fxOn ? Theme.mint
+            : ChargeStage.accent(soc: displaySoc, scheme: scheme)
     }
     private var displayRange: Double? {
         guard demo && car.charging != true else { return car.rangeKm }
@@ -1911,6 +1964,8 @@ struct ChargeContentView: View {
         .onDisappear { liveTask?.cancel(); liveTask = nil
                        demoTask?.cancel(); demoTask = nil }
         .onChange(of: demo) { _ in syncDemoTask() }
+        .onChange(of: accentHex) { v in Prefs.chargeAccentHex = v }
+        .onChange(of: percentHex) { v in Prefs.chargePercentHex = v }
         .onChange(of: car.charging) { _ in syncDemoTask() }
     }
 
@@ -1952,10 +2007,13 @@ struct ChargeContentView: View {
     private func chargeHeader(_ car: CarState) -> some View {
         let charging = car.charging == true
         let stageAccent = ChargeStage.accent(soc: displaySoc, scheme: scheme)
-        let socColor: Color = !fxOn ? Theme.ink
+        // 百分比颜色单独设置（v1.5.23）：选了就用选的（深浅色都生效），
+        // "accent"=跟随页面重点色，没选保持旧口径
+        let socColor: Color = percentHex == "accent" ? accentColor
+            : Color(chargeHex: percentHex) ?? (!fxOn ? Theme.ink
             : fxStyle == "curtain"
                 ? (scheme == .dark ? .white : Color(red: 0.30, green: 0.34, blue: 0.40))  // v1.5.22 Yard 定浅色蓝不好看：百分比改石墨灰（白字在浅底看不清），深色仍白
-                : stageAccent
+                : stageAccent)
         return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 14) {
                 HStack(alignment: .firstTextBaseline, spacing: 3) {
@@ -1990,13 +2048,7 @@ struct ChargeContentView: View {
                 ZStack(alignment: .leading) {
                     Capsule().fill(Theme.ink3.opacity(0.18)).frame(width: 168, height: 3)
                     Capsule().fill(LinearGradient(
-                        colors: fxStyle == "curtain"
-                            ? (scheme == .dark
-                               ? [Color(red: 0.05, green: 0.55, blue: 1.0),
-                                  Color(red: 0.35, green: 0.85, blue: 1.0)]
-                               : [Color(red: 0.30, green: 0.34, blue: 0.40),
-                                  Color(red: 0.62, green: 0.66, blue: 0.72)])  // v1.5.22 浅色进度线同步去蓝改灰
-                            : [stageAccent, stageAccent.opacity(0.55)],
+                        colors: [accentColor, accentColor.opacity(0.55)],  // v1.5.23 进度线跟页面重点色
                         startPoint: .leading, endPoint: .trailing))
                         .frame(width: 168 * min(max(displaySoc, 0), 100) / 100, height: 3)
                 }
@@ -2078,9 +2130,7 @@ struct ChargeContentView: View {
                 .scaleEffect(x: 0.71, y: 0.82, anchor: UnitPoint(x: 0, y: 0.79))  // v1.5.22 Yard 实机定百分比太大遮车：整体等比收至约82%（横向0.86×0.82≈0.71），锚基线左缘底不动、右缘左收不遮车；v1.5.20 Yard 定百分号不要和左前车轮重合：整体横向收至 0.86（高度不变），百分号右缘停在左前轮前留间隙；v1.5.21 100% 也不变，靠数字缩小适配
                 .offset(x: 2, y: -30)  // v1.5.19 字号变大后上移，基线/字顶/字底与拉伸版同一位置：顶齐车顶、底齐轮底
                 .shadow(color: scheme == .dark
-                        ? (fxStyle == "curtain"
-                           ? Color(red: 0.35, green: 0.75, blue: 1.0)
-                           : stageAccent).opacity(fxOn ? 0.65 : 0.35) : .clear,
+                        ? accentColor.opacity(fxOn ? 0.65 : 0.35) : .clear,  // v1.5.23 辉光跟页面重点色
                         radius: 16)
                 .shadow(color: scheme == .dark ? .white.opacity(0.35) : .clear,
                         radius: 5)
@@ -2101,9 +2151,8 @@ struct ChargeContentView: View {
                 // 倒影写死蓝灰、与橙色大字打架扎眼；改跟随段色只降
                 // 透明度。光帘深色大字白色、倒影保留淡蓝；浅色同色
                 .foregroundColor(scheme == .dark
-                    ? (fxOn && fxStyle == "aurora" ? stageAccent
-                       : Color(red: 150/255, green: 205/255, blue: 245/255))
-                    : socColor)
+                    ? (percentHex.isEmpty ? accentColor.opacity(0.75) : socColor)
+                    : socColor)  // v1.5.23 倒影：百分比选了色就同色，没选深色跟页面重点色淡影
                 // 72pt 字盒高约86、基线约68；倒影同倍数翻转拉伸
                 // （y -1.3，中心锚）：翻转后基线在盒内约10.5处，
                 // 整盒 offset58 使倒影基线贴住大字基线，字形向下
@@ -2118,10 +2167,8 @@ struct ChargeContentView: View {
                 .blur(radius: 1.2)
                 .opacity(scheme == .dark ? (fxOn ? 0.68 : 0.52) : (fxOn ? 0.36 : 0.28))
                 .shadow(color: scheme == .dark
-                        ? (fxOn && fxStyle == "aurora" ? stageAccent
-                           : Color(red: 0.35, green: 0.75, blue: 1.0))
-                            .opacity(fxOn ? 0.40 : 0.25)
-                        : .clear, radius: 6)
+                        ? accentColor.opacity(fxOn ? 0.40 : 0.25)
+                        : .clear, radius: 6)  // v1.5.23 倒影辉光跟页面重点色
                 .mask(LinearGradient(stops: [
                             .init(color: .clear, location: 0),
                             .init(color: .black.opacity(0.95), location: 0.16),
@@ -2170,11 +2217,7 @@ struct ChargeContentView: View {
                     .font(.subheadline.weight(fxStyle == tag ? .semibold : .regular))
                     .foregroundColor(fxStyle == tag ? .white : Theme.ink3)
                     .padding(.horizontal, 10).padding(.vertical, 7)
-                    .liquidGlassCapsule(tint: tag != "aurora"
-                                    ? (scheme == .dark
-                                       ? Color(red: 0.05, green: 0.55, blue: 1.0)
-                                       : Color(red: 0.30, green: 0.34, blue: 0.40))  // v1.5.22 浅色选中胶囊去蓝改石墨灰
-                                    : ChargeStage.accent(soc: displaySoc, scheme: scheme),
+                    .liquidGlassCapsule(tint: accentColor,  // v1.5.23 选中胶囊跟页面重点色
                         interactive: true, enabled: fxStyle == tag)
                 }
             }
@@ -2229,11 +2272,8 @@ struct ChargeContentView: View {
         // v1.2.6 配色：光帘款强调色与光柱同色电蓝（曲线/端点/
         // 图标/小格一起），未充电也电蓝不跟绿打架；五段款跟
         // 电量段色，未充电薄荷绿
-        let accent = fxStyle == "curtain"
-            ? ChargeCurtainBg.accent(scheme: scheme)
-            : !charging ? Theme.mint
-            : ChargeStage.accent(soc: displaySoc, scheme: scheme)
-        let rowAccent: Color? = (charging && fxStyle != "curtain") ? accent : nil  // v1.5.22 光帘功率卡走无色玻璃透底，小格/分隔/图标不再蓝染色；五段仍跟段色
+        let accent = accentColor  // v1.5.23 曲线/端点/强调文字跟页面重点色
+        let rowAccent: Color? = charging ? accent : nil  // v1.5.23 图标/小格/分隔跟页面重点色轻染色；卡身仍无色玻璃透底（v1.5.22）
         return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
                 Text(car.charging == true ? "实时充电功率"
@@ -2419,6 +2459,105 @@ struct ChargeContentView: View {
             .stroke((accent ?? Theme.ink).opacity(0.18), lineWidth: 1))
     }
 
+}
+
+
+/// 充电页调色盘（v1.5.23 Yard 定）：两个选项分开——
+/// 「页面重点色」一选全页重点色一起变（曲线/进度线/选中胶囊/
+/// 图标强调/呼吸扫光），「百分比颜色」只管左侧大电量数字。
+/// 每项都是预设色块 + 系统取色器自定义（拖动色盘选色），
+/// 选完立即生效并记住，关掉弹窗回页面就是新颜色。
+struct ChargePaletteSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @Binding var accentHex: String
+    @Binding var percentHex: String
+    // 预设：名称 + hex（电蓝/石墨灰是现行默认的两个色）
+    private let presets: [(String, String)] = [
+        ("电蓝", "0D8CFF"), ("红", "FF3B30"), ("橙", "FF9500"),
+        ("金", "FFCC00"), ("薄荷绿", "1FA87B"), ("青", "00C7BE"),
+        ("紫", "AF52DE"), ("粉", "FF2D92"), ("石墨灰", "4D5766"),
+        ("白", "FFFFFF"), ("黑", "1C1C1E"),
+    ]
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 22) {
+                    section(title: "页面重点色",
+                            note: "功率曲线、进度线、选中胶囊、图标和呼吸扫光一起变。",
+                            value: $accentHex, followOption: false)
+                    section(title: "百分比颜色",
+                            note: "只管左侧大电量数字和它的倒影，单独设置。",
+                            value: $percentHex, followOption: true)
+                    Text("预设点一下就换；自定义点开取色器，在色盘里拖动选色。深色和浅色都按选的颜色显示，选「默认」恢复原来的配色。")
+                        .font(.caption).foregroundColor(Theme.ink3)
+                }
+                .padding(20)
+            }
+            .navigationTitle("充电页调色")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("完成") { dismiss() }
+                }
+            }
+        }
+    }
+    private func section(title: String, note: String,
+                         value: Binding<String>, followOption: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title).font(.headline)
+            Text(note).font(.caption).foregroundColor(Theme.ink3)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 6),
+                      spacing: 12) {
+                swatch(label: "默认", hex: "", value: value)
+                if followOption {
+                    swatch(label: "跟重点色", hex: "accent", value: value)
+                }
+                ForEach(presets, id: \.1) { name, hex in
+                    swatch(label: name, hex: hex, value: value)
+                }
+            }
+            ColorPicker("自定义颜色", selection: Binding(
+                get: { Color(chargeHex: value.wrappedValue) ?? .blue },
+                set: { value.wrappedValue = $0.chargeHexString }),
+                supportsOpacity: false)
+                .font(.subheadline)
+        }
+    }
+    private func swatch(label: String, hex: String,
+                        value: Binding<String>) -> some View {
+        let selected = value.wrappedValue == hex
+        return Button {
+            value.wrappedValue = hex
+        } label: {
+            VStack(spacing: 4) {
+                ZStack {
+                    Circle()
+                        .fill(hex.isEmpty ? AnyShapeStyle(Color.gray.opacity(0.25))
+                              : hex == "accent"
+                                ? AnyShapeStyle(LinearGradient(
+                                    colors: [.red, .orange, .yellow,
+                                             .green, .blue, .purple],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing))
+                                : AnyShapeStyle(Color(chargeHex: hex) ?? .gray))
+                        .frame(width: 38, height: 38)
+                        .overlay(Circle().stroke(Theme.stroke, lineWidth: 1))
+                    if selected {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundColor(hex == "FFFFFF" || hex.isEmpty
+                                             ? .black : .white)
+                    }
+                }
+                .overlay(Circle().stroke(selected ? Theme.ink : .clear,
+                                         lineWidth: 2).padding(-3))
+                Text(label).font(.caption2).foregroundColor(Theme.ink2)
+                    .lineLimit(1)
+            }
+        }
+        .buttonStyle(.plain)
+    }
 }
 
 /// 呼吸绿点：充电中/实时刷新同口径，缩放+透明度循环呼吸
@@ -2659,6 +2798,7 @@ struct ChargeCurtainBg: View {
     var soc: Double?
     var active: Bool = true  // 充电/演示呼吸扫光；未充电静止
     var bakedCharging: Bool = false  // S5 烘图取充电图（真充电/演示/已插枪）还是未充电图
+    var accentOverride: Color? = nil  // v1.5.23 页面重点色（呼吸/扫光跟它走），空=默认电蓝
     /// 强调色电蓝（特效选中胶囊/功率卡同色）
     static func accent(scheme: ColorScheme) -> Color {
         // v1.5.22 Yard 定浅色蓝色主题不好看：浅色曲线/文字强调改石墨灰，深色保留电蓝
@@ -2747,9 +2887,9 @@ struct ChargeCurtainBg: View {
                     TimelineView(.animation(minimumInterval: 1.0 / 30)) { ctx in
                         Canvas { gc, size in
                             let t = ctx.date.timeIntervalSinceReferenceDate
-                            let core = scheme == .dark
+                            let core = accentOverride ?? (scheme == .dark
                                 ? Color(red: 64/255, green: 178/255, blue: 1.0)
-                                : Color(red: 34/255, green: 158/255, blue: 1.0)
+                                : Color(red: 34/255, green: 158/255, blue: 1.0))
                             // 整页呼吸：电蓝柔光透明度 4.5 秒周期明暗交替
                             let breath = 0.5 + 0.5 * sin(t * 1.4)
                             gc.fill(Path(CGRect(origin: .zero, size: size)),
@@ -2969,10 +3109,13 @@ struct ChargeDetailPage: View {
     @State private var chargeDemo = false
     @State private var fxStyle: String = Prefs.chargeFxStyle
     @State private var demoSoc: Double = 10
+    @State private var accentHex: String = Prefs.chargeAccentHex
+    @State private var percentHex: String = Prefs.chargePercentHex
     var body: some View {
         DetailPage(title: "充电曲线") {
             if let car = state.car {
-                ChargeContentView(car: car, demo: $chargeDemo, fxStyle: $fxStyle, demoSoc: $demoSoc)
+                ChargeContentView(car: car, demo: $chargeDemo, fxStyle: $fxStyle, demoSoc: $demoSoc,
+                                  accentHex: $accentHex, percentHex: $percentHex)
             } else {
                 Text("暂无数据，返回车辆页下拉刷新。").foregroundColor(Theme.ink3)
             }
@@ -3730,6 +3873,7 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.5.23", "2026-12-21", "充电页调色盘：页面重点色与百分比颜色分开选（Yard 定）。问题：浅色蓝色主题不好看，但与其一版版预设改颜色，不如让车友自己调。改法：右上角刷新旁新增调色盘入口，弹窗里两个选项分开命名——「页面重点色」管功率曲线、进度线、选中胶囊、图标强调和呼吸扫光，选红色全页重点色一起变红；「百分比颜色」只管左侧大电量数字和倒影，单独设置（深色百分比是白色、其他是重点色，两者不牵连），另有「跟重点色」可让百分比随重点色走。每项都有预设色块（电蓝/红/橙/金/薄荷绿/青/紫/粉/石墨灰/白/黑）和系统取色器自定义，在色盘里拖动选色，选完立即生效并记住，深浅色都按选的颜色显示，选「默认」恢复原配色（重点色深电蓝浅石墨灰、百分比深白浅石墨灰）。功率卡卡身仍是无色玻璃透底不变。待实机确认：调色入口好找、预设与自定义选色立即生效、百分比与重点色互不牵连、关掉重开颜色记住。"),
         ("v1.5.22", "2026-12-21", "充电百分比缩小、浅色去蓝、功率卡玻璃透底（Yard 实机反馈）。问题：百分比比右侧车模还大、有遮挡；浅色模式蓝色主题（百分比蓝字、功率卡浅蓝底）不好看。改法：一、百分比整体等比收至约 82%，锚基线左缘、底仍齐轮底，右缘左收不遮车，百分号半高与 100% 数字缩小口径不变，倒影同倍数收小对齐。二、浅色百分比改石墨灰（纯白在浅底看不清），进度线、选中胶囊、功率曲线强调色同步去蓝改灰；深色白字电蓝不变，五段光影段色不变。三、功率卡像一块玻璃反射底图：光帘卡片去掉蓝色染色走无色液态玻璃，整页烘图颜色透上来（底白透白、底蓝透蓝），数据小格同步中性透底。待实机确认：百分比大小顺眼不遮车、浅色灰字看得清、功率卡透出底图颜色、深色与五段不变。"),
         ("v1.5.21", "2026-12-21", "充电 100% 时数字缩小、百分号位置固定（Yard 看预览后定）。问题：电量到 100% 变三位数，若整体横向压扁，字形又会被压怪，百分号位置也会跟着变、可能再压到左前车轮。改法：100% 时只把数字本身等比缩小到 2/3，三位数字正好占原来两位数宽度，底仍齐轮底；百分号大小和位置与两位数时完全一致、不往右挪、不挡车。倒影数字同缩小、百分号倒影同固定，上下对齐不斜；两位数时与 v1.5.20 完全一样。原理：数字宽度与字号成正比，三位数缩到 2/3 宽度不变，百分号只需抵消布局里多出的一位数字宽即可原地不动。待实机确认：演示或充到 100% 时数字变小一圈、百分号原地不动不压前轮、倒影对齐。"),
         ("v1.5.20", "2026-12-21", "充电百分号不与左前车轮重合（Yard 看 B 款预览后定）。问题：B 自然粗体比拉伸版宽，百分号右下部分压到左前车轮上。改法：数字与百分号整体横向收至 0.86，高度、顶齐车顶、底齐轮底、百分号半高全不变，百分号右缘停在左前轮前并留间隙；100% 三位数同比例收至 0.53。倒影同倍数横向收窄、锚点与大字同为左缘，上下对齐不斜。原理：只收宽度不拉高度，字形不再被扯高，右缘按预览量测避开前轮。待实机确认：百分号与左前轮不重合、数字仍与车等高、倒影对齐、深浅色与两种特效都一样。"),
