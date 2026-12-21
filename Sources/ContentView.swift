@@ -3656,6 +3656,8 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.5.3", "2026-12-21",
+         "小组件充电功率模块可自定义整体大小、上下左右位置和字号（Yard 要求）。问题：充电功率模块此前只能跟其他模块一样调位置和整体尺寸，字号没有单独一项，想只把字调大调小做不到。改法：中号小组件调节页选「充电功率」后，左右、上下、尺寸大小、字体大小四项都能调（字体大小 60%–160%）；整体尺寸调模块框和行距，字体大小只调实时功率/需求功率/剩余时间文字，两项分开、互不影响。原理：复用电量/续航已有的字体大小配置字段，预览与桌面共用同一充电文字视图并同乘字号倍率，保存后桌面同步生效；模块仍只受画布边界限制、可与其他功能模块重叠，未充电隐藏口径不变。待实机确认：充电功率四项分别调、预览与桌面一致，调大不被裁切。"),
         ("v1.5.2", "2026-12-21",
          "「使用告示」改名「使用提示」，新增车型支持说明（Yard 反馈）。问题：告示这个叫法太生硬，提示图画面风格也不好看；另外没写清支持哪些车型，其他车型的车友装了可能用不了。改法：软件内「更多」入口和提示页标题改「使用提示」，提示页新增一条「仅支持 S5 / T5——目前仅支持极狐阿尔法 S5 和阿尔法 T5 使用，其他车型未测试，不保证能用」，免责声明「安装与小组件」一条同步加上车型说明；发车友的提示图重做一版（浅色卡片式排版，标题使用提示，五条内容）。原理：名字和画面都柔和一点，车型边界装之前说清，少误会。待实机确认：更多里入口和提示页标题是「使用提示」、车型那条看得见、深浅色看得清。"),
         ("v1.5.1", "2026-12-21",
@@ -4041,7 +4043,8 @@ struct WidgetGlobalSettingsView: View {
 /// 第一排就是模块（电量百分比/续航里程/车图/充电功率/位置/
 /// 快捷按钮/反馈），点哪个调哪个。每个模块设置都一样：
 /// 上下、左右、尺寸大小；电量/续航另加字体大小和字体粗细
-/// （两项分开），快捷按钮另加间距和小模块格子（逐格添加
+/// （两项分开），充电功率另加字体大小，快捷按钮另加间距和
+/// 小模块格子（逐格添加
 /// 功能、格子间可交换）。保持三层：背景最下、车图中间当
 /// 底图可放大、功能模块最上；功能模块之间可以互相重叠，
 /// 滑杆只受画布边界限制。预览里每个模块都有虚线框。
@@ -4084,7 +4087,8 @@ struct WidgetSizePage: View {
     }
 
     /// 每模块同一套设置：左右 / 上下 / 尺寸大小（框内整体）；
-    /// 电量/续航另加字体大小、字体粗细两项，快捷按钮另加间距。
+    /// 电量/续航另加字体大小、字体粗细，充电功率另加字体
+    /// 大小，快捷按钮另加间距。
     @ViewBuilder private var adjustSliders: some View {
         let key = activeElement
         adjSlider("左右", moduleBinding(key, \.dx), -80...80, 2, ptText)
@@ -4092,11 +4096,13 @@ struct WidgetSizePage: View {
         adjSlider("尺寸大小", moduleBinding(key, \.scale, default: 1),
                   WidgetModules.scaleRange(key), 0.05,
                   { "\(Int(($0 * 100).rounded()))%" })
-        if key == "soc" || key == "range" {
+        if key == "soc" || key == "range" || key == "charge" {
             adjSlider("字体大小",
                       moduleBinding(key, \.fontScale, default: 1),
                       0.6...1.6, 0.05,
                       { "\(Int(($0 * 100).rounded()))%" })
+        }
+        if key == "soc" || key == "range" {
             adjSlider("字体粗细", Binding(
                 get: { Double(cfg.module(key).weightValue) },
                 set: { v in
@@ -4669,6 +4675,7 @@ struct WidgetPreview: View {
                 demandKw: snap.chargeDemandKw,
                 leftMin: snap.chargeLeftMin, limit: snap.chargeLimit,
                 ink: ink, ink2: ink2, accent: Theme.mint, k: k,
+                fontScale: m.fontScaleValue,
                 placeholder: snap.charging != true)
                 .frame(width: rect.width, height: rect.height,
                        alignment: .topLeading)

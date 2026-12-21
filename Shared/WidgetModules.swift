@@ -13,7 +13,7 @@ import SwiftUI
 /// 旧配置原样保留、不再被自动收回。
 /// 每个模块的设置都一样：上下位置、左右位置、尺寸大小；
 /// 电量/续航另加字体大小和字体粗细（两项分开），
-/// 快捷按钮另加按钮间距。
+/// 充电功率另加字体大小，快捷按钮另加按钮间距。
 ///
 /// 实现口径：预览与桌面小组件共用同一套设计坐标（小 168×164、
 /// 中 330×164、大 330×330），桌面按实际尺寸等比映射。
@@ -25,8 +25,8 @@ struct WidgetModuleConfig: Codable, Equatable {
     var scale: Double?
     /// 电量/续航字体粗细 0细/1常规/2中等/3半粗/4粗/5特粗
     var weight: Int?
-    /// 电量/续航字体大小倍率（与模块尺寸大小分开：尺寸调框内整体，
-    /// 字体大小只调数字本身，框不变、仍在框内完整显示）
+    /// 电量/续航/充电功率字体大小倍率（与模块尺寸大小分开：
+    /// 尺寸调框内整体，字体大小只调文字本身、框不变）
     var fontScale: Double?
     /// 快捷按钮间距（pt）
     var spacing: Double?
@@ -323,6 +323,9 @@ struct ChargeTextModuleView: View {
     var ink2: Color
     var accent: Color
     var k: CGFloat = 1
+    /// 独立字号倍率（v1.5.3）：与模块整体尺寸 k 分开，
+    /// 整体尺寸调模块框/间距，字号只调四行文字。
+    var fontScale: CGFloat = 1
     var placeholder: Bool = false
 
     private var shownPower: Double? {
@@ -345,30 +348,30 @@ struct ChargeTextModuleView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 1 * k) {
+        VStack(alignment: .leading, spacing: 1 * k * fontScale) {
             Text("实时功率")
-                .font(.system(size: 10 * k, weight: .medium,
+                .font(.system(size: 10 * k * fontScale, weight: .medium,
                               design: .rounded))
                 .foregroundColor(ink2)
-            HStack(alignment: .firstTextBaseline, spacing: 2 * k) {
+            HStack(alignment: .firstTextBaseline, spacing: 2 * k * fontScale) {
                 Text(shownPower.map { String(format: "%.1f", $0) } ?? "--")
-                    .font(.system(size: 20 * k, weight: .bold,
+                    .font(.system(size: 20 * k * fontScale, weight: .bold,
                                   design: .rounded))
                     .foregroundColor(ink)
                 Text("kW")
-                    .font(.system(size: 10 * k, weight: .semibold,
+                    .font(.system(size: 10 * k * fontScale, weight: .semibold,
                                   design: .rounded))
                     .foregroundColor(accent)
             }.lineLimit(1).minimumScaleFactor(0.5)
             if let shownDemand {
                 Text("需求 \(String(format: "%.1f", shownDemand)) kW")
-                    .font(.system(size: 11 * k, weight: .medium,
+                    .font(.system(size: 11 * k * fontScale, weight: .medium,
                                   design: .rounded))
                     .foregroundColor(ink2)
                     .lineLimit(1).minimumScaleFactor(0.5)
             }
             Text(bottomText)
-                .font(.system(size: 11 * k, weight: .semibold,
+                .font(.system(size: 11 * k * fontScale, weight: .semibold,
                               design: .rounded))
                 .foregroundColor(ink)
                 .lineLimit(1).minimumScaleFactor(0.5)

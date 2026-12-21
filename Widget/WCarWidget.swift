@@ -453,7 +453,8 @@ struct WCarWidgetView: View {
                     demandKw: snap.chargeDemandKw,
                     leftMin: snap.chargeLeftMin,
                     limit: snap.chargeLimit,
-                    ink: ink, ink2: ink2, accent: mint, k: k)
+                    ink: ink, ink2: ink2, accent: mint, k: k,
+                    fontScale: m.fontScaleValue)
                     .frame(width: rect.width, height: rect.height,
                            alignment: .topLeading)
             } else {
