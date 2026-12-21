@@ -1877,6 +1877,31 @@ struct ChargePage: View {
         }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
+                // v1.5.35 Yard 定：充电特效/演示一行收进右上角图标入口，
+                // 与调色盘、刷新并排（三个图标同组胶囊）；原行位置留空
+                // 露出百分比倒影，功率卡位置不变（见 ChargeContentView）
+                Menu {
+                    Picker("充电特效", selection: Binding(
+                        get: { fxStyle },
+                        set: { v in
+                            withTransaction(Transaction(animation: nil)) {
+                                fxStyle = v; Prefs.chargeFxStyle = v
+                            }
+                        })) {
+                        Text("竖线光帘").tag("curtain")
+                        Text("五段光影").tag("aurora")
+                    }
+                    Toggle("演示", isOn: Binding(
+                        get: { chargeDemo },
+                        set: { v in
+                            withTransaction(Transaction(animation: nil)) { chargeDemo = v }
+                        }))
+                } label: {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 15, weight: .semibold))
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
                 // 调色盘入口紧挨刷新（v1.5.23）：右上角顺手、不挤特效行
                 Button { showPalette = true } label: {
                     Image(systemName: "paintpalette")
@@ -1945,7 +1970,9 @@ struct ChargeContentView: View {
             // 只保留两处优化：整页动画全覆盖、车图无黑阴影、
             // 百分比倒影贴基线完整渐隐（见 chargeHeader）。
             chargeHeader(car)
-            chargeFxControls
+            // v1.5.35 特效/演示行已收进右上角图标入口；这里留同高空位，
+            // 功率卡位置保持不变，空位正好露出百分比倒影不被挡
+            Color.clear.frame(height: 40).allowsHitTesting(false)
             // 功率曲线+充电数据合并一张卡：一页看完，不用上下滑动找
             chargeMergedCard(car, fx: fxOn)
         }
@@ -2182,7 +2209,7 @@ struct ChargeContentView: View {
                             .init(color: .clear, location: 0.46)],
                             startPoint: .top, endPoint: .bottom))
                 .frame(height: 84, alignment: .top).clipped()
-                .offset(x: -8, y: 77)  // v1.5.26 倒影随大字左移；v1.5.25 倒影随大字左移 2pt，纵向不变顶仍贴字底；v1.5.24 倒影随大字下移 14pt，倒影顶贴住字底地面线；v1.5.19 字号变大后倒影偏移相应减小，倒影基线仍贴大字基线往下渐隐
+                .offset(x: -8, y: 67)  // v1.5.35 Yard 定倒影与数字间距再近一点：上移10pt贴近字底，横向-8不变与大字左右对齐不偏；v1.5.26 倒影随大字左移；v1.5.25 倒影随大字左移 2pt，纵向不变顶仍贴字底；v1.5.24 倒影随大字下移 14pt，倒影顶贴住字底地面线；v1.5.19 字号变大后倒影偏移相应减小，倒影基线仍贴大字基线往下渐隐
                 .allowsHitTesting(false)
             }
             .padding(.top, 2)
@@ -2204,41 +2231,6 @@ struct ChargeContentView: View {
             Button("知道了", role: .cancel) {}
         } message: {
             Text("云端没有核实过的停止充电指令，软件不下发猜测编码。需要停充请在车机或充电桩上操作。")
-        }
-    }
-    /// 充电特效控制行：竖线光帘（默认）/ 五段光影两款可切换（记住选择），
-    /// 演示开关不充电也能看动画；演示时状态文案仍显示未充电·演示中，不冒充真充电。
-    private var chargeFxControls: some View {
-        HStack(spacing: 10) {
-            Text("充电特效").font(.subheadline).foregroundColor(Theme.ink3)
-            HStack(spacing: 3) {
-                ForEach([("curtain", "竖线光帘"), ("aurora", "五段光影")], id: \.0) { tag, label in
-                    Button(label) {
-                        // 无动画事务写入（v1.3.9）：免得这次更新带动画，
-                        // 页眉数字交叉淡入重影
-                        withTransaction(Transaction(animation: nil)) {
-                            fxStyle = tag; Prefs.chargeFxStyle = tag
-                        }
-                    }
-                    .font(.subheadline.weight(fxStyle == tag ? .semibold : .regular))
-                    .foregroundColor(fxStyle == tag ? .white : Theme.ink3)
-                    .padding(.horizontal, 10).padding(.vertical, 7)
-                    .liquidGlassCapsule(tint: defaultAccentColor,  // v1.5.31 选中胶囊不跟重点色，保持默认
-                        interactive: true, enabled: fxStyle == tag)
-                }
-            }
-            .padding(3)
-            .liquidGlassCapsule()
-            Spacer(minLength: 0)
-            Text("演示").font(.subheadline).foregroundColor(Theme.ink3)
-            // 演示开关用无动画事务写入（v1.3.9）：Toggle 默认带动画
-            // 事务切换绑定，页眉续航/百分比在动画里交叉淡入、旧新
-            // 数字重影（272 与 38.2、71 与 10 叠在一起）
-            Toggle("充电演示", isOn: Binding(
-                get: { demo },
-                set: { v in
-                    withTransaction(Transaction(animation: nil)) { demo = v }
-                })).labelsHidden()
         }
     }
     /// 功率曲线+充电数据合并卡（Yard 要求一页解决、不用上下滑动）：
@@ -4003,6 +3995,8 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.5.35", "2026-12-21", "百分比倒影贴近、特效演示收进右上角（Yard 实机反馈）。问题：百分比倒影和数字之间间距还能再近；充电特效/演示一行正好挡住倒影。改法：倒影上移 10pt 贴近字底，横向位置不变、与大字左右对齐不偏；特效选择（竖线光帘/五段光影）和演示开关收进右上角星光图标菜单，与调色盘、刷新三个图标并排，原行位置留同高空位——功率卡位置保持不变，空位正好完整露出倒影。待实机确认：倒影贴近且对齐不偏、右上角三图标不挤、点星光能切特效和演示、功率卡没上移。"),
+        ("v1.5.34", "2026-12-21", "修复打包编译错误（充电上限行参数）。无功能变化，含 v1.5.26–v1.5.33 全部改动。"),
         ("v1.5.33", "2026-12-21", "T5 光帘烘图整页背景接入（Yard 提供四图，老规矩）。问题：S5 光帘已是车模烘进背景图整页铺满，T5 还走旧台面背景加单独车图层，融合和对齐不如 S5。改法：T5 深/浅×充电/未充电四张烘图同 S5 口径处理——原图 672×1455 本地 AI 超分到 1344×2910 清晰化后嵌入（细节为模型推断、非原图），光帘整页铺烘图、顶部镜像延展整屏铺满、整体下移 24pt 轮底对百分比底线，不再叠旧车图层；真充电/演示/已插枪取充电图，未充电取未充电图，深浅色自动跟随。光柱扫光几何改两车型同口径，扫到 T5 车身按 T5 轮廓裁剪不压车、避开百分比不变；五段光影两车型不变。待实机确认：T5 光帘深浅×充电/未充电四态烘图铺满无露边、车清晰、百分比底与轮底平行、扫光对准光柱不压车。"),
         ("v1.5.32", "2026-12-21", "五段光影未充电保留静态中性背景（Yard 定）。问题：五段光影未充电时整页纯色，开始充电/演示突然跳成有色动画背景，落差大；浅色下段色背景（红/橙）也不好看。改法：未充电时五段背景样式保留（光带、光幕细纹、星点都在）但静止不动，颜色改中性灰阶——浅色浅灰白、深色黑灰，不带红橙等段色；开始充电/演示后同一背景平滑上段色并开始漂移呼吸，不再从纯色跳变。原理：背景层常驻、只切调色板与漂移动画开关，样式几何不变，颜色 1.4 秒平滑过渡。光帘与 3D 页五段不变。待实机确认：五段未充电浅色浅灰白/深色黑灰自然、样式保留，开演示背景平滑上色动起来不跳。"),
         ("v1.5.31", "2026-12-21", "页面重点色收窄到只管图标和曲线（Yard 定）。问题：调色盘选了重点色以后全页都跟着变——进度线、选中胶囊、卡片染色、百分比辉光、光柱扫光一起染色，太满。改法：重点色只用在功率曲线（线/面积/端点/当前功率文字）和图标（数据小格图标、充电上限图标、调色盘入口图标）上；进度线、特效选中胶囊、数据小格底色描边、分隔线、五段卡身染色、百分比与倒影辉光、光柱扫光全部恢复默认配色（光帘深电蓝浅石墨灰、五段跟段色、扫光默认电蓝），选什么重点色都不再染它们。百分比颜色单独设置不变，「跟重点色」仍可让百分比随重点色走。原理：默认配色与重点色拆成两个来源，曲线图标认重点色、其余认默认配色。待实机确认：选红色只有曲线和图标变红、页面其他地方不变色、深浅色都对。"),
