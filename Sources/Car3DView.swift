@@ -254,12 +254,39 @@ func bgIsDark(mode: Int) -> Bool {
 
 enum WrapPattern {
     static let names = ["原车漆", "幻彩渐变", "赛道条纹", "丛林迷彩",
-                        "星空", "火焰", "极光波纹", "相册图片"]
+                        "星空", "火焰", "极光波纹", "相册图片", "圣诞限定"]
     static let photoId = 7
+    static let christmasId = 8
+
+    /// 圣诞限定彩绘（v1.4.3 Yard 定）：2026-12-31 当天仍可用，
+    /// 2027-01-01 起列表里自动消失；已选中的到期恢复原车漆
+    /// （页面 onAppear 与场景 applyPaint 双重兜底）。
+    static var christmasAvailable: Bool {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "Asia/Shanghai") ?? .current
+        let expiry = cal.date(from: DateComponents(
+            year: 2027, month: 1, day: 1)) ?? .distantPast
+        return Date() < expiry
+    }
+
+    /// 彩绘列表实际展示的 id（过期后圣诞限定不出现）
+    static var visibleIds: [Int] {
+        (0..<names.count).filter { $0 != christmasId || christmasAvailable }
+    }
+
+    /// 过期后把圣诞限定当原车漆（0），其余原样
+    static func effectiveId(_ id: Int) -> Int {
+        id == christmasId && !christmasAvailable ? 0 : id
+    }
 
     static func image(id: Int) -> UIImage? {
-        guard id >= 1 && id <= 6 else { return nil }
+        guard id >= 1 && id <= 6 || id == christmasId else { return nil }
         if let cached = cache[id] { return cached }
+        if id == christmasId {
+            let img = ChristmasWrapImage.image()
+            if let img { cache[id] = img }
+            return img
+        }
         let size = CGSize(width: 1024, height: 1024)
         let img = UIGraphicsImageRenderer(size: size).image { ctx in
             let c = ctx.cgContext
@@ -518,6 +545,11 @@ struct Car3DPage: View {
             if wrapIndex == WrapPattern.photoId && photoImage == nil {
                 wrapIndex = 0
             }
+            // 圣诞限定到期：已选中的自动恢复原车漆
+            if wrapIndex == WrapPattern.christmasId
+                && !WrapPattern.christmasAvailable {
+                wrapIndex = 0
+            }
         }
         .photosPicker(isPresented: $showPhotoPicker,
                       selection: $pickerItem, matching: .images)
@@ -596,7 +628,8 @@ struct Car3DPage: View {
                        caliperIndex: caliperIndex, wheelIndex: wheelIndex,
                        lightEnvIndex: lightEnvIndex,
                        lightEnvOn: lightEnvOn, lightsOn: lightsOn,
-                       bgMode: bgMode, wrapIndex: wrapIndex,
+                       bgMode: bgMode, wrapIndex: WrapPattern.effectiveId(wrapIndex),
+                       panelExpanded: panelExpanded,
                        photoVersion: photoVersion, mode: mode,
                        brushIndex: brushIndex, brushSize: brushSize,
                        sticker: sticker, locked: car?.locked ?? true,
@@ -686,7 +719,7 @@ struct Car3DPage: View {
     }
 
     private var bottomPanel: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 8) {
             customizeTabs
                 if panelExpanded {
                     switch customizeTab {
@@ -701,14 +734,15 @@ struct Car3DPage: View {
                     default: paintControls
                     }
                     if mode != .draw {
-                        Text("拖动旋转 · 点车门演示开合/锁车 · 点玻璃升降车窗 · 点车尾开/关后备箱")
+                        Text("拖动旋转 · 点车门/玻璃/车尾操作")
                             .font(.caption2).foregroundColor(subInk)
+                            .lineLimit(1)
                             .frame(maxWidth: .infinity, alignment: .center)
                     }
                 }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 14).padding(.vertical, 10)
+        .padding(.horizontal, 14).padding(.vertical, 8)
         .liquidGlass(cornerRadius: 22)
         .opacity(0.94)
         .animation(.spring(response: 0.32, dampingFraction: 0.86),
@@ -922,10 +956,13 @@ struct Car3DPage: View {
 
     private var wrapRow: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("彩绘（贴合车身曲面）").font(.caption).foregroundColor(subInk)
+            Text(WrapPattern.christmasAvailable
+                 ? "彩绘（贴合车身曲面）· 圣诞限定到 12 月 31 日"
+                 : "彩绘（贴合车身曲面）")
+                .font(.caption).foregroundColor(subInk)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 12) {
-                    ForEach(0..<WrapPattern.names.count, id: \.self) { i in
+                    ForEach(WrapPattern.visibleIds, id: \.self) { i in
                         Button {
                             if i == WrapPattern.photoId {
                                 showPhotoPicker = true
@@ -935,7 +972,7 @@ struct Car3DPage: View {
                         } label: {
                             VStack(spacing: 5) {
                                 wrapThumb(i)
-                                    .frame(width: 52, height: 38)
+                                    .frame(width: 46, height: 32)
                                     .clipShape(RoundedRectangle(cornerRadius: 8))
                                     .overlay(RoundedRectangle(cornerRadius: 8)
                                         .stroke(wrapIndex == i
@@ -1305,6 +1342,7 @@ struct CarSceneConfig {
     var clearToken: Int
     var saveToken: Int
     var partsOpen: [Bool] = [Bool](repeating: false, count: 9)
+    var panelExpanded: Bool = false
 }
 
 struct CarSceneView: UIViewRepresentable {
@@ -1381,7 +1419,8 @@ enum CarSceneCache {
             lightEnvOn: d.object(forKey: "car3d.lightEnvOn.v1") as? Bool ?? true,
             lightsOn: d.object(forKey: "car3d.lights.v1") as? Bool ?? true,
             bgMode: d.object(forKey: "car3d.bgMode.v1") as? Int ?? 0,
-            wrapIndex: d.object(forKey: "car3d.wrap.v1") as? Int ?? 0,
+            wrapIndex: WrapPattern.effectiveId(
+                d.object(forKey: "car3d.wrap.v1") as? Int ?? 0),
             photoVersion: 0, mode: .viewControl, brushIndex: 0,
             brushSize: 8, sticker: nil, locked: true, charging: false,
             clearToken: 0, saveToken: 0)
@@ -1438,6 +1477,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     private var lastLightEnv = -1
     private var graffiti: [GraffitiPoint3D] = []
     private var lastGraffitiPos: SCNVector3?
+    private var panelExpanded = false
 
     // 相机：竖屏 fov50，默认距离按车长占屏宽 92% 反算约 11m
     private var yaw: Float = 0.52
@@ -1875,6 +1915,17 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     func apply(_ cfg: CarSceneConfig, callbacks: Callbacks) {
         config = cfg
         self.callbacks = callbacks
+        // 底部面板展开/收起：车模上移缩小避开面板，收起回正。
+        // 只动相机注视点与等效距离，不改用户旋转/缩放状态。
+        if cfg.panelExpanded != panelExpanded {
+            panelExpanded = cfg.panelExpanded
+            SCNTransaction.begin()
+            SCNTransaction.animationDuration = 0.35
+            SCNTransaction.animationTimingFunction =
+                CAMediaTimingFunction(name: .easeInEaseOut)
+            updateCamera()
+            SCNTransaction.commit()
+        }
         let isT5 = Prefs.isT5
         if currentIsT5 != isT5 || mats == nil {
             buildCar(isT5: isT5)
@@ -2061,7 +2112,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             lastWrapIndex = cfg.wrapIndex
             lastPhotoVersion = cfg.photoVersion
             switch cfg.wrapIndex {
-            case 1...6:
+            case 1...6, WrapPattern.christmasId:
                 m.diffuse.contents = WrapPattern.image(id: cfg.wrapIndex)
             case WrapPattern.photoId:
                 m.diffuse.contents = PhotoWrapStore.load()
@@ -2165,12 +2216,16 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     // MARK: 相机与手势
 
     private func updateCamera() {
-        let target = SCNVector3(0, 0.62, 0)
+        // 面板展开时注视点下移（车在画面里上移）+ 等效距离拉远
+        // （车缩小），整车落在面板上方的空区，不被面板挡住；
+        // 收起恢复原注视点/距离。底部标签栏不动。
+        let target = SCNVector3(0, panelExpanded ? -0.85 : 0.62, 0)
+        let dist = distance * (panelExpanded ? 1.22 : 1)
         let cp = cos(pitch)
         let pos = SCNVector3(
-            target.x + distance * cp * sin(yaw),
-            target.y + distance * sin(pitch),
-            target.z + distance * cp * cos(yaw))
+            target.x + dist * cp * sin(yaw),
+            target.y + dist * sin(pitch),
+            target.z + dist * cp * cos(yaw))
         cameraNode.position = pos
         cameraNode.look(at: target, up: SCNVector3(0, 1, 0), localFront: SCNVector3(0, 0, -1))
     }
