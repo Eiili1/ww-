@@ -1189,13 +1189,15 @@ enum WidgetControl {
     }
 
     /// 锁钮点按计数 +1（单钮动画触发），失败/未下发时也给反馈
-    private static func bumpLockTapCount(_ snap: inout CarSnapshot) {
+    private static func bumpLockTapCount(_ snap: inout CarSnapshot,
+                                         key: String = "lock") {
         var counts = snap.widgetTapCounts ?? [:]
-        counts["lock", default: 0] += 1
+        counts[key, default: 0] += 1
         snap.widgetTapCounts = counts
     }
 
-    static func run(_ control: ArcApi.Control) async throws {
+    static func run(_ control: ArcApi.Control,
+                    sourceKey: String? = nil) async throws {
         let opening: Bool
         switch control {
         case .lock(let l): opening = !l
@@ -1242,7 +1244,7 @@ enum WidgetControl {
         if case .lock(let target) = control {
             guard let latest = await fetchLatestLockState(vin: vin) else {
                 var snap = CarSnapshot.load()
-                bumpLockTapCount(&snap)
+                bumpLockTapCount(&snap, key: sourceKey ?? "lock")
                 snap.lastAction = "没拉到最新锁状态，未下发指令"
                 snap.lastActionAt = Date()
                 snap.updatedAt = Date()
@@ -1260,7 +1262,7 @@ enum WidgetControl {
             }
             snap.updatedAt = Date()
             if current == target {
-                bumpLockTapCount(&snap)
+                bumpLockTapCount(&snap, key: sourceKey ?? "lock")
                 snap.lastAction = target ? "已是锁定状态，未重复下发"
                                          : "已是解锁状态，未重复下发"
                 snap.lastActionAt = Date()
@@ -1283,7 +1285,7 @@ enum WidgetControl {
         // 只递增被点钮的计数：视图以它为单钮动画触发值，
         // 其它钮不变、不会跟着动。失败回滚状态但不回滚计数，
         // 回滚那一下同样有过渡动画，看得出变回去了。
-        if let key = buttonKey(control) {
+        if let key = sourceKey ?? buttonKey(control) {
             var counts = snap.widgetTapCounts ?? [:]
             counts[key, default: 0] += 1
             snap.widgetTapCounts = counts
@@ -1386,11 +1388,18 @@ struct LockCarIntent: AppIntent {
     @Parameter(title: "锁车")
     var lock: Bool
 
-    init() { lock = true }
-    init(lock: Bool) { self.lock = lock }
+    /// 来源钮 key（lock=二合一/unlock=单独解锁/lockonly=单独上锁），
+    /// 只决定点按动画落到哪个钮，指令本身同为明确方向锁/解锁
+    @Parameter(title: "来源按钮")
+    var source: String
+
+    init() { lock = true; source = "lock" }
+    init(lock: Bool, source: String = "lock") {
+        self.lock = lock; self.source = source
+    }
 
     func perform() async throws -> some IntentResult {
-        try await WidgetControl.run(.lock(lock))
+        try await WidgetControl.run(.lock(lock), sourceKey: source)
         return .result()
     }
 }

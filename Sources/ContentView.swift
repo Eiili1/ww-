@@ -4004,6 +4004,7 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.5.45", "2026-12-21", "小组件新增单独解锁/单独上锁按钮（Yard 要求）。改法：按钮库新增「解锁」「上锁」两个独立按钮，与原二合一锁车钮并列保留，在小组件自定义按钮格子里自由添加/交换，默认布局不变。单独解锁只发解锁、单独上锁只发上锁，不按显示状态取反；执行时先拉云端最新锁状态，已是目标状态不重复下发并如实提示，拉不到最新状态不下发；回执口径与二合一相同，等车辆终态回执才算成功、被拒/超时回滚；已解锁时解锁钮高亮、已上锁时上锁钮高亮，点按动画只落被点钮，提示音解锁马林巴/上锁毛毡钢琴不变。原理：三个钮共用同一条明确方向指令通道，区别只在目标方向写死还是按状态取反。待实机确认：格子里能添加解锁/上锁、两钮高亮随状态切换、已解锁点解锁不重复下发、单独上锁/解锁真执行、二合一钮照常。"),
         ("v1.5.44", "2026-12-21", "百分比右移对齐、演示开关灵敏、行程地图恢复苹果图层（Yard 反馈）。一、百分比：倒影一条缝已确认没问题，但百分比整体太靠左、右边空一大截。改法：百分比整体右移30pt，百分号右缘停在车头左侧不重合；100% 不再缩小，改百分号位置固定、数字往左展开；上方续航里程和两行小字/进度线同步右移与百分比左边缘对齐，页眉不随位数跳。光柱扫光避让轮廓同步右移。二、演示开关：挪到右上角菜单后不灵敏、关演示要按很多下，根源菜单里 Toggle 点按不关菜单且与演示动画抢刷新；改普通按钮带对勾，点一下立即开关并关菜单，特效选择同改。三、行程地图：深色下高德瓦片反色成棕绿太丑，撤掉高德瓦片层恢复苹果地图，深浅色跟随系统，轨迹线起终点不变；苹果瓦片偶发灰网格老问题可能再现。待实机确认：百分比与页眉对齐、百分号不碰车、100% 不缩小不贴边、演示点一下开关、行程地图苹果样式路线贴路。"),
         ("v1.5.42", "2026-12-21", "百分比倒影照 v1.5.19 B 款间距、演示电池温度明示（Yard 反馈）。问题一：v1.5.41 预览倒影仍看着与数字重叠，Yard 指出 v1.5.19 B 款那版没重叠。根源查明：v1.5.19 预览先裁出字形真实边界再翻转贴到字底线下；后面几版预览脚本没裁边界，数字底画得低于地面线，误判重叠后把软件倒影一路下推，实机反而与数字隔空。改法：预览改回 v1.5.19 的裁边界镜像口径，数字底正好落在轮底地面线、倒影顶在字底下方约3pt只留一条缝；软件倒影 offset 由77改回58（按120pt字盒、基线0.79、等比0.70翻转反算），字体大小、横向对齐、钢蓝长渐隐、功率卡位置不变，倒影完整露出在功率卡上方。问题二：演示时电池温度是按演示电量公式算的假数据，标题却没写演示。改法：演示时标题改「电池温度（演示）」；非演示时取云端上报的电池最低温度字段（minBatteryTemp 等，兜底 S109），是车辆上报的真实数据、不是软件编的。待实机确认：倒影一条缝不重叠不隔空、完整露出不被功率卡挡，演示温度标题带演示二字。"),
         ("v1.5.41", "2026-12-21", "百分比倒影一条缝、字体稍小、修演示重影（Yard 实机反馈）。问题一：倒影与数字隔太开没有立体感，照旧版12%应是中间只有一条缝；字体偏大，倒影下半被功率模块挡住。改法：百分比等比0.78→0.70稍改小，字底仍贴地面线，倒影同缩小且顶落在字底下方约3pt、只留一条缝不重叠，倒影底完整露出在功率卡上方，钢蓝较实长渐隐与左右对齐不变。问题二：演示开关时功率卡新旧文字曲线重影错位。根源：功率卡整卡1.4秒段色动画在电量跳变跨段时把整卡内容一起动画化交叉淡入。改法：去掉整卡动画并关动画事务，数值加identity过渡直接换；五段背景自身平滑上色不变。待实机确认：倒影一条缝有立体感且完整露出不被功率卡挡、反复开关演示无重影、深浅色与两种特效都一样。"),
@@ -4556,6 +4557,8 @@ struct WidgetSizePage: View {
             fallback: snap.widgetButtons)
         let funcs: [(key: String?, title: String, icon: String)] = [
             ("lock", "锁车", "lock.fill"),
+            ("unlock", "解锁", "lock.open.fill"),
+            ("lockonly", "上锁", "lock.fill"),
             ("ac", "空调", "fan.fill"),
             ("trunk", "后备箱", ""),
             ("find", "寻车", "speaker.wave.2.fill"),
@@ -4563,7 +4566,8 @@ struct WidgetSizePage: View {
             (nil, "清空", "xmark"),
         ]
         func title(_ key: String?) -> String {
-            ["lock": "锁车", "ac": "空调", "trunk": "后备箱",
+            ["lock": "锁车", "unlock": "解锁", "lockonly": "上锁",
+             "ac": "空调", "trunk": "后备箱",
              "find": "寻车", "window": "车窗"][key ?? ""] ?? "空"
         }
         return VStack(alignment: .leading, spacing: 10) {
@@ -4625,8 +4629,11 @@ struct WidgetSizePage: View {
         case "window":
             WindowIcon(up: true, color: Theme.mint)
                 .scaleEffect(0.82).frame(width: 28, height: 24)
-        case "lock":
+        case "lock", "lockonly":
             Image(systemName: "lock.fill")
+                .frame(height: 24).foregroundColor(Theme.mint)
+        case "unlock":
+            Image(systemName: "lock.open.fill")
                 .frame(height: 24).foregroundColor(Theme.mint)
         case "ac":
             Image(systemName: "fan.fill")
@@ -5241,11 +5248,14 @@ struct WidgetPreview: View {
             } else {
                 Image(systemName: key == "lock"
                       ? (snap.locked == true ? "lock.fill" : "lock.open.fill")
+                      : key == "unlock" ? "lock.open.fill"
+                      : key == "lockonly" ? "lock.fill"
                       : key == "ac" ? "fan.fill" : "speaker.wave.2.fill")
                     .font(.system(size: 15 * k, weight: .semibold))
             }
             if ["capsule", "ticket", "tire"].contains(layout) {
                 Text(["lock": snap.locked == true ? "解锁" : "锁车",
+                      "unlock": "解锁", "lockonly": "上锁",
                       "ac": "空调", "trunk": "后备箱",
                       "find": "寻车", "window": "车窗"][key] ?? key)
                     .font(.system(size: 13 * k, weight: .semibold))

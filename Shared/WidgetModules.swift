@@ -171,7 +171,7 @@ enum WidgetModules {
                             fallback: [String]?) -> [String?] {
         let n = buttonSlotCount(size: size, layout: layout)
         guard n > 0 else { return [] }
-        let all = ["lock", "ac", "trunk", "find", "window"]
+        let all = ["lock", "unlock", "lockonly", "ac", "trunk", "find", "window"]
         if let saved = cfg.buttonSlots {
             var out = saved.map { $0.flatMap { all.contains($0) ? $0 : nil } }
             while out.count < n { out.append(nil) }

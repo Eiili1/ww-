@@ -105,7 +105,18 @@ struct Provider: TimelineProvider {
                 switch key {
                 case "lock": snap.locked = value
                 case "ac": snap.acOn = value
-                case "window": snap.windowOpen = value
+                case "unlock":
+            // 单独解锁（v1.5.45 Yard 定）：只发解锁，已解锁不重复下发
+            // （执行时拉最新状态判定，见 WidgetControl.run）；已解锁时高亮
+            iconButton(key: "unlock", icon: "lock.open.fill",
+                       active: snap.locked == false || isPending("unlock"),
+                       intent: LockCarIntent(lock: false, source: "unlock"))
+        case "lockonly":
+            // 单独上锁：只发上锁，已上锁不重复下发；已上锁时高亮
+            iconButton(key: "lockonly", icon: "lock.fill",
+                       active: snap.locked == true || isPending("lockonly"),
+                       intent: LockCarIntent(lock: true, source: "lockonly"))
+        case "window": snap.windowOpen = value
                 case "trunk": snap.trunkOpen = value
                 default: break
                 }
@@ -890,14 +901,15 @@ struct WCarWidgetView: View {
     /// 只高亮被点的钮，不串到空调等其它钮。
     private func isPending(_ key: String) -> Bool {
         guard pending, let pk = snap.pendingKey else { return false }
-        let cmd = ["lock": "4", "ac": "2", "trunk": "20",
+        let cmd = ["lock": "4", "unlock": "4", "lockonly": "4",
+                   "ac": "2", "trunk": "20",
                    "find": "5", "window": "6"][key] ?? ""
         return pk.hasPrefix(cmd + ":")
     }
 
     /// 软件内自定义的按钮顺序；小号取前 3 个，中号/大号取前 4 个
     private var buttonKeys: [String] {
-        let all = ["lock", "ac", "trunk", "find", "window"]
+        let all = ["lock", "unlock", "lockonly", "ac", "trunk", "find", "window"]
         var keys = (snap.widgetButtons ?? ["lock", "ac", "trunk", "find"])
             .filter { all.contains($0) }
         if keys.isEmpty { keys = ["lock", "ac", "trunk", "find"] }
@@ -1081,9 +1093,12 @@ struct WCarWidgetView: View {
     @ViewBuilder private func capsuleButton(_ key: String,
                                             baseHeight: CGFloat = 36) -> some View {
         let label: String = ["lock": snap.locked == true ? "解锁" : "锁车",
+                             "unlock": "解锁", "lockonly": "上锁",
                              "ac": "空调", "trunk": "后备箱",
                              "find": "寻车", "window": "车窗"][key] ?? key
-        let active: Bool = key == "lock" ? (snap.locked == true || isPending(key))
+        let active: Bool = key == "lock" || key == "lockonly"
+            ? (snap.locked == true || isPending(key))
+            : key == "unlock" ? (snap.locked == false || isPending(key))
             : key == "ac" ? (snap.acOn == true || isPending(key))
             : key == "trunk" ? (snap.trunkOpen == true || isPending(key))
             : key == "window" ? (snap.windowOpen == true || isPending(key))
@@ -1098,6 +1113,8 @@ struct WCarWidgetView: View {
             } else {
                 Image(systemName: key == "lock"
                       ? (snap.locked == true ? "lock.fill" : "lock.open.fill")
+                      : key == "unlock" ? "lock.open.fill"
+                      : key == "lockonly" ? "lock.fill"
                       : key == "ac" ? "fan.fill" : "speaker.wave.2.fill")
                     .font(.system(size: 14 * btnScale, weight: .semibold))
             }
@@ -1113,6 +1130,8 @@ struct WCarWidgetView: View {
         case "trunk": Button(intent: TrunkCarIntent(open: snap.trunkOpen != true)) { content }.buttonStyle(.plain)
         case "find": Button(intent: FindCarIntent()) { content }.buttonStyle(.plain)
         case "window": Button(intent: WindowCarIntent(open: snap.windowOpen != true)) { content }.buttonStyle(.plain)
+        case "unlock": Button(intent: LockCarIntent(lock: false, source: "unlock")) { content }.buttonStyle(.plain)
+        case "lockonly": Button(intent: LockCarIntent(lock: true, source: "lockonly")) { content }.buttonStyle(.plain)
         default: Button(intent: LockCarIntent(lock: snap.locked != true)) { content }.buttonStyle(.plain)
         }
     }
