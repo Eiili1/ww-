@@ -1803,7 +1803,7 @@ struct VehicleMapPage: View {
 // MARK: - 充电页
 
 /// 充电页调色（v1.5.23 Yard 定）：两个选项分开命名——
-/// 「页面重点色」管曲线/进度线/选中胶囊/图标强调/呼吸扫光，
+/// 「页面重点色」管曲线/进度线/选中胶囊/图标强调/水波浪动画，
 /// 「百分比颜色」只管左侧大电量数字（含倒影），互不牵连。
 /// 存 hex 字符串，空=默认（重点色深色电蓝/浅色石墨灰，
 /// 百分比深色白/浅色石墨灰/五段跟段色），"accent"=百分比跟随页面重点色。
@@ -2463,7 +2463,7 @@ struct ChargeContentView: View {
 
 /// 充电页调色盘（v1.5.23 Yard 定）：两个选项分开——
 /// 「页面重点色」一选全页重点色一起变（曲线/进度线/选中胶囊/
-/// 图标强调/呼吸扫光），「百分比颜色」只管左侧大电量数字。
+/// 图标强调/水波浪动画），「百分比颜色」只管左侧大电量数字。
 /// 每项都是预设色块 + 系统取色器自定义（拖动色盘选色），
 /// 选完立即生效并记住，关掉弹窗回页面就是新颜色。
 struct ChargePaletteSheet: View {
@@ -2482,7 +2482,7 @@ struct ChargePaletteSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     section(title: "页面重点色",
-                            note: "功率曲线、进度线、选中胶囊、图标和呼吸扫光一起变。",
+                            note: "功率曲线、进度线、选中胶囊、图标和水波浪动画一起变。",
                             value: $accentHex, followOption: false)
                     section(title: "百分比颜色",
                             note: "只管左侧大电量数字和它的倒影，单独设置。",
@@ -2790,14 +2790,14 @@ enum ChargeStage {
 /// 倍率由铺满尺寸决定，偏移 = 342 - 545×倍率（再扣居中
 /// 裁切量），台面前缘精确落到轮底线 342pt，轮胎压在台面
 /// 前缘内侧；车图/百分比位置高度不变。充电/演示时图上叠
-/// 整页呼吸明暗+横扫光带+纵向柔光（v1.4.8 呼吸感保留），
+/// 水波浪波纹扩散（v1.5.27 Yard 定，取代横扫光带），
 /// 未充电静止不重绘省电。
 struct ChargeCurtainBg: View {
     @Environment(\.colorScheme) private var scheme
     var soc: Double?
-    var active: Bool = true  // 充电/演示呼吸扫光；未充电静止
+    var active: Bool = true  // 充电/演示水波浪动画；未充电静止
     var bakedCharging: Bool = false  // S5 烘图取充电图（真充电/演示/已插枪）还是未充电图
-    var accentOverride: Color? = nil  // v1.5.23 页面重点色（呼吸/扫光跟它走），空=默认电蓝
+    var accentOverride: Color? = nil  // v1.5.23 页面重点色（水波浪跟它走），空=默认电蓝
     /// 强调色电蓝（特效选中胶囊/功率卡同色）
     static func accent(scheme: ColorScheme) -> Color {
         // v1.5.22 Yard 定浅色蓝色主题不好看：浅色曲线/文字强调改石墨灰，深色保留电蓝
@@ -2889,45 +2889,52 @@ struct ChargeCurtainBg: View {
                             let core = accentOverride ?? (scheme == .dark
                                 ? Color(red: 64/255, green: 178/255, blue: 1.0)
                                 : Color(red: 34/255, green: 158/255, blue: 1.0))
-                            // 整页呼吸：电蓝柔光透明度 4.5 秒周期明暗交替
-                            let breath = 0.5 + 0.5 * sin(t * 1.4)
+                            // v1.5.27 Yard 定扫光效果不好，改水波浪：
+                            // 柔光波纹从车下地面一圈圈慢慢往外扩散、
+                            // 越扩越淡散去，像水面波浪，不再横扫/纵降。
+                            // 整页只留极弱呼吸明暗垫底，波纹是主角。
+                            let breath = 0.5 + 0.5 * sin(t * 0.9)
                             gc.fill(Path(CGRect(origin: .zero, size: size)),
                                     with: .color(core.opacity(
-                                        (scheme == .dark ? 0.05 : 0.03)
-                                        + (scheme == .dark ? 0.07 : 0.04) * breath)))
-                            // 横扫光带：每 4.5 秒一束光左→右扫过整页
-                            let sweepPhase = (t / 4.5).truncatingRemainder(dividingBy: 1)
-                            let sweepX = -0.25 + 1.5 * sweepPhase
-                            let peak = scheme == .dark ? 0.16 : 0.08
-                            func hStop(_ loc: Double, _ a: Double) -> Gradient.Stop {
-                                .init(color: core.opacity(a),
-                                      location: min(max(loc, 0), 1))
+                                        (scheme == .dark ? 0.03 : 0.02)
+                                        + (scheme == .dark ? 0.04 : 0.02) * breath)))
+                            // 波纹中心在车下地面（轮底线附近），椭圆
+                            // 压扁贴地面透视；4 圈错相，每圈约 7 秒
+                            // 从中心扩到整页宽并渐隐散去，循环不断。
+                            let cx = size.width * 0.56
+                            let cy = size.height * 0.40
+                            let maxR = size.width * 1.05
+                            for i in 0..<4 {
+                                let phase = ((t / 7.0) + Double(i) / 4.0)
+                                    .truncatingRemainder(dividingBy: 1)
+                                // easeOut：先快后慢，散去感
+                                let eased = 1 - pow(1 - phase, 2.2)
+                                let r = 24 + (maxR - 24) * eased
+                                // 透明度：生起渐显、扩散渐隐到零
+                                let fade = sin(min(phase * 1.15, 1) * .pi)
+                                let a = (scheme == .dark ? 0.30 : 0.20) * fade
+                                if a <= 0.004 { continue }
+                                let rect = CGRect(x: cx - r, y: cy - r * 0.34,
+                                                  width: r * 2, height: r * 0.68)
+                                // 双层描边：宽柔光晕 + 细亮波峰
+                                gc.stroke(Path(ellipseIn: rect),
+                                          with: .color(core.opacity(a * 0.45)),
+                                          lineWidth: 14)
+                                gc.stroke(Path(ellipseIn: rect),
+                                          with: .color(core.opacity(a)),
+                                          lineWidth: 2.5)
                             }
-                            gc.fill(Path(CGRect(origin: .zero, size: size)),
-                                    with: .linearGradient(
-                                        Gradient(stops: [
-                                            hStop(sweepX - 0.22, 0),
-                                            hStop(sweepX, peak),
-                                            hStop(sweepX + 0.22, 0)]),
-                                        startPoint: .zero,
-                                        endPoint: CGPoint(x: size.width, y: 0)))
-                            // 纵向柔光缓降：每 6 秒从上往下流过，与横扫错相
-                            let dropPhase = ((t / 6.0) + 0.35)
-                                .truncatingRemainder(dividingBy: 1)
-                            let dropY = -0.3 + 1.6 * dropPhase
-                            let dPeak = scheme == .dark ? 0.12 : 0.06
-                            func vStop(_ loc: Double, _ a: Double) -> Gradient.Stop {
-                                .init(color: core.opacity(a),
-                                      location: min(max(loc, 0), 1))
-                            }
-                            gc.fill(Path(CGRect(origin: .zero, size: size)),
-                                    with: .linearGradient(
-                                        Gradient(stops: [
-                                            vStop(dropY - 0.28, 0),
-                                            vStop(dropY, dPeak),
-                                            vStop(dropY + 0.28, 0)]),
-                                        startPoint: .zero,
-                                        endPoint: CGPoint(x: 0, y: size.height)))
+                            // 中心一团柔光随呼吸明暗，像波源
+                            let glowR = size.width * (0.30 + 0.05 * breath)
+                            gc.fill(Path(ellipseIn: CGRect(
+                                        x: cx - glowR, y: cy - glowR * 0.34,
+                                        width: glowR * 2, height: glowR * 0.68)),
+                                    with: .radialGradient(
+                                        Gradient(colors: [
+                                            core.opacity(scheme == .dark ? 0.14 : 0.08),
+                                            core.opacity(0)]),
+                                        center: CGPoint(x: cx, y: cy),
+                                        startRadius: 0, endRadius: glowR))
                         }
                     }
                 }
@@ -3872,6 +3879,7 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.5.27", "2026-12-21", "光帘充电动画改水波浪、预览绿线对齐修正（Yard 反馈）。问题一：横扫光带加纵向柔光的扫光效果不好。改法：去掉横扫和纵降，改成柔光波纹从车下地面一圈圈慢慢往外扩散、越扩越淡散去，像水波浪；椭圆压扁贴地面透视，4 圈错相、每圈约 7 秒先快后慢扩到整页，中心一团柔光像波源，整页只留极弱呼吸垫底。颜色跟页面重点色走，未充电静止省电。问题二：v1.5.26 预览图绿线没和车模底部对齐。根源：预览脚本忘了软件里烘图整体下移 24pt，车在预览里比软件高 24pt，绿线按软件位置画就错位——软件里百分比底与轮底本来同线，预览已按同几何重出。待实机确认：水波浪扩散散去自然不抢字、深浅色都对、百分比底与轮底平行。"),
         ("v1.5.26", "2026-12-21", "充电百分比字体自然比例、不再扯高（Yard 实机反馈）。问题：数字字体怪、像被扯高。根源：上一版横向压到0.55、纵向0.90，横竖比例失真，字形被拉窄扯高。改法：改用系统窄体字形本身（字体设计即窄）加横竖等比0.78缩放，完全不拉扯变形；百分号同窄体、半高、等宽数字位置固定，右缘仍停在车头左侧不挡车，倒影同等比贴字底。代价如实说：自然比例下字高比车身略矮、字顶低于车顶，字底仍贴地面线——等高、不挡车、自然比例三者不能同时满足，优先自然不怪。待实机确认：数字顺眼不扯高、百分号不压车、倒影对齐。"),
         ("v1.5.25", "2026-12-21", "充电百分比再左收，百分号不挡车。\n字顶齐车顶、字底贴地面线不变。\n倒影贴住字底，88/56/100% 都不压车头。"),
         ("v1.5.24", "2026-12-21", "充电百分比下移贴地、倒影贴住、百分号不再被挤上车（Yard 实机反馈）。问题：左侧百分比与右侧车模不同高、字底悬在地面线上方；百分比与倒影中间隔着一段空、没贴住；数值变大时宽数字把百分号往右挤、压到车图上。改法：一、百分比整体下移 14pt、纵向回至 0.90 接近车高，字底落到轮底/地面线、字顶对齐车顶，与车同一水平面。二、倒影随之下移，遮罩顶部透明段去掉，倒影从字底地面线直接展开、像立在地面上的镜面倒影，不再隔空。三、数字改等宽（monospacedDigit），每个数字占同样宽度，11% 和 88% 百分号都在同一位置、不随数值左右挪；整体横向再收 0.71→0.63 给等宽留位，百分号右缘停在左前轮前。100% 数字缩小百分号固定口径不变。原理：等宽数字宽度与数值无关，百分号位置只由位数决定；倒影间隙来自遮罩顶部透明段，去掉即贴合。待实机确认：百分比与车等高贴地、倒影贴住字底、任意电量百分号不压车、深浅色与两种特效都一样。"),
