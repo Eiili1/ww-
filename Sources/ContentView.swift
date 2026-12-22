@@ -3574,7 +3574,7 @@ struct AcPage: View {
             ZStack(alignment: .topLeading) {
                 cabinView(car)
                     .frame(width: cabinW, height: cabinW * 4 / 3)
-                    .offset(x: w * 0.363, y: -4)
+                    .offset(x: w * 0.402, y: -4)
                 VStack(alignment: .leading, spacing: 8 * k) {
                     Text("设定温度").font(.subheadline).foregroundColor(Theme.ink3)
                     HStack(alignment: .center, spacing: 6) {
@@ -3591,10 +3591,10 @@ struct AcPage: View {
                             Text("\(state.acTemp)°")
                                 .font(.system(size: 64 * k, weight: .bold))
                                 .foregroundColor(Theme.ink.opacity(scheme == .dark ? 0.45 : 0.32))
-                                .scaleEffect(y: -0.55, anchor: .top)
+                                .scaleEffect(y: -0.75, anchor: .top)
                                 .mask(LinearGradient(colors: [.white.opacity(0.85), .clear],
                                                      startPoint: .top, endPoint: .bottom))
-                                .frame(height: 34 * k, alignment: .top)
+                                .frame(height: 48 * k, alignment: .top)
                                 .clipped()
                                 .allowsHitTesting(false)
                         }
