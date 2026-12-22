@@ -3518,7 +3518,7 @@ struct AcPage: View {
                     cabinHeader(car, scale: k)
                     controlCard(car, scale: k)
                         .padding(.horizontal, 16)
-                        .padding(.top, 4 * k)
+                        .padding(.top, 10 * k)
                     Spacer(minLength: 0)
                 } else {
                     Text("暂无数据，点右上角刷新。").foregroundColor(Theme.ink3).padding(.top, 40)
@@ -3576,7 +3576,7 @@ struct AcPage: View {
     private func cabinHeader(_ car: CarState, scale k: CGFloat) -> some View {
         GeometryReader { geo in
             let w = geo.size.width
-            let cabinW = w * 0.48
+            let cabinW = w * 0.44 * k
             ZStack(alignment: .topLeading) {
                 cabinView(car)
                     .frame(width: cabinW, height: cabinW * 4 / 3)
@@ -3585,10 +3585,10 @@ struct AcPage: View {
                     Text("设定温度").font(.subheadline).foregroundColor(Theme.ink3)
                     HStack(alignment: .center, spacing: 6) {
                         // 巨号温度 + 倒影一条缝清晰露出
-                        VStack(alignment: .leading, spacing: 4) {
+                        VStack(alignment: .leading, spacing: -16 * k) {
                             HStack(alignment: .firstTextBaseline, spacing: 2) {
-                                Text("\(state.acTemp)")
-                                    .font(.system(size: 64 * k, weight: .bold))
+                                Text(state.acTempHalf ? "\(state.acTemp).5" : "\(state.acTemp)")
+                                    .font(.system(size: (state.acTempHalf ? 50 : 64) * k, weight: .bold))
                                     .foregroundColor(Theme.ink)
                                     .contentTransition(.numericText())
                                 Text("°C").font(.system(size: 17 * k, weight: .semibold))
@@ -3597,11 +3597,11 @@ struct AcPage: View {
                             // 倒影：旧版锚点在顶部，翻转后倒影落到数字
                             // 上方被裁掉，实机看不见。锚点改 0.35 处，
                             // 倒影顶贴数字底一条缝、长约字高 3/4 渐隐
-                            Text("\(state.acTemp)°")
-                                .font(.system(size: 64 * k, weight: .bold))
+                            Text(state.acTempHalf ? "\(state.acTemp).5°" : "\(state.acTemp)°")
+                                .font(.system(size: (state.acTempHalf ? 50 : 64) * k, weight: .bold))
                                 .foregroundColor(Theme.ink.opacity(scheme == .dark ? 0.55 : 0.45))
                                 .scaleEffect(y: -0.75,
-                                             anchor: UnitPoint(x: 0.5, y: 0.35))
+                                             anchor: UnitPoint(x: 0.5, y: 0.5))
                                 .mask(LinearGradient(colors: [.white, .clear],
                                                      startPoint: .top, endPoint: .bottom))
                                 .frame(height: 40 * k, alignment: .top)
@@ -3646,7 +3646,7 @@ struct AcPage: View {
                 .padding(.leading, 20).padding(.top, 14 * k)
             }
         }
-        .frame(height: 256 * k)
+        .frame(height: 282 * k)
     }
 
     /// 齿轮滚轮：刻度齿+相邻温度上下渐隐，中间选中齿橙色；
@@ -3752,14 +3752,14 @@ struct AcPage: View {
                            diameter: 42 * k,
                            on: car.acOn == true && state.acTemp == 16,
                            color: Color(red: 0.25, green: 0.72, blue: 1)) {
-                    state.acTemp = 16
+                    state.acTemp = 16; state.acTempHalf = false
                     Task { await state.operate(.ac(on: true, temp: 16)) }
                 }
                 circleAcBtn(icon: "sun.max.fill", title: "极速升温", sub: "32℃",
                            diameter: 42 * k,
                            on: car.acOn == true && state.acTemp == 32,
                            color: Color(red: 1, green: 0.55, blue: 0.18)) {
-                    state.acTemp = 32
+                    state.acTemp = 32; state.acTempHalf = false
                     Task { await state.operate(.ac(on: true, temp: 32)) }
                 }
                 circleAcBtn(icon: "heat.waves", title: "前除霜",
@@ -3833,7 +3833,7 @@ struct AcPage: View {
 
     /// 温度步进：空调开着时防抖0.8秒实时下发新温度，不用关开空调
     private func adjustTemp(_ delta: Int) {
-        state.acTemp = min(max(state.acTemp + delta, 16), 32)
+        state.acTemp = min(max(state.acTemp + delta, 16), 32); state.acTempHalf = false
         guard state.car?.acOn == true else { return }
         tempSendTask?.cancel()
         let temp = state.acTemp
@@ -4276,6 +4276,7 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.5.51", "2026-12-22", "空调同步修正。车上手动开空调云端报开就显示开（旧版本机记忆会压掉云端真值）；设定温度接云端真值，27.5 这种半度也显示。温度倒影贴字一条缝；设置卡下移不盖车尾。待实机确认。"),
         ("v1.5.50", "2026-12-22", "空调页布局修正。底部设置区整体缩小，卡底与导航留间隙不重合；座舱图缩小完整显示含车尾不被卡盖；浅色换回浅色座舱图、出风改蓝色看得清，深色出风白色；温度倒影修复（旧版翻转锚点错位被裁掉，实机看不见），一条缝长约字高四分之三；座椅光晕浅色加深、深色保持刚好。待实机确认。"),
         ("v1.5.49", "2026-12-22", "空调页三改。座椅加热/通风去掉描边框、波浪线和圆点，改柔和光晕收小贴合座椅（加热暖橙呼吸、通风冰蓝凉意流动），方向盘环光收小；底部按键改主页同款圆形玻璃钮（关空调/一键降窗大圆钮、极速降温升温前后除霜四圆钮，激活发光描边）；底部卡改充电页同款透明毛玻璃，透出背景光晕与座舱尾部。待实机确认。"),
         ("v1.5.48", "2026-12-22", "空调页一屏修正。整页一屏不滚动、车图缩小、下卡上移压车尾不压后排，说明与导航不重合；部位光收紧贴合轮廓，座椅加热改轮廓暖光+表面热浪、通风改打孔气流点，不再糊成一团；气流改极淡轻柔风带（有风感不浓色）；温度倒影一条缝清晰露出，调温改齿轮刻度滚轮；浅色模式座舱图用深色版。待实机确认。"),

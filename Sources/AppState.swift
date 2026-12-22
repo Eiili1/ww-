@@ -19,6 +19,9 @@ final class AppState: ObservableObject {
     @Published var acTemp = Prefs.acTemp {
         didSet { Prefs.acTemp = acTemp }
     }
+    /// 云端设定温度带 .5（S48 半度）：显示 27.5，指令仍整数下发；
+    /// 本机齿轮调温后清掉，以本机整数值为准。
+    @Published var acTempHalf = false
     /// 舒适档位：先用本机持久化的下发值显示，刷新解析到车辆真值时覆盖。
     /// 以前档位是空调页本地 @State 默认关，重开软件/切页就假显示关。
     @Published var wheelHeatLevel = Prefs.comfortLevel("wheelHeat") {
@@ -40,7 +43,10 @@ final class AppState: ObservableObject {
     /// 刷新后把车辆上报的空调/座椅/方向盘真值同步到界面；
     /// 未上报的项（nil）保留本机下发值，不假装关。
     private func syncComfort(from state: CarState) {
-        if let t = state.acSetTemp { acTemp = min(max(t, 16), 32) }
+        if let t = state.acSetTemp {
+            acTemp = min(max(Int(t), 16), 32)
+            acTempHalf = t - Double(Int(t)) >= 0.4
+        }
         // 舒适指令在途（含失败回滚瞬间）不让刷新覆盖档位
         guard comfortInFlight == 0 else { return }
         if let v = state.wheelHeatLevel { wheelHeatLevel = v }
@@ -732,9 +738,18 @@ final class AppState: ObservableObject {
             // 本机空调下发值持久记忆（v1.5.46）：回执成功后 4 小时内，
             // 云端 S80 旧状态不翻回（实机：车上空调开着 S80 仍报关）。
             // 云端与本机一致时照常；过期后恢复只认云端，防车内手动改后假显。
+            // v1.5.51 修：旧版 4 小时本机值无条件覆盖云端，车上手动
+            // 开空调 S80=1 也被旧的「关」压掉（Yard 原始状态实证）。
+            // 改：云端报开永远以云端为准；本机记忆只挡云端旧「关」
+            // 打回本机刚开的空调；手动刷新明确看真值，直接清记忆。
             let acLocalAt = UserDefaults.standard.double(forKey: "acLocalAt")
-            if acLocalAt > 0, Date().timeIntervalSince1970 - acLocalAt < 4 * 3600 {
-                state.acOn = UserDefaults.standard.bool(forKey: "acLocalValue")
+            if manual || !silent {
+                UserDefaults.standard.removeObject(forKey: "acLocalAt")
+            } else if acLocalAt > 0,
+                      Date().timeIntervalSince1970 - acLocalAt < 4 * 3600,
+                      state.acOn == false,
+                      UserDefaults.standard.bool(forKey: "acLocalValue") {
+                state.acOn = true
             }
             applyControlGuards(to: &state, manual: manual || !silent)
             if let g = chargeLimitGuard {

@@ -261,11 +261,11 @@ enum ArcApi {
     // 请求里（2026-12-20 深查：探针分段请求能探到、解析和动画也
     // 都对，但日常码表漏了这几个，刷新永远拿不到，车模门不开；
     // 兜底核心键故意不加，完整键被服务端拒绝时仍能退回核心键）。
-    static let stateKeys = "gps,kmTotal,limitedDriving,current,chargingleft,soc,insideTemperature,outsideTemperature,chrgDchaPwrDisp,chrgDmPwr,chargingPower,batteryVoltage,packVoltage,totalVoltage,hvVoltage,battVolt,chrgVoltage,voltage,minBatteryTemp,battTemp,vehSpd,status.S3,status.S4,status.S39,status.S42,status.S43,status.S44,status.S46,status.S47,status.S49,status.S50,status.S51,status.S52,status.S67,status.S74,status.S75,status.S76,status.S77,status.S80,status.S89,status.S105,status.S109,status.S112,status.S116,status.S128,status.statusDataSendTime"
+    static let stateKeys = "gps,kmTotal,limitedDriving,current,chargingleft,soc,insideTemperature,outsideTemperature,chrgDchaPwrDisp,chrgDmPwr,chargingPower,batteryVoltage,packVoltage,totalVoltage,hvVoltage,battVolt,chrgVoltage,voltage,minBatteryTemp,battTemp,vehSpd,status.S3,status.S4,status.S39,status.S42,status.S43,status.S44,status.S46,status.S47,status.S48,status.S49,status.S50,status.S51,status.S52,status.S67,status.S74,status.S75,status.S76,status.S77,status.S80,status.S89,status.S105,status.S109,status.S112,status.S116,status.S128,status.statusDataSendTime"
 
     /// 兜底核心键：旧代码/安卓版同款、长期验证可用。完整键被服务端
     /// 拒绝时退到这套，至少电量/续航/锁车/位置能刷出来。
-    static let coreStateKeys = "gps,kmTotal,limitedDriving,current,chargingleft,soc,insideTemperature,outsideTemperature,chrgDchaPwrDisp,chrgDmPwr,vehSpd,status.S3,status.S4,status.S47,status.S49,status.S50,status.S51,status.S52,status.S67,status.S80,status.S89,status.S105,status.S109,status.S112,status.S116,status.S128,status.statusDataSendTime"
+    static let coreStateKeys = "gps,kmTotal,limitedDriving,current,chargingleft,soc,insideTemperature,outsideTemperature,chrgDchaPwrDisp,chrgDmPwr,vehSpd,status.S3,status.S4,status.S47,status.S48,status.S49,status.S50,status.S51,status.S52,status.S67,status.S80,status.S89,status.S105,status.S109,status.S112,status.S116,status.S128,status.statusDataSendTime"
 
     static func carState(vin: String, token: String) async throws -> ApiResult {
         var tk = token

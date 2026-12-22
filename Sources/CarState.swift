@@ -24,7 +24,7 @@ struct CarState: Codable {
     /// 云端空调码 S80 原始值（原始状态页明示核码用）
     var acS80: String?
     /// 空调设定温度/舒适档位真值（服务端上报时才有，nil=未上报，不覆盖本机值）
-    var acSetTemp: Int?
+    var acSetTemp: Double?
     var wheelHeatLevel: Int?
     var seatHeatDriver: Int?
     var seatHeatPassenger: Int?
@@ -233,11 +233,15 @@ struct CarState: Codable {
             }
             return nil
         }
-        if let t = num(["acSetTemp", "targetTemperature", "setTemperature",
-                        "airConditionTemp", "hvacTemp", "acTemperature",
-                        "targetTemp", "setTemp"]),
+        // 设定温度真值 S48（2026-12-22 Yard 原始状态实证：车上 27.5℃
+        // 时 S48=27.5，半度步进）；具名字段兜底。旧版没请求 S48，
+        // 界面只能显示本机下发值、与车上对不上。
+        if let t = anyDouble(deepFind(json, keys: ["S48"]))
+            ?? num(["acSetTemp", "targetTemperature", "setTemperature",
+                    "airConditionTemp", "hvacTemp", "acTemperature",
+                    "targetTemp", "setTemp"]),
            t >= 16, t <= 33 {
-            s.acSetTemp = Int(t.rounded())
+            s.acSetTemp = t
         }
         s.wheelHeatLevel = namedLevel(["wheelHeat", "wheelHeatLevel",
             "steeringWheelHeat", "steeringWheelHeatLevel", "futureWheelHeat"])
