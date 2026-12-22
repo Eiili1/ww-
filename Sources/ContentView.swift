@@ -4605,7 +4605,7 @@ struct MorePage: View {
     @State private var confirmTrunk = false
     @AppStorage("homeAutoRefresh") private var autoRefresh = true  // 主页自动刷新开关（原在主页顶部，Yard 2026-12-19 移到这里）
     @AppStorage("preWakeOnOpen") private var preWake = false  // 打开软件提前唤醒（v1.5.54，默认关）
-    @AppStorage("acStyle") private var acStyle = 0  // 空调页样式 0=座舱版（默认）1=经典版
+    @State private var showPreWakeInfo = false
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 16) {
@@ -4698,10 +4698,18 @@ struct MorePage: View {
                             .frame(width: 36, height: 36)
                             .liquidGlass(cornerRadius: 10, tint: Theme.mint.opacity(0.16))
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("打开软件提前唤醒").font(.body)
-                                .foregroundColor(Theme.ink)
-                            Text(preWake ? "已开：已锁时打开软件先唤醒车，解锁/开空调更快"
-                                         : "已关：休眠后解锁/开空调要等车辆唤醒")
+                            HStack(spacing: 5) {
+                                Text("打开软件提前唤醒").font(.body)
+                                    .foregroundColor(Theme.ink)
+                                Button { showPreWakeInfo = true } label: {
+                                    Image(systemName: "exclamationmark.circle")
+                                        .font(.system(size: 15))
+                                        .foregroundColor(Theme.ink3)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("预唤醒功能介绍")
+                            }
+                            Text(preWake ? "已开 · 解锁更快" : "已关 · 默认关")
                                 .font(.caption2).foregroundColor(Theme.ink3)
                                 .lineLimit(1)
                         }
@@ -4711,6 +4719,11 @@ struct MorePage: View {
                             .tint(Theme.mint)
                             .accessibilityLabel("打开软件提前唤醒开关")
                     }.padding(.vertical, 10)
+                    .alert("打开软件提前唤醒", isPresented: $showPreWakeInfo) {
+                        Button("知道了", role: .cancel) {}
+                    } message: {
+                        Text("原理：车已锁时，打开软件会静默重发一次锁车，提前把车辆 TBOX 唤醒，之后点解锁、开空调不用再等休眠唤醒。\n\n代价：每次打开多发一次指令，多耗一点电瓶。\n\n防误锁：已解锁、状态不明时绝不发送，不会把车锁上。默认关，自己决定开不开。")
+                    }
                     menuDivider()
                     MenuLink(icon: "gearshape.fill", title: "外观与关于", note: "") {
                         SettingsPage()
@@ -4765,7 +4778,7 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
-        ("v1.5.56", "2026-12-22", "空调样式切换挪右上角+卡片不压导航。问题：样式切换放在「更多→设置」里不顺手，空调页底部卡与导航栏重合。改法：切换钮挪到空调页右上角刷新旁（座舱版显「经典」、经典版显「座舱」，点一下互切记住），更多设置移除该项；座舱版整体缩放压缩、卡片上移，卡底与导航留间隙一屏不滚动，经典版底部留白同样不压导航。待实机确认：右上角切换两版都好点、卡底不压导航。"),
+        ("v1.5.56", "2026-12-22", "空调样式切换挪右上角+卡片不压导航。问题：样式切换放在「更多→设置」里不顺手，空调页底部卡与导航栏重合。改法：切换钮挪到空调页右上角刷新旁（座舱版显「经典」、经典版显「座舱」，点一下互切记住），更多设置移除该项；座舱版整体缩放压缩、卡片上移，卡底与导航留间隙一屏不滚动，经典版底部留白同样不压导航。待实机确认：右上角切换两版都好点、卡底不压导航。预唤醒行副标题改短，旁加感叹号点开看功能介绍。"),
         ("v1.5.55", "2026-12-22", "空调页双样式+预唤醒开关。空调页保留旧样式可切换（同主页双样式）：默认座舱图版，「更多→设置→空调页样式」可切经典版（v1.5.45 前旧样式原样恢复，温度/座椅/方向盘/除霜/降窗全功能保留），选择记住。预唤醒：问题是锁车休眠后解锁/开空调要等车辆唤醒最长约十秒；「更多→设置」加「打开软件提前唤醒」开关默认关，开启后冷启动/回前台确认云端已锁时静默重发一次锁车提前唤醒（已锁再锁无状态变化不会误锁；已解锁/状态不明/刷新失败/行驶中绝不发；同次前台只发一次，不弹提示不改显示）。代价：每次打开多一次指令、多耗一点电瓶。待实机确认：两样式切换记住、经典版功能全正常；开预唤醒后休眠打开软件等几秒再解锁变快、已解锁打开软件不被锁。"),
         ("v1.5.54", "2026-12-22", "预唤醒开关。问题：锁车休眠后解锁/开空调要等车辆唤醒，最长约十秒。改法：「更多→设置」加「打开软件提前唤醒」开关，默认关；开启后冷启动/回前台刷新确认云端已锁时，静默重发一次锁车把车提前唤醒，随后点解锁/开空调不用再等。原理：已锁再锁没有状态变化、不会误锁，指令本身走短信唤醒通道把 TBOX 叫醒；已解锁、状态不明、刷新失败、行驶中绝不发，同次前台只发一次，不弹提示不改显示。代价：每次打开多一次指令、多耗一点电瓶，所以默认关、自己决定开不开。待实机确认：休眠后打开软件等几秒再解锁明显变快、已解锁时打开软件不会被锁上。"),
         ("v1.5.53", "2026-12-22", "预约备车快捷指令。新增「预约备车」动作：温度+主副驾座椅加热/通风+方向盘档位一次设好（0=不调整），串行下发逐条等回执，失败明确报哪项；配合快捷指令个人自动化可每天定点自动备车，锁屏免确认。待实机确认。"),
