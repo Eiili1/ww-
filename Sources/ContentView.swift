@@ -3535,20 +3535,20 @@ struct AcCabinPage: View {
     var body: some View {
         // 一屏布局禁用滚动：内容按屏高自适应，车图/温度不被挤到顶部
         GeometryReader { geo in
-            let k = min(1, max(0.82, geo.size.height / 760))
+            let k = min(0.94, max(0.76, geo.size.height / 840))
             VStack(alignment: .leading, spacing: 0) {
                 if let car = state.car {
                     cabinHeader(car, scale: k)
                     controlCard(car, scale: k)
                         .padding(.horizontal, 16)
-                        .padding(.top, 10 * k)
+                        .padding(.top, 6 * k)
                     Spacer(minLength: 0)
                 } else {
                     Text("暂无数据，点右上角刷新。").foregroundColor(Theme.ink3).padding(.top, 40)
                     Spacer(minLength: 0)
                 }
             }
-            .padding(.bottom, 92)
+            .padding(.bottom, 104)
             .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
         }
         .background {
@@ -3573,6 +3573,7 @@ struct AcCabinPage: View {
         .navigationTitle("空调")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            ToolbarItem(placement: .topBarTrailing) { AcStyleToggle() }
             ToolbarItem(placement: .topBarTrailing) {
                 Button { Task { await state.refresh() } } label: {
                     Image(systemName: "arrow.clockwise")
@@ -3686,7 +3687,7 @@ struct AcCabinPage: View {
                 .padding(.leading, 20).padding(.top, 14 * k)
             }
         }
-        .frame(height: 282 * k)
+        .frame(height: 256 * k)
     }
 
     /// 齿轮滚轮：刻度齿+相邻温度上下渐隐，中间选中齿橙色；
@@ -3777,26 +3778,26 @@ struct AcCabinPage: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 12) {
                 circleAcBtn(icon: "power", title: car.acOn == true ? "关空调" : "开空调",
-                            sub: "", diameter: 52 * k,
+                            sub: "", diameter: 48 * k,
                             on: car.acOn == true, color: Theme.mint) {
                     Task { await state.operate(.ac(on: !(car.acOn ?? false), temp: state.acTemp)) }
                 }
                 circleAcBtn(icon: "macwindow", title: car.windowOpen == true ? "关窗" : "一键降窗",
-                            sub: "", diameter: 52 * k,
+                            sub: "", diameter: 48 * k,
                             on: car.windowOpen == true, color: Theme.mint) {
                     Task { await state.operate(.window(open: !(car.windowOpen ?? false))) }
                 }
             }
             HStack(spacing: 10) {
                 circleAcBtn(icon: "snowflake", title: "极速降温", sub: "16℃",
-                           diameter: 42 * k,
+                           diameter: 38 * k,
                            on: car.acOn == true && state.acTemp == 16,
                            color: Color(red: 0.25, green: 0.72, blue: 1)) {
                     state.acTemp = 16; state.acTempHalf = false
                     Task { await state.operate(.ac(on: true, temp: 16)) }
                 }
                 circleAcBtn(icon: "sun.max.fill", title: "极速升温", sub: "32℃",
-                           diameter: 42 * k,
+                           diameter: 38 * k,
                            on: car.acOn == true && state.acTemp == 32,
                            color: Color(red: 1, green: 0.55, blue: 0.18)) {
                     state.acTemp = 32; state.acTempHalf = false
@@ -3805,14 +3806,14 @@ struct AcCabinPage: View {
                 circleAcBtn(icon: "heat.waves", title: "前除霜",
                            sub: defrostSending.contains("front") ? "执行中…"
                                : (frontDefrostOn ? "已开" : "已关"),
-                           diameter: 42 * k,
+                           diameter: 38 * k,
                            on: frontDefrostOn, color: Color(red: 1, green: 0.55, blue: 0.18)) {
                     toggleDefrost(front: true)
                 }
                 circleAcBtn(icon: "rectangle.on.rectangle", title: "后除霜",
                            sub: defrostSending.contains("rear") ? "执行中…"
                                : (rearDefrostOn ? "已开" : "已关"),
-                           diameter: 42 * k,
+                           diameter: 38 * k,
                            on: rearDefrostOn, color: Color(red: 1, green: 0.55, blue: 0.18)) {
                     toggleDefrost(front: false)
                 }
@@ -4062,6 +4063,21 @@ struct AcCabinPage: View {
 /// 空调页双样式（v1.5.55 Yard 定，同主页双样式口径）：默认座舱图版，
 /// 经典版为 v1.5.45 前旧样式原样恢复（温度/座椅/方向盘/按钮全功能），
 /// 「更多→设置」切换并记住选择。
+/// 空调样式切换钮（右上角，座舱/经典两版共用，点一下互切并记住）
+struct AcStyleToggle: View {
+    @AppStorage("acStyle") private var acStyle = 0
+    var body: some View {
+        Button {
+            UISelectionFeedbackGenerator().selectionChanged()
+            withAnimation(.easeInOut(duration: 0.25)) { acStyle = acStyle == 1 ? 0 : 1 }
+        } label: {
+            Text(acStyle == 1 ? "座舱" : "经典")
+                .font(.system(size: 13, weight: .semibold))
+        }
+        .accessibilityLabel("切换空调页样式，当前\(acStyle == 1 ? "经典版" : "座舱版")")
+    }
+}
+
 struct AcPage: View {
     @AppStorage("acStyle") private var acStyle = 0  // 0=座舱版（默认）1=经典版
     var body: some View {
@@ -4102,7 +4118,7 @@ struct AcClassicPage: View {
                 } else {
                     Text("暂无数据，下拉刷新。").foregroundColor(Theme.ink3).padding(.top, 40)
                 }
-            }.padding(.horizontal, 16).padding(.vertical, 12)
+            }.padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 104)
         }
         .background {
             // 整页动画：空调真开时整页气流背景（同充电页整页光影口径），
@@ -4121,6 +4137,7 @@ struct AcClassicPage: View {
         .navigationTitle("空调")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            ToolbarItem(placement: .topBarTrailing) { AcStyleToggle() }
             ToolbarItem(placement: .topBarTrailing) {
                 Button { Task { await state.refresh() } } label: {
                     Image(systemName: "arrow.clockwise")
@@ -4695,29 +4712,6 @@ struct MorePage: View {
                             .accessibilityLabel("打开软件提前唤醒开关")
                     }.padding(.vertical, 10)
                     menuDivider()
-                    HStack(spacing: 12) {
-                        Image(systemName: "fan.fill")
-                            .font(.system(size: 16))
-                            .foregroundColor(Theme.mint)
-                            .frame(width: 36, height: 36)
-                            .liquidGlass(cornerRadius: 10, tint: Theme.mint.opacity(0.16))
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("空调页样式").font(.body)
-                                .foregroundColor(Theme.ink)
-                            Text(acStyle == 1 ? "经典版（旧样式）" : "座舱版（默认）")
-                                .font(.caption2).foregroundColor(Theme.ink3)
-                                .lineLimit(1)
-                        }
-                        Spacer()
-                        Picker("", selection: $acStyle) {
-                            Text("座舱").tag(0)
-                            Text("经典").tag(1)
-                        }
-                        .pickerStyle(.segmented)
-                        .frame(width: 110)
-                        .accessibilityLabel("空调页样式切换")
-                    }.padding(.vertical, 10)
-                    menuDivider()
                     MenuLink(icon: "gearshape.fill", title: "外观与关于", note: "") {
                         SettingsPage()
                     }
@@ -4771,6 +4765,7 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.5.56", "2026-12-22", "空调样式切换挪右上角+卡片不压导航。问题：样式切换放在「更多→设置」里不顺手，空调页底部卡与导航栏重合。改法：切换钮挪到空调页右上角刷新旁（座舱版显「经典」、经典版显「座舱」，点一下互切记住），更多设置移除该项；座舱版整体缩放压缩、卡片上移，卡底与导航留间隙一屏不滚动，经典版底部留白同样不压导航。待实机确认：右上角切换两版都好点、卡底不压导航。"),
         ("v1.5.55", "2026-12-22", "空调页双样式+预唤醒开关。空调页保留旧样式可切换（同主页双样式）：默认座舱图版，「更多→设置→空调页样式」可切经典版（v1.5.45 前旧样式原样恢复，温度/座椅/方向盘/除霜/降窗全功能保留），选择记住。预唤醒：问题是锁车休眠后解锁/开空调要等车辆唤醒最长约十秒；「更多→设置」加「打开软件提前唤醒」开关默认关，开启后冷启动/回前台确认云端已锁时静默重发一次锁车提前唤醒（已锁再锁无状态变化不会误锁；已解锁/状态不明/刷新失败/行驶中绝不发；同次前台只发一次，不弹提示不改显示）。代价：每次打开多一次指令、多耗一点电瓶。待实机确认：两样式切换记住、经典版功能全正常；开预唤醒后休眠打开软件等几秒再解锁变快、已解锁打开软件不被锁。"),
         ("v1.5.54", "2026-12-22", "预唤醒开关。问题：锁车休眠后解锁/开空调要等车辆唤醒，最长约十秒。改法：「更多→设置」加「打开软件提前唤醒」开关，默认关；开启后冷启动/回前台刷新确认云端已锁时，静默重发一次锁车把车提前唤醒，随后点解锁/开空调不用再等。原理：已锁再锁没有状态变化、不会误锁，指令本身走短信唤醒通道把 TBOX 叫醒；已解锁、状态不明、刷新失败、行驶中绝不发，同次前台只发一次，不弹提示不改显示。代价：每次打开多一次指令、多耗一点电瓶，所以默认关、自己决定开不开。待实机确认：休眠后打开软件等几秒再解锁明显变快、已解锁时打开软件不会被锁上。"),
         ("v1.5.53", "2026-12-22", "预约备车快捷指令。新增「预约备车」动作：温度+主副驾座椅加热/通风+方向盘档位一次设好（0=不调整），串行下发逐条等回执，失败明确报哪项；配合快捷指令个人自动化可每天定点自动备车，锁屏免确认。待实机确认。"),
