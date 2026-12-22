@@ -3346,9 +3346,11 @@ struct AcPageBg: View {
     }
 }
 
-/// 座舱气流轻柔风带：每侧 3 车道宽而极淡的风带大模糊，
-/// 纸巾起伏+涌动推进，颜色极淡（制热极淡暖/制冷极淡蓝），
-/// 宁可含蓄不要浓。只在空调真开时由调用方显示。
+/// 座舱气流楔形扇形雾气（抖音教程定版）：出风口窄、末端宽的
+/// 半透明扇形雾带，中心稍亮带丝带状条纹，边缘羽化；动画是气流
+/// 在固定范围内原地丝带摆动+翻涌循环，不变长。颜色极淡
+/// （制热微暖白橙/制冷微蓝白），透明度低不像毒气。
+/// 只在空调真开时由调用方显示。
 struct CabinAirflow: View {
     var heating: Bool
     @Environment(\.colorScheme) private var scheme
@@ -3357,53 +3359,70 @@ struct CabinAirflow: View {
             Canvas { gc, size in
                 let t = ctx.date.timeIntervalSinceReferenceDate
                 let color = heating
-                    ? Color(red: 1.0, green: 0.74, blue: 0.48)
-                    : Color(red: 0.58, green: 0.80, blue: 1.0)
-                // (出风口x, 出风口y, 座椅x, 座椅y) 相对坐标，与座舱锚点一致
-                let vents = [(0.295, 0.334, 0.376, 0.473), (0.718, 0.334, 0.631, 0.473)]
+                    ? Color(red: 1.0, green: 0.82, blue: 0.62)
+                    : Color(red: 0.72, green: 0.88, blue: 1.0)
+                let vents = [(0.295, 0.334, 0.376, 0.500), (0.718, 0.334, 0.631, 0.500)]
                 for (vi, v) in vents.enumerated() {
-                    let p0 = CGPoint(x: size.width * v.0, y: size.height * v.1)
-                    let p2 = CGPoint(x: size.width * v.2, y: size.height * v.3)
+                    let apex = CGPoint(x: size.width * v.0, y: size.height * v.1)
+                    let endC = CGPoint(x: size.width * v.2, y: size.height * v.3)
                     let dir: CGFloat = vi == 0 ? -1 : 1
-                    let p1 = CGPoint(x: (p0.x + p2.x) / 2 + dir * 9,
-                                     y: (p0.y + p2.y) / 2)
-                    for lane in 0..<3 {
-                        let laneOff = CGFloat(lane - 1) * 11
-                        let steps = 28
-                        var prev: CGPoint? = nil
+                    // 楔形雾带本体：多层扇形叠加，边缘羽化靠整层模糊
+                    for layer in 0..<3 {
+                        let spread = CGFloat(0.16 + 0.10 * Double(layer)) * size.width
+                        var wedge = Path()
+                        wedge.move(to: apex)
+                        wedge.addQuadCurve(
+                            to: CGPoint(x: endC.x + spread, y: endC.y),
+                            control: CGPoint(x: (apex.x + endC.x) / 2 + spread * 0.55,
+                                             y: (apex.y + endC.y) / 2))
+                        wedge.addQuadCurve(
+                            to: CGPoint(x: endC.x - spread, y: endC.y),
+                            control: CGPoint(x: endC.x, y: endC.y + size.height * 0.035))
+                        wedge.addQuadCurve(
+                            to: apex,
+                            control: CGPoint(x: (apex.x + endC.x) / 2 - spread * 0.55,
+                                             y: (apex.y + endC.y) / 2))
+                        let alpha = (scheme == .dark ? 0.055 : 0.05)
+                            * (1 - Double(layer) * 0.22)
+                        gc.fill(wedge, with: .linearGradient(
+                            Gradient(colors: [color.opacity(alpha * 1.6),
+                                              color.opacity(alpha),
+                                              .clear]),
+                            startPoint: apex, endPoint: endC))
+                    }
+                    // 内部丝带条纹：固定范围原地摆动+翻涌，不变长
+                    for stripe in 0..<5 {
+                        let frac = Double(stripe) / 4 - 0.5   // -0.5...0.5
+                        var path = Path()
+                        let steps = 26
                         for k in 0...steps {
                             let u = Double(k) / Double(steps)
-                            let a = (1 - u) * (1 - u), b = 2 * (1 - u) * u, c = u * u
-                            var x = a * p0.x + b * p1.x + c * p2.x
-                            let y = a * p0.y + b * p1.y + c * p2.y
-                            // 车道向尾部展开 + 纸巾起伏（振幅两端收零）
-                            x += laneOff * CGFloat(0.35 + 0.65 * u)
-                            x += CGFloat(3.7 * sin(u * 7.2 - t * 2.1
-                                                   + Double(lane) * 1.15)
-                                         * sin(.pi * u))
-                            let pt = CGPoint(x: x, y: y)
-                            if let prev {
-                                // 涌动：一股稍浓的风 3 秒走完一程
-                                let surge = 0.55 + 0.45 * sin(
-                                    .pi * 2 * (u - t / 3.0))
-                                let envelope = pow(sin(.pi * u), 0.8)
-                                let peak = scheme == .dark ? 0.16 : 0.14
-                                let alpha = peak * envelope * surge
-                                var seg = Path()
-                                seg.move(to: prev); seg.addLine(to: pt)
-                                gc.stroke(seg,
-                                          with: .color(color.opacity(alpha)),
-                                          style: StrokeStyle(
-                                            lineWidth: (15 + 7 * u) * 0.62,
-                                            lineCap: .round))
-                            }
-                            prev = pt
+                            let cx = apex.x + (endC.x - apex.x) * u
+                            let cy = apex.y + (endC.y - apex.y) * u
+                            let halfW = (0.015 + 0.20 * u) * size.width
+                            let sway = 4.5 * sin(u * 6.0 - t * 1.7
+                                                 + Double(stripe) * 1.25
+                                                 + Double(vi) * 2.0) * sin(.pi * u)
+                            let churn = 2.2 * sin(u * 11.0 + t * 2.3
+                                                  + Double(stripe) * 2.1) * u
+                            let x = cx + CGFloat(frac) * halfW
+                                + dir * CGFloat(sway + churn) * 0.4
+                                + CGFloat(sway)
+                            if k == 0 { path.move(to: CGPoint(x: x, y: cy)) }
+                            else { path.addLine(to: CGPoint(x: x, y: cy)) }
                         }
+                        let centerBoost = 1 - abs(frac) * 1.1
+                        let alpha = (scheme == .dark ? 0.13 : 0.11) * centerBoost
+                        gc.stroke(path, with: .linearGradient(
+                            Gradient(colors: [.clear, color.opacity(alpha), .clear]),
+                            startPoint: apex, endPoint: endC),
+                            style: StrokeStyle(lineWidth: 5.5 - abs(frac) * 4,
+                                               lineCap: .round))
                     }
                 }
             }
         }
-        .blur(radius: 3)
+        .blur(radius: 4)
         .blendMode(scheme == .dark ? .plusLighter : .normal)
         .allowsHitTesting(false)
     }
