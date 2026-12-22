@@ -3520,7 +3520,9 @@ struct AcCabinPage: View {
     @Environment(\.colorScheme) private var scheme
     @State private var seatSide = 1
     @State private var tempDragBase = 24
-    @State private var wheelPos: Double = -1  // 滚轮连续位置（-1=跟随设定温度）   // 温度上下拖动调温的起始值   // 1=主驾 2=副驾，只展开当前一侧的加热/通风
+    @State private var wheelPos: Double = -1  // 滚轮连续位置（-1=跟随设定温度）
+    @State private var wheelHapticTemp = -1   // 上次哒哒震动的整数度
+    @State private var wheelDragging = false
     @State private var liveTask: Task<Void, Never>?      // 空调页实时刷新轮询
     @State private var tempSendTask: Task<Void, Never>?  // 温度步进防抖下发
     // 前/后除霜本机下发值（云端车况暂无除霜状态字段回读，
@@ -3667,7 +3669,7 @@ struct AcCabinPage: View {
                     Text("上下滚动滚轮调温").font(.caption2).foregroundColor(Theme.ink3)
                 }
                 .frame(width: col)
-                .padding(.top, 34 * k)
+                .padding(.top, 10 * k)
                 // 右 1/3：座舱
                 cabinView(car)
                     .frame(width: col - 12, height: (col - 12) * 4 / 3)
@@ -3684,31 +3686,27 @@ struct AcCabinPage: View {
     private func tempWheel(scale k: CGFloat, width col: CGFloat) -> some View {
         let pos = wheelPos >= 0 ? wheelPos
             : Double(state.acTemp) + (state.acTempHalf ? 0.5 : 0)
-        let spacing = 30 * k
+        // 间距放长（30→42）：五个数整体拉长、不挤（Yard 实测反馈）
+        let spacing = 42 * k
         return ZStack {
-            Ellipse().stroke(Theme.ink3.opacity(0.28), lineWidth: 1)
-                .frame(width: col * 0.80, height: 124 * k)
-            Ellipse().stroke(Theme.ink3.opacity(0.14), lineWidth: 1)
-                .frame(width: col * 0.62, height: 124 * k)
-            // 中心指示
+            // 无圆圈轮廓（预览椭圆不进实机，Yard 实测难看已去掉），
+            // 只留中心小指示箭头
             HStack(spacing: 0) {
-                Rectangle().fill(Color(red: 0.98, green: 0.48, blue: 0.10))
-                    .frame(width: 16 * k, height: 2.4)
                 Image(systemName: "arrowtriangle.right.fill")
-                    .font(.system(size: 8 * k))
+                    .font(.system(size: 9 * k))
                     .foregroundColor(Color(red: 0.98, green: 0.48, blue: 0.10))
                 Spacer()
-                Rectangle().fill(Color(red: 0.98, green: 0.48, blue: 0.10).opacity(0.6))
-                    .frame(width: 16 * k, height: 2)
             }
-            .frame(width: col * 0.80)
-            ForEach(Int(pos.rounded()) - 2...Int(pos.rounded()) + 2, id: \.self) { temp in
+            .frame(width: col * 0.86)
+            // 全量程常驻渲染（16~32 稳定 id），位置随 pos 连续移动，
+            // 不因跨度换批重建而跳帧；只露中心五个数层次，其余透明。
+            ForEach(16...32, id: \.self) { temp in
                 let rel = Double(temp) - pos
                 let a = abs(rel)
-                // 圆柱投影：边缘间距压缩
-                let y = CGFloat(sin(rel * 0.62) / sin(0.62)) * spacing
-                let opacity = max(0.10, 1 - a * 0.44)
-                let size = (27 - a * 5.5) * k
+                // 圆柱投影：边缘间距压缩、渐淡若隐若现
+                let y = CGFloat(sin(rel * 0.55) / sin(0.55)) * spacing
+                let opacity = a <= 2.5 ? max(0.08, 1 - a * 0.42) : 0
+                let size = max(15, 28 - a * 5.5) * k
                 HStack(spacing: 6 * k) {
                     Rectangle()
                         .fill(Theme.ink3.opacity(opacity * 0.7))
@@ -3722,37 +3720,58 @@ struct AcCabinPage: View {
                         .opacity(opacity)
                 }
                 .offset(y: -y)
-                .opacity(temp < 16 || temp > 32 ? 0.15 : 1)
+                .opacity(opacity > 0 ? 1 : 0)
+                .allowsHitTesting(false)
             }
         }
-        .frame(width: col, height: 132 * k)
+        .frame(width: col, height: 190 * k)
         .contentShape(Rectangle())
-        .gesture(DragGesture(minimumDistance: 4)
+        .gesture(DragGesture(minimumDistance: 0)
             .onChanged { v in
+                if !wheelDragging {
+                    wheelDragging = true
+                    tempDragBase = state.acTemp
+                    wheelHapticTemp = state.acTemp
+                    UIImpactFeedbackGenerator(style: .medium).prepare()
+                    UISelectionFeedbackGenerator().prepare()
+                }
+                // 连续跟手：位置直接随手指，无动画无步进
                 let base = Double(tempDragBase)
+                    + (state.acTempHalf && tempDragBase == state.acTemp ? 0.5 : 0)
                 let p = min(max(base - Double(v.translation.height) / Double(spacing), 16), 32)
                 wheelPos = p
                 let target = Int(p.rounded())
-                if target != state.acTemp {
+                if target != wheelHapticTemp {
+                    // 哒哒感：每跨 1 度 medium 触感 + selection 双震
+                    wheelHapticTemp = target
+                    let impact = UIImpactFeedbackGenerator(style: .medium)
+                    impact.prepare(); impact.impactOccurred(intensity: 0.9)
                     UISelectionFeedbackGenerator().selectionChanged()
+                }
+                if target != state.acTemp {
                     adjustTemp(target - state.acTemp)
                 }
             }
             .onEnded { v in
-                // 惯性：按预测落点吸附整数度
+                wheelDragging = false
+                // 惯性：按速度预测落点，弹簧吸附整数度
                 let base = Double(tempDragBase)
                 let predicted = base - Double(v.predictedEndTranslation.height) / Double(spacing)
                 let target = min(max(Int(predicted.rounded()), 16), 32)
-                withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
+                withAnimation(.spring(response: 0.42, dampingFraction: 0.78)) {
                     wheelPos = Double(target)
                 }
+                if target != wheelHapticTemp {
+                    wheelHapticTemp = target
+                    let impact = UIImpactFeedbackGenerator(style: .medium)
+                    impact.prepare(); impact.impactOccurred(intensity: 0.9)
+                }
                 if target != state.acTemp {
-                    UISelectionFeedbackGenerator().selectionChanged()
                     adjustTemp(target - state.acTemp)
                 }
                 tempDragBase = target
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
-                    if wheelPos == Double(target) { wheelPos = -1 }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                    if !wheelDragging && wheelPos == Double(target) { wheelPos = -1 }
                 }
             })
         .onAppear { tempDragBase = state.acTemp }
@@ -4824,6 +4843,7 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.5.60", "2026-12-22", "空调滚轮丝滑修正。问题：滚轮周围圆圈轮廓难看、滚动不丝滑、没有哒哒感、数字间距太近。改法：去掉圆圈轮廓只留中心指示；全量程常驻渲染位置连续跟手、松手惯性弹簧吸附；每跨1度medium触感加selection双震哒哒感；数字间距30→42整体放长，五个数层次保留。待实机确认。"),
         ("v1.5.59", "2026-12-22", "空调页三等份滚轮调温。左温度大数字加倒影、中竖向圆盘滚轮、右座舱各占三分之一；滚轮五个数中心最深、上下渐淡若隐若现，间距拉开、高度与温度齐平；拖动连续滚动、松手惯性吸附整数度、跨度震动刻度，边缘圆柱淡出。温度数字加大。经典版不变。待实机确认。"),
         ("v1.5.58", "2026-12-22", "座椅/方向盘档位云端同步。问题：车机手动开座椅/方向盘加热，软件刷新仍显示关。探针五组对照找到真值码：S51 主驾加热、S49 副驾加热、S52 主驾通风、S50 副驾通风（1-3 档、4 关），S84 方向盘加热开关。改法：刷新时云端档位覆盖本机显示，座舱光晕与滑杆同步；云端缺失保留本机值；方向盘云端只报开关，开时至少显示 1 档、本机更高档保留。顺带修正 S49-S52 旧版误当门锁兜底，锁判断只看 S4/S3。待实机确认：车机手动开各档刷新跟随。"),
         ("v1.5.57", "2026-12-22", "授权加固。校验点分散到充电页/空调页/3D 入口，进入时复查激活状态，未激活/过期/被停用拦回激活页；冷启动与回前台定期复查停用名单（拉不到静默放行不误锁，作者码不受停用名单影响）；朋友码默认有效期缩短为 30 天（生成时可改）。原理：多处独立复查，改包要逐处删，停用能更快生效。待实机确认：正常激活用户各页进入无感。"),
