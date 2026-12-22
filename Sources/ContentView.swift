@@ -472,7 +472,7 @@ struct MainTabView: View {
             // 上面 .task 已刷；从后台切回前台再刷一次，静默不弹
             // 提示，刷完立即同步小组件。只认真去过后台的回前台，
             // 拉通知栏/控制中心回来不重复刷。
-            if phase == .background { wentBackground = true }
+            if phase == .background { wentBackground = true; state.noteWentBackground() }
             if phase == .active {
                 ArcApi.prewarm()
                 if wentBackground {
@@ -4187,6 +4187,7 @@ struct MorePage: View {
     @EnvironmentObject var updater: UpdateChecker
     @State private var confirmTrunk = false
     @AppStorage("homeAutoRefresh") private var autoRefresh = true  // 主页自动刷新开关（原在主页顶部，Yard 2026-12-19 移到这里）
+    @AppStorage("preWakeOnOpen") private var preWake = false  // 打开软件提前唤醒（v1.5.54，默认关）
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 16) {
@@ -4272,6 +4273,27 @@ struct MorePage: View {
                             .accessibilityLabel("主页自动刷新开关")
                     }.padding(.vertical, 10)
                     menuDivider()
+                    HStack(spacing: 12) {
+                        Image(systemName: "bolt.circle.fill")
+                            .font(.system(size: 16))
+                            .foregroundColor(Theme.mint)
+                            .frame(width: 36, height: 36)
+                            .liquidGlass(cornerRadius: 10, tint: Theme.mint.opacity(0.16))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("打开软件提前唤醒").font(.body)
+                                .foregroundColor(Theme.ink)
+                            Text(preWake ? "已开：已锁时打开软件先唤醒车，解锁/开空调更快"
+                                         : "已关：休眠后解锁/开空调要等车辆唤醒")
+                                .font(.caption2).foregroundColor(Theme.ink3)
+                                .lineLimit(1)
+                        }
+                        Spacer()
+                        Toggle("", isOn: $preWake)
+                            .labelsHidden()
+                            .tint(Theme.mint)
+                            .accessibilityLabel("打开软件提前唤醒开关")
+                    }.padding(.vertical, 10)
+                    menuDivider()
                     MenuLink(icon: "gearshape.fill", title: "外观与关于", note: "") {
                         SettingsPage()
                     }
@@ -4325,6 +4347,7 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.5.54", "2026-12-22", "预唤醒开关。问题：锁车休眠后解锁/开空调要等车辆唤醒，最长约十秒。改法：「更多→设置」加「打开软件提前唤醒」开关，默认关；开启后冷启动/回前台刷新确认云端已锁时，静默重发一次锁车把车提前唤醒，随后点解锁/开空调不用再等。原理：已锁再锁没有状态变化、不会误锁，指令本身走短信唤醒通道把 TBOX 叫醒；已解锁、状态不明、刷新失败、行驶中绝不发，同次前台只发一次，不弹提示不改显示。代价：每次打开多一次指令、多耗一点电瓶，所以默认关、自己决定开不开。待实机确认：休眠后打开软件等几秒再解锁明显变快、已解锁时打开软件不会被锁上。"),
         ("v1.5.53", "2026-12-22", "预约备车快捷指令。新增「预约备车」动作：温度+主副驾座椅加热/通风+方向盘档位一次设好（0=不调整），串行下发逐条等回执，失败明确报哪项；配合快捷指令个人自动化可每天定点自动备车，锁屏免确认。待实机确认。"),
         ("v1.5.52", "2026-12-22", "出风三模式分色。制冷蓝、制热橙、通风中性（浅灰蓝/深白），按设定温度与车内温度作差判定，状态文案与整页光晕同步；座舱图右移贴边；温度倒影改基线锚镜像贴字底一条缝。待实机确认。"),
         ("v1.5.51", "2026-12-22", "空调同步修正。车上手动开空调云端报开就显示开（旧版本机记忆会压掉云端真值）；设定温度接云端真值，27.5 这种半度也显示。温度倒影贴字一条缝；设置卡下移不盖车尾。待实机确认。"),

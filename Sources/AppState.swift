@@ -192,6 +192,30 @@ final class AppState: ObservableObject {
         guard !didColdStartRefresh else { return }
         didColdStartRefresh = true
         await refresh(silent: true, quietFail: true, manual: true)
+        preWakeIfNeeded()
+    }
+
+    /// 预唤醒（v1.5.54，默认关，「更多→设置」开关）：锁车休眠后
+    /// TBOX 短信唤醒最长约 10 秒，正式指令要等它醒。开启后冷启动/
+    /// 回前台刷新确认云端已锁时，静默重发一次锁车（已锁再锁无状态
+    /// 变化）把车提前唤醒，用户随后点解锁/开空调不用再等唤醒。
+    /// 安全口径：已解锁、状态不明/矛盾、刷新失败、行驶中绝不发，
+    /// 防误锁；同次前台只发一次；不弹提示、不改锁状态显示、不震动；
+    /// 失败静默（正式指令照常走原唤醒路径）。代价：每次打开多一次
+    /// 指令、多耗一点 12V 电瓶。
+    private var preWakeDoneThisForeground = false
+    func noteWentBackground() { preWakeDoneThisForeground = false }
+    private func preWakeIfNeeded() {
+        guard UserDefaults.standard.bool(forKey: "preWakeOnOpen"),
+              !preWakeDoneThisForeground,
+              phase == .ready, LicenseCore.isAuthorized,
+              !lastRefreshFailed, !lockStateStale,
+              car?.locked == true,
+              (car?.speedKmh ?? 0) == 0 else { return }
+        preWakeDoneThisForeground = true
+        Task {
+            _ = try? await ArcApi.operate(.lock(true), vin: Prefs.vin) { _ in }
+        }
     }
 
     /// 每次从后台切回前台自动刷新一次（v1.4.5 Yard 要求）：
@@ -207,6 +231,7 @@ final class AppState: ObservableObject {
             waited += 1
         }
         await refresh(silent: true, quietFail: true, manual: true)
+        preWakeIfNeeded()
     }
 
     // MARK: 小组件同步（节流 + 控车保护）
