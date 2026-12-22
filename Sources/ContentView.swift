@@ -180,6 +180,7 @@ extension View {
 
 struct ContentView: View {
     @EnvironmentObject var state: AppState
+    @Environment(\.scenePhase) private var scenePhase
     @StateObject private var updater = UpdateChecker()
     @StateObject private var license = LicenseManager()
     @AppStorage("disclaimerAcceptedV1") private var disclaimerAccepted = false
@@ -244,6 +245,10 @@ struct ContentView: View {
             if disclaimerAccepted { await updater.checkOnLaunch() }
         }
         .onChange(of: state.phase) { _ in license.refresh() }
+        .onChange(of: scenePhase) { phase in
+            // 回前台复查停用名单（6 小时节流，拉不到静默放行不误锁）
+            if phase == .active { Task { await license.checkDenylist() } }
+        }
         .onChange(of: disclaimerAccepted) { accepted in
             if accepted { Task { await updater.checkOnLaunch() } }
         }
@@ -1827,6 +1832,7 @@ extension Color {
 
 struct ChargePage: View {
     @EnvironmentObject var state: AppState
+    @EnvironmentObject var license: LicenseManager
     @Environment(\.colorScheme) private var scheme
     @State private var chargeDemo = false  // 充电演示：不充电也能看特效（不假装真充电）
     @State private var fxStyle: String = Prefs.chargeFxStyle
@@ -1853,6 +1859,7 @@ struct ChargePage: View {
                 Spacer(minLength: 0)
             }.padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 72)
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+            .onAppear { license.refresh() }  // 校验点分散：进充电页复查激活
         }
         .background {
             // 竖线光帘（默认，照 Gemini 效果图）/ 五段光影（整页按电量变色）
@@ -4079,9 +4086,13 @@ struct AcStyleToggle: View {
 }
 
 struct AcPage: View {
+    @EnvironmentObject var license: LicenseManager
     @AppStorage("acStyle") private var acStyle = 0  // 0=座舱版（默认）1=经典版
     var body: some View {
-        if acStyle == 1 { AcClassicPage() } else { AcCabinPage() }
+        Group {
+            if acStyle == 1 { AcClassicPage() } else { AcCabinPage() }
+        }
+        .onAppear { license.refresh() }  // 校验点分散：进空调页复查激活
     }
 }
 
@@ -4778,6 +4789,7 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.5.57", "2026-12-22", "授权加固。校验点分散到充电页/空调页/3D 入口，进入时复查激活状态，未激活/过期/被停用拦回激活页；冷启动与回前台定期复查停用名单（拉不到静默放行不误锁，作者码不受停用名单影响）；朋友码默认有效期缩短为 30 天（生成时可改）。原理：多处独立复查，改包要逐处删，停用能更快生效。待实机确认：正常激活用户各页进入无感。"),
         ("v1.5.56", "2026-12-22", "空调样式切换挪右上角+卡片不压导航。问题：样式切换放在「更多→设置」里不顺手，空调页底部卡与导航栏重合。改法：切换钮挪到空调页右上角刷新旁（座舱版显「经典」、经典版显「座舱」，点一下互切记住），更多设置移除该项；座舱版整体缩放压缩、卡片上移，卡底与导航留间隙一屏不滚动，经典版底部留白同样不压导航。待实机确认：右上角切换两版都好点、卡底不压导航。预唤醒行副标题改短，旁加感叹号点开看功能介绍。"),
         ("v1.5.55", "2026-12-22", "空调页双样式+预唤醒开关。空调页保留旧样式可切换（同主页双样式）：默认座舱图版，「更多→设置→空调页样式」可切经典版（v1.5.45 前旧样式原样恢复，温度/座椅/方向盘/除霜/降窗全功能保留），选择记住。预唤醒：问题是锁车休眠后解锁/开空调要等车辆唤醒最长约十秒；「更多→设置」加「打开软件提前唤醒」开关默认关，开启后冷启动/回前台确认云端已锁时静默重发一次锁车提前唤醒（已锁再锁无状态变化不会误锁；已解锁/状态不明/刷新失败/行驶中绝不发；同次前台只发一次，不弹提示不改显示）。代价：每次打开多一次指令、多耗一点电瓶。待实机确认：两样式切换记住、经典版功能全正常；开预唤醒后休眠打开软件等几秒再解锁变快、已解锁打开软件不被锁。"),
         ("v1.5.54", "2026-12-22", "预唤醒开关。问题：锁车休眠后解锁/开空调要等车辆唤醒，最长约十秒。改法：「更多→设置」加「打开软件提前唤醒」开关，默认关；开启后冷启动/回前台刷新确认云端已锁时，静默重发一次锁车把车提前唤醒，随后点解锁/开空调不用再等。原理：已锁再锁没有状态变化、不会误锁，指令本身走短信唤醒通道把 TBOX 叫醒；已解锁、状态不明、刷新失败、行驶中绝不发，同次前台只发一次，不弹提示不改显示。代价：每次打开多一次指令、多耗一点电瓶，所以默认关、自己决定开不开。待实机确认：休眠后打开软件等几秒再解锁明显变快、已解锁时打开软件不会被锁上。"),

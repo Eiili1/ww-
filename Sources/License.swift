@@ -199,7 +199,8 @@ enum LicenseCore {
         guard let payload = verifiedPayload(code: code) else {
             return .failure(.invalid)
         }
-        if revokedIds.contains(payload.id) { return .failure(.revoked) }
+        // 作者码不受停用名单影响
+        if !payload.isOwner, revokedIds.contains(payload.id) { return .failure(.revoked) }
         if effectiveNow() > payload.expiryDate {
             return .failure(.expired(payload.expiryDate))
         }

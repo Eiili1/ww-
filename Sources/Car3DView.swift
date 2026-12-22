@@ -435,6 +435,7 @@ struct GraffitiPoint3D: Codable {
 
 struct Car3DPage: View {
     @EnvironmentObject var state: AppState
+    @EnvironmentObject var license: LicenseManager
     @Environment(\.dismiss) private var dismiss
     @AppStorage("car3d.paint.v4") private var paintIndex = 4
     @AppStorage("car3d.finish.v1") private var finishIndex = 5
@@ -538,6 +539,7 @@ struct Car3DPage: View {
         .toolbar(.hidden, for: .tabBar)
         .navigationBarBackButtonHidden(true)
         .onAppear {
+            license.refresh()  // 校验点分散：进 3D 页复查激活
             state.immersive3D = true
             startLiveRefresh()
             customExists = CustomCarImage.exists(isT5: Prefs.isT5)
