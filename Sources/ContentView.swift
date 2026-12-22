@@ -3346,22 +3346,45 @@ struct AcPageBg: View {
     }
 }
 
+/// 空调出风三模式（Yard 定版，照 ac-wind-modes 预览）：
+/// 判定用设定温度（S48）与车内温度作差——设定≤车内-1 制冷、
+/// 设定≥车内+1 制热、中间通风；车内温度缺失回退 22/27 阈值。
+/// 不用未核实的模式 S 码猜。分色：制冷蓝、制热橙、
+/// 通风浅色灰蓝/深色白；状态文案与整页光晕同步同一判定。
+enum AcWindMode {
+    case cooling, heating, vent
+    var label: String {
+        switch self {
+        case .cooling: return "制冷运行中"
+        case .heating: return "制热运行中"
+        case .vent: return "通风运行中"
+        }
+    }
+    func color(dark: Bool) -> Color {
+        switch (self, dark) {
+        case (.cooling, false): return Color(red: 0.14, green: 0.51, blue: 1.0)
+        case (.cooling, true): return Color(red: 0.35, green: 0.71, blue: 1.0)
+        case (.heating, false): return Color(red: 1.0, green: 0.43, blue: 0.12)
+        case (.heating, true): return Color(red: 1.0, green: 0.59, blue: 0.27)
+        case (.vent, false): return Color(red: 0.47, green: 0.59, blue: 0.69)
+        case (.vent, true): return Color.white
+        }
+    }
+}
+
 /// 座舱气流楔形扇形雾气（抖音教程定版）：出风口窄、末端宽的
 /// 半透明扇形雾带，中心稍亮带丝带状条纹，边缘羽化；动画是气流
-/// 在固定范围内原地丝带摆动+翻涌循环，不变长。颜色极淡
-/// （制热微暖白橙/制冷微蓝白），透明度低不像毒气。
-/// 只在空调真开时由调用方显示。浅色蓝色、深色白色（Yard 定版）。
+/// 在固定范围内原地丝带摆动+翻涌循环，不变长。颜色按三模式
+/// 分色（制冷蓝/制热橙/通风中性），透明度低不像毒气。
+/// 只在空调真开时由调用方显示。
 struct CabinAirflow: View {
-    var heating: Bool
+    var mode: AcWindMode
     @Environment(\.colorScheme) private var scheme
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30)) { ctx in
             Canvas { gc, size in
                 let t = ctx.date.timeIntervalSinceReferenceDate
-                // Yard 定版：浅色蓝色风明显、深色白色风
-                let color = scheme == .dark
-                    ? Color.white
-                    : Color(red: 0.14, green: 0.51, blue: 1.0)
+                let color = mode.color(dark: scheme == .dark)
                 let vents = [(0.295, 0.334, 0.376, 0.500), (0.718, 0.334, 0.631, 0.500)]
                 for (vi, v) in vents.enumerated() {
                     let apex = CGPoint(x: size.width * v.0, y: size.height * v.1)
@@ -3383,7 +3406,7 @@ struct CabinAirflow: View {
                             to: apex,
                             control: CGPoint(x: (apex.x + endC.x) / 2 - spread * 0.55,
                                              y: (apex.y + endC.y) / 2))
-                        let alpha = (scheme == .dark ? 0.09 : 0.10)
+                        let alpha = (scheme == .dark ? (mode == .vent ? 0.08 : 0.10) : 0.11)
                             * (1 - Double(layer) * 0.22)
                         gc.fill(wedge, with: .linearGradient(
                             Gradient(colors: [color.opacity(alpha * 1.6),
@@ -3413,7 +3436,7 @@ struct CabinAirflow: View {
                             else { path.addLine(to: CGPoint(x: x, y: cy)) }
                         }
                         let centerBoost = 1 - abs(frac) * 1.1
-                        let alpha = (scheme == .dark ? 0.22 : 0.26) * centerBoost
+                        let alpha = (scheme == .dark ? (mode == .vent ? 0.20 : 0.24) : 0.28) * centerBoost
                         gc.stroke(path, with: .linearGradient(
                             Gradient(colors: [.clear, color.opacity(alpha), .clear]),
                             startPoint: apex, endPoint: endC),
@@ -3533,10 +3556,12 @@ struct AcPage: View {
             ZStack {
                 Theme.bg
                 if state.car?.acOn == true {
-                    Ellipse().fill(acFlowColor.opacity(scheme == .dark ? 0.20 : 0.16))
+                    Ellipse().fill(acFlowColor.opacity(
+                        (scheme == .dark ? 0.20 : 0.16) * (acWindMode == .vent ? 0.55 : 1)))
                         .frame(width: 460, height: 380).blur(radius: 80)
                         .offset(x: -150, y: -300)
-                    Ellipse().fill(acFlowColor.opacity(scheme == .dark ? 0.10 : 0.08))
+                    Ellipse().fill(acFlowColor.opacity(
+                        (scheme == .dark ? 0.10 : 0.08) * (acWindMode == .vent ? 0.55 : 1)))
                         .frame(width: 420, height: 340).blur(radius: 90)
                         .offset(x: 170, y: 60)
                 }
@@ -3544,6 +3569,7 @@ struct AcPage: View {
         }
         .animation(.easeInOut(duration: 0.8), value: state.car?.acOn)
         .animation(.easeInOut(duration: 0.8), value: state.acTemp)
+        .animation(.easeInOut(duration: 0.8), value: state.car?.insideTemp)
         .navigationTitle("空调")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -3580,12 +3606,21 @@ struct AcPage: View {
             ZStack(alignment: .topLeading) {
                 cabinView(car)
                     .frame(width: cabinW, height: cabinW * 4 / 3)
-                    .offset(x: w * 0.483, y: 0)
+                    // 右移贴边不靠中间（Yard 反馈太靠中间挤温度）
+                    .offset(x: max(w * 0.50, w - cabinW - 8), y: 0)
                 VStack(alignment: .leading, spacing: 8 * k) {
                     Text("设定温度").font(.subheadline).foregroundColor(Theme.ink3)
                     HStack(alignment: .center, spacing: 6) {
-                        // 巨号温度 + 倒影一条缝清晰露出
-                        VStack(alignment: .leading, spacing: -16 * k) {
+                        // 巨号温度 + 倒影一条缝（照充电页基线锚镜像口径）。
+                        // v1.5.51 实机仍不对的根源：VStack 负间距叠的是
+                        // Text 行盒（行高约1.21字号、基线在盒高0.79处，
+                        // 字底下方还有约0.25字号的空白），再加中心锚
+                        // 翻转，倒影顶被行盒空白+翻转位移推离字底
+                        // 二十多 pt，看着隔空。改法：倒影与大字同盒
+                        // 叠放、以基线（盒高0.79）为锚纵向翻转0.75，
+                        // 翻转后字底正好落在基线上，再下移2pt只留
+                        // 一条缝；不靠负间距猜行盒空白。
+                        ZStack(alignment: .topLeading) {
                             HStack(alignment: .firstTextBaseline, spacing: 2) {
                                 Text(state.acTempHalf ? "\(state.acTemp).5" : "\(state.acTemp)")
                                     .font(.system(size: (state.acTempHalf ? 50 : 64) * k, weight: .bold))
@@ -3594,20 +3629,25 @@ struct AcPage: View {
                                 Text("°C").font(.system(size: 17 * k, weight: .semibold))
                                     .foregroundColor(Theme.ink3)
                             }
-                            // 倒影：旧版锚点在顶部，翻转后倒影落到数字
-                            // 上方被裁掉，实机看不见。锚点改 0.35 处，
-                            // 倒影顶贴数字底一条缝、长约字高 3/4 渐隐
                             Text(state.acTempHalf ? "\(state.acTemp).5°" : "\(state.acTemp)°")
                                 .font(.system(size: (state.acTempHalf ? 50 : 64) * k, weight: .bold))
                                 .foregroundColor(Theme.ink.opacity(scheme == .dark ? 0.55 : 0.45))
+                                // 遮罩在翻转前上：原字顶（翻转后倒影底）
+                                // 透明、基线（翻转后倒影顶）最实，翻转
+                                // 后正好倒影顶实底渐隐；翻转后再上遮罩
+                                // 会被行盒边界裁掉倒影下半截
+                                .mask(LinearGradient(stops: [
+                                    .init(color: .clear, location: 0.18),
+                                    .init(color: .black.opacity(0.55), location: 0.50),
+                                    .init(color: .black, location: 0.79)],
+                                    startPoint: .top, endPoint: .bottom))
                                 .scaleEffect(y: -0.75,
-                                             anchor: UnitPoint(x: 0.5, y: 0.5))
-                                .mask(LinearGradient(colors: [.white, .clear],
-                                                     startPoint: .top, endPoint: .bottom))
-                                .frame(height: 40 * k, alignment: .top)
-                                .clipped()
+                                             anchor: UnitPoint(x: 0, y: 0.79))
+                                .offset(y: 2 * k)
                                 .allowsHitTesting(false)
                         }
+                        .frame(height: (state.acTempHalf ? 80 : 100) * k,
+                               alignment: .topLeading)
                         gearWheel(scale: k)
                     }
                     .contentShape(Rectangle())
@@ -3631,7 +3671,7 @@ struct AcPage: View {
                                       : Color.orange)
                             .frame(width: 6, height: 6)
                         Text(state.acLiveError.isEmpty
-                             ? "\(car.acOn == true ? (state.acTemp >= 27 ? "制热运行中" : (state.acTemp <= 22 ? "制冷运行中" : "空调运行中")) + " · " : "")实时刷新中\(liveUpdatedText)"
+                             ? "\(car.acOn == true ? acWindMode.label + " · " : "")实时刷新中\(liveUpdatedText)"
                              : state.acLiveError)
                             .font(.caption2).foregroundColor(Theme.ink3)
                             .fixedSize(horizontal: false, vertical: true)
@@ -3691,9 +3731,9 @@ struct AcPage: View {
                         .shadow(color: .black.opacity(scheme == .dark ? 0 : 0.18),
                                 radius: 8, y: 4)
                 }
-                // 气流扇形雾气：只认云端空调真开，浅蓝深白
+                // 气流扇形雾气：只认云端空调真开，三模式分色
                 if car.acOn == true {
-                    CabinAirflow(heating: state.acTemp >= 24)
+                    CabinAirflow(mode: acWindMode)
                         .frame(width: w, height: h)
                 }
                 // 主/副驾座椅加热通风动画（轮廓+表面动画，clip 座椅内）
@@ -3862,12 +3902,21 @@ struct AcPage: View {
         }
     }
 
-    /// 空调启动动画色：制冷蓝 / 适中薄荷 / 制热橙，随设定温度走
-    private var acFlowColor: Color {
-        if state.acTemp <= 22 { return Color(red: 0.25, green: 0.62, blue: 0.98) }
-        if state.acTemp >= 27 { return Color(red: 0.98, green: 0.60, blue: 0.34) }
-        return Theme.mint
+    /// 出风三模式判定：设定温度（S48，含半度）vs 车内温度作差；
+    /// 车内温度缺失回退旧 22/27 阈值。气流、状态文案、整页光晕共用。
+    private var acWindMode: AcWindMode {
+        let set = Double(state.acTemp) + (state.acTempHalf ? 0.5 : 0)
+        if let inside = state.car?.insideTemp {
+            if set <= inside - 1 { return .cooling }
+            if set >= inside + 1 { return .heating }
+            return .vent
+        }
+        if state.acTemp <= 22 { return .cooling }
+        if state.acTemp >= 27 { return .heating }
+        return .vent
     }
+    /// 整页光晕色与出风同模式同色（通风深色白光晕压低防洗白）
+    private var acFlowColor: Color { acWindMode.color(dark: scheme == .dark) }
     private var liveUpdatedText: String {
         guard let d = state.lastRefreshAt else { return "" }
         let fmt = DateFormatter(); fmt.dateFormat = "HH:mm:ss"
@@ -4276,6 +4325,7 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.5.52", "2026-12-22", "出风三模式分色。制冷蓝、制热橙、通风中性（浅灰蓝/深白），按设定温度与车内温度作差判定，状态文案与整页光晕同步；座舱图右移贴边；温度倒影改基线锚镜像贴字底一条缝。待实机确认。"),
         ("v1.5.51", "2026-12-22", "空调同步修正。车上手动开空调云端报开就显示开（旧版本机记忆会压掉云端真值）；设定温度接云端真值，27.5 这种半度也显示。温度倒影贴字一条缝；设置卡下移不盖车尾。待实机确认。"),
         ("v1.5.50", "2026-12-22", "空调页布局修正。底部设置区整体缩小，卡底与导航留间隙不重合；座舱图缩小完整显示含车尾不被卡盖；浅色换回浅色座舱图、出风改蓝色看得清，深色出风白色；温度倒影修复（旧版翻转锚点错位被裁掉，实机看不见），一条缝长约字高四分之三；座椅光晕浅色加深、深色保持刚好。待实机确认。"),
         ("v1.5.49", "2026-12-22", "空调页三改。座椅加热/通风去掉描边框、波浪线和圆点，改柔和光晕收小贴合座椅（加热暖橙呼吸、通风冰蓝凉意流动），方向盘环光收小；底部按键改主页同款圆形玻璃钮（关空调/一键降窗大圆钮、极速降温升温前后除霜四圆钮，激活发光描边）；底部卡改充电页同款透明毛玻璃，透出背景光晕与座舱尾部。待实机确认。"),
