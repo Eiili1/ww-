@@ -3519,7 +3519,8 @@ struct AcCabinPage: View {
     @EnvironmentObject var state: AppState
     @Environment(\.colorScheme) private var scheme
     @State private var seatSide = 1
-    @State private var tempDragBase = 24   // 温度上下拖动调温的起始值   // 1=主驾 2=副驾，只展开当前一侧的加热/通风
+    @State private var tempDragBase = 24
+    @State private var wheelPos: Double = -1  // 滚轮连续位置（-1=跟随设定温度）   // 温度上下拖动调温的起始值   // 1=主驾 2=副驾，只展开当前一侧的加热/通风
     @State private var liveTask: Task<Void, Never>?      // 空调页实时刷新轮询
     @State private var tempSendTask: Task<Void, Never>?  // 温度步进防抖下发
     // 前/后除霜本机下发值（云端车况暂无除霜状态字段回读，
@@ -3605,73 +3606,41 @@ struct AcCabinPage: View {
         }
     }
 
-    /// 上半部：左巨号温度+倒影+齿轮滚轮，右俯视座舱缩小完整显示
-    /// 含车尾、不被下卡盖（Yard 定版，照 ac-fix3 预览）
+    /// 上半部三等份（Yard 定版）：左温度大数字+倒影、中竖向圆盘
+    /// 滚轮、右俯视座舱，各占 1/3。滚轮五个数中心最深、上下
+    /// 渐淡、间距拉开、高度与温度齐平；拖动滚动、惯性吸附整数度。
     private func cabinHeader(_ car: CarState, scale k: CGFloat) -> some View {
         GeometryReader { geo in
-            let w = geo.size.width
-            let cabinW = w * 0.44 * k
-            ZStack(alignment: .topLeading) {
-                cabinView(car)
-                    .frame(width: cabinW, height: cabinW * 4 / 3)
-                    // 右移贴边不靠中间（Yard 反馈太靠中间挤温度）
-                    .offset(x: max(w * 0.50, w - cabinW - 8), y: 0)
-                VStack(alignment: .leading, spacing: 8 * k) {
+            let w = geo.size.width, col = w / 3
+            HStack(alignment: .top, spacing: 0) {
+                // 左 1/3：温度
+                VStack(alignment: .center, spacing: 6 * k) {
                     Text("设定温度").font(.subheadline).foregroundColor(Theme.ink3)
-                    HStack(alignment: .center, spacing: 6) {
-                        // 巨号温度 + 倒影一条缝（照充电页基线锚镜像口径）。
-                        // v1.5.51 实机仍不对的根源：VStack 负间距叠的是
-                        // Text 行盒（行高约1.21字号、基线在盒高0.79处，
-                        // 字底下方还有约0.25字号的空白），再加中心锚
-                        // 翻转，倒影顶被行盒空白+翻转位移推离字底
-                        // 二十多 pt，看着隔空。改法：倒影与大字同盒
-                        // 叠放、以基线（盒高0.79）为锚纵向翻转0.75，
-                        // 翻转后字底正好落在基线上，再下移2pt只留
-                        // 一条缝；不靠负间距猜行盒空白。
-                        ZStack(alignment: .topLeading) {
-                            HStack(alignment: .firstTextBaseline, spacing: 2) {
-                                Text(state.acTempHalf ? "\(state.acTemp).5" : "\(state.acTemp)")
-                                    .font(.system(size: (state.acTempHalf ? 50 : 64) * k, weight: .bold))
-                                    .foregroundColor(Theme.ink)
-                                    .contentTransition(.numericText())
-                                Text("°C").font(.system(size: 17 * k, weight: .semibold))
-                                    .foregroundColor(Theme.ink3)
-                            }
-                            Text(state.acTempHalf ? "\(state.acTemp).5°" : "\(state.acTemp)°")
-                                .font(.system(size: (state.acTempHalf ? 50 : 64) * k, weight: .bold))
-                                .foregroundColor(Theme.ink.opacity(scheme == .dark ? 0.55 : 0.45))
-                                // 遮罩在翻转前上：原字顶（翻转后倒影底）
-                                // 透明、基线（翻转后倒影顶）最实，翻转
-                                // 后正好倒影顶实底渐隐；翻转后再上遮罩
-                                // 会被行盒边界裁掉倒影下半截
-                                .mask(LinearGradient(stops: [
-                                    .init(color: .clear, location: 0.18),
-                                    .init(color: .black.opacity(0.55), location: 0.50),
-                                    .init(color: .black, location: 0.79)],
-                                    startPoint: .top, endPoint: .bottom))
-                                .scaleEffect(y: -0.75,
-                                             anchor: UnitPoint(x: 0, y: 0.79))
-                                .offset(y: 2 * k)
-                                .allowsHitTesting(false)
+                    ZStack(alignment: .top) {
+                        HStack(alignment: .firstTextBaseline, spacing: 1) {
+                            Text(state.acTempHalf ? "\(state.acTemp).5" : "\(state.acTemp)")
+                                .font(.system(size: (state.acTempHalf ? 54 : 70) * k, weight: .bold))
+                                .foregroundColor(Theme.ink)
+                                .contentTransition(.numericText())
+                            Text("°C").font(.system(size: 15 * k, weight: .semibold))
+                                .foregroundColor(Theme.ink3)
                         }
-                        .frame(height: (state.acTempHalf ? 80 : 100) * k,
-                               alignment: .topLeading)
-                        gearWheel(scale: k)
+                        Text(state.acTempHalf ? "\(state.acTemp).5°" : "\(state.acTemp)°")
+                            .font(.system(size: (state.acTempHalf ? 54 : 70) * k, weight: .bold))
+                            .foregroundColor(Theme.ink.opacity(scheme == .dark ? 0.55 : 0.45))
+                            .mask(LinearGradient(stops: [
+                                .init(color: .clear, location: 0.18),
+                                .init(color: .black.opacity(0.55), location: 0.50),
+                                .init(color: .black, location: 0.79)],
+                                startPoint: .top, endPoint: .bottom))
+                            .scaleEffect(y: -0.75, anchor: UnitPoint(x: 0.5, y: 0.79))
+                            .offset(y: 2 * k)
+                            .allowsHitTesting(false)
                     }
-                    .contentShape(Rectangle())
-                    .gesture(DragGesture(minimumDistance: 6)
-                        .onChanged { v in
-                            let steps = Int((-v.translation.height / 12).rounded())
-                            let target = min(max(tempDragBase + steps, 16), 32)
-                            if target != state.acTemp {
-                                UISelectionFeedbackGenerator().selectionChanged()
-                                adjustTemp(target - state.acTemp)
-                            }
-                        }
-                        .onEnded { _ in tempDragBase = state.acTemp })
-                    .onAppear { tempDragBase = state.acTemp }
-                    Text("上下滚动齿轮调温").font(.caption2).foregroundColor(Theme.ink3)
-                    Text("车内 \(tempText(car.insideTemp)) · 车外 \(tempText(car.outsideTemp))")
+                    .frame(height: (state.acTempHalf ? 88 : 108) * k, alignment: .top)
+                    Text("车内 \(tempText(car.insideTemp))")
+                        .font(.subheadline).foregroundColor(Theme.ink3)
+                    Text("车外 \(tempText(car.outsideTemp))")
                         .font(.subheadline).foregroundColor(Theme.ink3)
                     HStack(spacing: 5) {
                         Circle().fill(state.acLiveError.isEmpty
@@ -3682,48 +3651,114 @@ struct AcCabinPage: View {
                              ? "\(car.acOn == true ? acWindMode.label + " · " : "")实时刷新中\(liveUpdatedText)"
                              : state.acLiveError)
                             .font(.caption2).foregroundColor(Theme.ink3)
-                            .fixedSize(horizontal: false, vertical: true)
+                            .multilineTextAlignment(.center)
                     }
                     if !state.acReadbackText.isEmpty {
                         Text(state.acReadbackText)
                             .font(.caption).foregroundColor(Color.orange)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(width: w * 0.52, alignment: .leading)
+                            .multilineTextAlignment(.center)
                     }
                 }
-                .padding(.leading, 20).padding(.top, 14 * k)
+                .frame(width: col)
+                .padding(.top, 14 * k)
+                // 中 1/3：圆盘滚轮
+                VStack(spacing: 8 * k) {
+                    tempWheel(scale: k, width: col)
+                    Text("上下滚动滚轮调温").font(.caption2).foregroundColor(Theme.ink3)
+                }
+                .frame(width: col)
+                .padding(.top, 34 * k)
+                // 右 1/3：座舱
+                cabinView(car)
+                    .frame(width: col - 12, height: (col - 12) * 4 / 3)
+                    .frame(width: col)
+                    .padding(.top, 6 * k)
             }
         }
         .frame(height: 256 * k)
     }
 
-    /// 齿轮滚轮：刻度齿+相邻温度上下渐隐，中间选中齿橙色；
-    /// 与℃符号留间距不重合。拖动由外层手势处理。
-    private func gearWheel(scale k: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(-4...4, id: \.self) { off in
-                let temp = state.acTemp - off
-                HStack(spacing: 5) {
+    /// 竖向圆盘滚轮：五个数，中心最深、±1 浅一层、±2 淡淡一层，
+    /// 间距拉开，圆柱投影压缩边缘（越靠边越挤越淡、若隐若现）。
+    /// 拖动连续滚动，松手惯性吸附到整数度，跨度震动刻度感。
+    private func tempWheel(scale k: CGFloat, width col: CGFloat) -> some View {
+        let pos = wheelPos >= 0 ? wheelPos
+            : Double(state.acTemp) + (state.acTempHalf ? 0.5 : 0)
+        let spacing = 30 * k
+        return ZStack {
+            Ellipse().stroke(Theme.ink3.opacity(0.28), lineWidth: 1)
+                .frame(width: col * 0.80, height: 124 * k)
+            Ellipse().stroke(Theme.ink3.opacity(0.14), lineWidth: 1)
+                .frame(width: col * 0.62, height: 124 * k)
+            // 中心指示
+            HStack(spacing: 0) {
+                Rectangle().fill(Color(red: 0.98, green: 0.48, blue: 0.10))
+                    .frame(width: 16 * k, height: 2.4)
+                Image(systemName: "arrowtriangle.right.fill")
+                    .font(.system(size: 8 * k))
+                    .foregroundColor(Color(red: 0.98, green: 0.48, blue: 0.10))
+                Spacer()
+                Rectangle().fill(Color(red: 0.98, green: 0.48, blue: 0.10).opacity(0.6))
+                    .frame(width: 16 * k, height: 2)
+            }
+            .frame(width: col * 0.80)
+            ForEach(Int(pos.rounded()) - 2...Int(pos.rounded()) + 2, id: \.self) { temp in
+                let rel = Double(temp) - pos
+                let a = abs(rel)
+                // 圆柱投影：边缘间距压缩
+                let y = CGFloat(sin(rel * 0.62) / sin(0.62)) * spacing
+                let opacity = max(0.10, 1 - a * 0.44)
+                let size = (27 - a * 5.5) * k
+                HStack(spacing: 6 * k) {
                     Rectangle()
-                        .fill(off == 0
-                              ? Color(red: 0.98, green: 0.55, blue: 0.18)
-                              : Theme.ink3.opacity(0.55))
-                        .frame(width: off == 0 ? 14 : 9, height: off == 0 ? 2.4 : 1.6)
-                    if off != 0 && abs(off) <= 2 && temp >= 16 && temp <= 32 {
-                        Text("\(temp)")
-                            .font(.system(size: 13 * k, weight: .medium, design: .rounded))
-                            .foregroundColor(Theme.ink3.opacity(1 - Double(abs(off)) * 0.28))
-                    } else if off == 0 {
-                        Circle().fill(Color(red: 0.98, green: 0.55, blue: 0.18))
-                            .frame(width: 5, height: 5)
-                    }
+                        .fill(Theme.ink3.opacity(opacity * 0.7))
+                        .frame(width: (a < 0.5 ? 13 : a < 1.5 ? 10 : 7) * k, height: 1.8)
+                    Text("\(temp)")
+                        .font(.system(size: size, weight: a < 0.5 ? .bold : .medium,
+                                      design: .rounded))
+                        .foregroundColor(a < 0.5
+                            ? Color(red: 0.98, green: 0.48, blue: 0.10)
+                            : Theme.ink3)
+                        .opacity(opacity)
                 }
-                .frame(height: 15 * k, alignment: .leading)
-                .opacity(temp < 16 || temp > 32 ? 0.25 : 1)
+                .offset(y: -y)
+                .opacity(temp < 16 || temp > 32 ? 0.15 : 1)
             }
         }
-        .frame(width: 46)
-        .allowsHitTesting(false)
+        .frame(width: col, height: 132 * k)
+        .contentShape(Rectangle())
+        .gesture(DragGesture(minimumDistance: 4)
+            .onChanged { v in
+                let base = Double(tempDragBase)
+                let p = min(max(base - Double(v.translation.height) / Double(spacing), 16), 32)
+                wheelPos = p
+                let target = Int(p.rounded())
+                if target != state.acTemp {
+                    UISelectionFeedbackGenerator().selectionChanged()
+                    adjustTemp(target - state.acTemp)
+                }
+            }
+            .onEnded { v in
+                // 惯性：按预测落点吸附整数度
+                let base = Double(tempDragBase)
+                let predicted = base - Double(v.predictedEndTranslation.height) / Double(spacing)
+                let target = min(max(Int(predicted.rounded()), 16), 32)
+                withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
+                    wheelPos = Double(target)
+                }
+                if target != state.acTemp {
+                    UISelectionFeedbackGenerator().selectionChanged()
+                    adjustTemp(target - state.acTemp)
+                }
+                tempDragBase = target
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                    if wheelPos == Double(target) { wheelPos = -1 }
+                }
+            })
+        .onAppear { tempDragBase = state.acTemp }
+        .onChange(of: state.acTemp) { _, new in
+            if wheelPos < 0 { tempDragBase = new }
+        }
     }
 
     /// 俯视座舱图 + 状态叠层（锚点与预览同一套相对坐标）。
@@ -4789,6 +4824,7 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.5.59", "2026-12-22", "空调页三等份滚轮调温。左温度大数字加倒影、中竖向圆盘滚轮、右座舱各占三分之一；滚轮五个数中心最深、上下渐淡若隐若现，间距拉开、高度与温度齐平；拖动连续滚动、松手惯性吸附整数度、跨度震动刻度，边缘圆柱淡出。温度数字加大。经典版不变。待实机确认。"),
         ("v1.5.58", "2026-12-22", "座椅/方向盘档位云端同步。问题：车机手动开座椅/方向盘加热，软件刷新仍显示关。探针五组对照找到真值码：S51 主驾加热、S49 副驾加热、S52 主驾通风、S50 副驾通风（1-3 档、4 关），S84 方向盘加热开关。改法：刷新时云端档位覆盖本机显示，座舱光晕与滑杆同步；云端缺失保留本机值；方向盘云端只报开关，开时至少显示 1 档、本机更高档保留。顺带修正 S49-S52 旧版误当门锁兜底，锁判断只看 S4/S3。待实机确认：车机手动开各档刷新跟随。"),
         ("v1.5.57", "2026-12-22", "授权加固。校验点分散到充电页/空调页/3D 入口，进入时复查激活状态，未激活/过期/被停用拦回激活页；冷启动与回前台定期复查停用名单（拉不到静默放行不误锁，作者码不受停用名单影响）；朋友码默认有效期缩短为 30 天（生成时可改）。原理：多处独立复查，改包要逐处删，停用能更快生效。待实机确认：正常激活用户各页进入无感。"),
         ("v1.5.56", "2026-12-22", "空调样式切换挪右上角+卡片不压导航。问题：样式切换放在「更多→设置」里不顺手，空调页底部卡与导航栏重合。改法：切换钮挪到空调页右上角刷新旁（座舱版显「经典」、经典版显「座舱」，点一下互切记住），更多设置移除该项；座舱版整体缩放压缩、卡片上移，卡底与导航留间隙一屏不滚动，经典版底部留白同样不压导航。待实机确认：右上角切换两版都好点、卡底不压导航。预唤醒行副标题改短，旁加感叹号点开看功能介绍。"),
