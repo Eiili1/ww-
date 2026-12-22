@@ -3346,51 +3346,131 @@ struct AcPageBg: View {
     }
 }
 
-/// 座舱气流 A 柔光雾气：每侧 90 粒子沿出风口→座椅贝塞尔路径漂移，
-/// 半径 4→19pt、透明度 0.59→0.15、整层 blur5 + plusLighter，约 2.4s 一程。
-/// 只在空调真开时由调用方显示；制冷冰蓝同参数（颜色由调用方给）。
+/// 座舱气流轻柔风带：每侧 3 车道宽而极淡的风带大模糊，
+/// 纸巾起伏+涌动推进，颜色极淡（制热极淡暖/制冷极淡蓝），
+/// 宁可含蓄不要浓。只在空调真开时由调用方显示。
 struct CabinAirflow: View {
-    var color: Color
+    var heating: Bool
     @Environment(\.colorScheme) private var scheme
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30)) { ctx in
             Canvas { gc, size in
                 let t = ctx.date.timeIntervalSinceReferenceDate
+                let color = heating
+                    ? Color(red: 1.0, green: 0.74, blue: 0.48)
+                    : Color(red: 0.58, green: 0.80, blue: 1.0)
                 // (出风口x, 出风口y, 座椅x, 座椅y) 相对坐标，与座舱锚点一致
                 let vents = [(0.295, 0.334, 0.376, 0.473), (0.718, 0.334, 0.631, 0.473)]
                 for (vi, v) in vents.enumerated() {
                     let p0 = CGPoint(x: size.width * v.0, y: size.height * v.1)
                     let p2 = CGPoint(x: size.width * v.2, y: size.height * v.3)
-                    // 控制点外弯 15pt
                     let dir: CGFloat = vi == 0 ? -1 : 1
-                    let p1 = CGPoint(x: (p0.x + p2.x) / 2 + dir * 15,
+                    let p1 = CGPoint(x: (p0.x + p2.x) / 2 + dir * 9,
                                      y: (p0.y + p2.y) / 2)
-                    for k in 0..<90 {
-                        // 确定性伪随机种子，保证每帧粒子身份稳定
-                        let seed = Double((k * 37 + vi * 101) % 97) / 97.0
-                        let seed2 = Double((k * 53 + vi * 29) % 89) / 89.0
-                        let u = (t / 2.4 + Double(k) / 90.0 + seed * 0.35)
-                            .truncatingRemainder(dividingBy: 1)
-                        let a = (1 - u) * (1 - u), b = 2 * (1 - u) * u, c = u * u
-                        var x = a * p0.x + b * p1.x + c * p2.x
-                        var y = a * p0.y + b * p1.y + c * p2.y
-                        // 横向扩散随距离增大
-                        x += (seed2 - 0.5) * 2 * (2 + 16 * u)
-                        y += (seed - 0.5) * 2 * (1 + 8 * u)
-                        let r = 4 + 15 * u
-                        let alpha = (0.59 - 0.44 * u) * (scheme == .dark ? 1 : 0.85)
-                        let rect = CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)
-                        gc.fill(Path(ellipseIn: rect),
-                                with: .radialGradient(
-                                    Gradient(colors: [color.opacity(alpha), .clear]),
-                                    center: CGPoint(x: x, y: y),
-                                    startRadius: 0, endRadius: r))
+                    for lane in 0..<3 {
+                        let laneOff = CGFloat(lane - 1) * 11
+                        let steps = 28
+                        var prev: CGPoint? = nil
+                        for k in 0...steps {
+                            let u = Double(k) / Double(steps)
+                            let a = (1 - u) * (1 - u), b = 2 * (1 - u) * u, c = u * u
+                            var x = a * p0.x + b * p1.x + c * p2.x
+                            let y = a * p0.y + b * p1.y + c * p2.y
+                            // 车道向尾部展开 + 纸巾起伏（振幅两端收零）
+                            x += laneOff * CGFloat(0.35 + 0.65 * u)
+                            x += CGFloat(3.7 * sin(u * 7.2 - t * 2.1
+                                                   + Double(lane) * 1.15)
+                                         * sin(.pi * u))
+                            let pt = CGPoint(x: x, y: y)
+                            if let prev {
+                                // 涌动：一股稍浓的风 3 秒走完一程
+                                let surge = 0.55 + 0.45 * sin(
+                                    .pi * 2 * (u - t / 3.0))
+                                let envelope = pow(sin(.pi * u), 0.8)
+                                let peak = scheme == .dark ? 0.16 : 0.14
+                                let alpha = peak * envelope * surge
+                                var seg = Path()
+                                seg.move(to: prev); seg.addLine(to: pt)
+                                gc.stroke(seg,
+                                          with: .color(color.opacity(alpha)),
+                                          style: StrokeStyle(
+                                            lineWidth: (15 + 7 * u) * 0.62,
+                                            lineCap: .round))
+                            }
+                            prev = pt
+                        }
                     }
                 }
             }
         }
-        .blur(radius: 5)
+        .blur(radius: 3)
         .blendMode(scheme == .dark ? .plusLighter : .normal)
+        .allowsHitTesting(false)
+    }
+}
+
+/// 座椅加热/通风动画：轮廓描边+极淡内填，表面细热浪波纹上飘 /
+/// 打孔气流点上冒渐隐，全部 clip 在座椅轮廓内，不成坨不溢出。
+struct SeatFx: View {
+    var heat: Int
+    var vent: Int
+    @Environment(\.colorScheme) private var scheme
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30)) { ctx in
+            Canvas { gc, size in
+                let t = ctx.date.timeIntervalSinceReferenceDate
+                let rect = CGRect(origin: .zero, size: size)
+                let shape = Path(roundedRect: rect, cornerRadius: size.width * 0.32)
+                if heat > 0 {
+                    let c = Color(red: 1, green: 0.48, blue: 0.10)
+                    gc.fill(shape, with: .color(c.opacity(0.05 + 0.035 * Double(heat))))
+                    gc.stroke(shape, with: .color(c.opacity(0.45 + 0.16 * Double(heat))),
+                              lineWidth: 1.7)
+                    // 4 条细热浪波纹向上飘
+                    var clip = gc
+                    clip.clip(to: shape)
+                    for i in 0..<4 {
+                        let baseX = size.width * (0.22 + 0.19 * Double(i))
+                        var path = Path()
+                        let steps = 24
+                        for k in 0...steps {
+                            let u = Double(k) / Double(steps)
+                            let y = size.height * (1 - u)
+                            let x = baseX + 2.3 * sin(u * 10 - t * 2.1 + Double(i) * 1.3)
+                            if k == 0 { path.move(to: CGPoint(x: x, y: y)) }
+                            else { path.addLine(to: CGPoint(x: x, y: y)) }
+                        }
+                        let alpha = (0.35 + 0.18 * Double(heat))
+                        clip.stroke(path, with: .color(c.opacity(alpha)),
+                                    style: StrokeStyle(lineWidth: 1.3, lineCap: .round))
+                    }
+                }
+                if vent > 0 {
+                    let c = Color(red: 0.16, green: 0.66, blue: 1)
+                    gc.fill(shape, with: .color(c.opacity(0.04 + 0.03 * Double(vent))))
+                    gc.stroke(shape, with: .color(c.opacity(0.45 + 0.16 * Double(vent))),
+                              lineWidth: 1.7)
+                    var clip = gc
+                    clip.clip(to: shape)
+                    // 5x6 打孔气流点上冒渐隐
+                    for col in 0..<5 {
+                        for row in 0..<6 {
+                            let phase = (t / 3.0 + Double(col * 6 + row) * 0.037)
+                                .truncatingRemainder(dividingBy: 1)
+                            let x = size.width * (0.18 + 0.16 * Double(col))
+                            let y = size.height * (0.88 - 0.76 * Double(row) / 5)
+                                - phase * 5
+                            let alpha = (0.30 + 0.20 * Double(vent)) * (1 - phase)
+                            let r = 1.2 + 0.3 * Double(vent)
+                            clip.fill(Path(ellipseIn: CGRect(
+                                x: x - r, y: y - r, width: r * 2, height: r * 2)),
+                                with: .color(c.opacity(alpha)))
+                        }
+                    }
+                }
+            }
+        }
+        .blendMode(scheme == .dark ? .screen : .normal)
         .allowsHitTesting(false)
     }
 }
@@ -3424,19 +3504,23 @@ struct AcPage: View {
             : !state.errorText.isEmpty
     }
     var body: some View {
-        ScrollView(showsIndicators: false) {
+        // 一屏布局禁用滚动：内容按屏高自适应，车图/温度不被挤到顶部
+        GeometryReader { geo in
+            let k = min(1, max(0.82, geo.size.height / 760))
             VStack(alignment: .leading, spacing: 0) {
                 if let car = state.car {
-                    cabinHeader(car)
+                    cabinHeader(car, scale: k)
                     controlCard(car)
                         .padding(.horizontal, 16)
-                        .offset(y: -34)
-                        .padding(.bottom, -34)
+                        .padding(.top, -30 * k)
+                    Spacer(minLength: 0)
                 } else {
-                    Text("暂无数据，下拉刷新。").foregroundColor(Theme.ink3).padding(.top, 40)
+                    Text("暂无数据，点右上角刷新。").foregroundColor(Theme.ink3).padding(.top, 40)
+                    Spacer(minLength: 0)
                 }
             }
-            .padding(.bottom, 110)
+            .padding(.bottom, 92)
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
         }
         .background {
             // 冷暖光晕：只认云端空调真开切色，未开中性底
@@ -3454,7 +3538,6 @@ struct AcPage: View {
         }
         .animation(.easeInOut(duration: 0.8), value: state.car?.acOn)
         .animation(.easeInOut(duration: 0.8), value: state.acTemp)
-        .refreshable { await state.refresh() }
         .navigationTitle("空调")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -3482,41 +3565,45 @@ struct AcPage: View {
         }
     }
 
-    /// 上半部：左巨号温度 + 右俯视座舱（车头完整、右镜贴边、车尾被下卡盖住）
-    private func cabinHeader(_ car: CarState) -> some View {
+    /// 上半部：左巨号温度+倒影+齿轮滚轮，右俯视座舱（缩小约19%，
+    /// 车头完整、右镜贴边、车尾被下卡盖住不压后排）
+    private func cabinHeader(_ car: CarState, scale k: CGFloat) -> some View {
         GeometryReader { geo in
             let w = geo.size.width
-            let cabinW = w * 0.735
+            let cabinW = w * 0.598
             ZStack(alignment: .topLeading) {
                 cabinView(car)
                     .frame(width: cabinW, height: cabinW * 4 / 3)
-                    .offset(x: w * 0.345, y: -6)
-                VStack(alignment: .leading, spacing: 10) {
+                    .offset(x: w * 0.363, y: -4)
+                VStack(alignment: .leading, spacing: 8 * k) {
                     Text("设定温度").font(.subheadline).foregroundColor(Theme.ink3)
-                    // 巨号温度：上下拖动滚动调温（每 14pt 一格、触感刻度），
-                    // 下方倒影一条缝（同充电页百分比口径：翻转贴字底渐隐）
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(alignment: .firstTextBaseline, spacing: 2) {
-                            Text("\(state.acTemp)")
-                                .font(.system(size: 76, weight: .bold))
-                                .foregroundColor(Theme.ink)
-                                .contentTransition(.numericText())
-                            Text("°C").font(.title2.weight(.semibold)).foregroundColor(Theme.ink3)
+                    HStack(alignment: .center, spacing: 6) {
+                        // 巨号温度 + 倒影一条缝清晰露出
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(alignment: .firstTextBaseline, spacing: 2) {
+                                Text("\(state.acTemp)")
+                                    .font(.system(size: 64 * k, weight: .bold))
+                                    .foregroundColor(Theme.ink)
+                                    .contentTransition(.numericText())
+                                Text("°C").font(.system(size: 17 * k, weight: .semibold))
+                                    .foregroundColor(Theme.ink3)
+                            }
+                            Text("\(state.acTemp)°")
+                                .font(.system(size: 64 * k, weight: .bold))
+                                .foregroundColor(Theme.ink.opacity(scheme == .dark ? 0.45 : 0.32))
+                                .scaleEffect(y: -0.55, anchor: .top)
+                                .mask(LinearGradient(colors: [.white.opacity(0.85), .clear],
+                                                     startPoint: .top, endPoint: .bottom))
+                                .frame(height: 34 * k, alignment: .top)
+                                .clipped()
+                                .allowsHitTesting(false)
                         }
-                        Text("\(state.acTemp)°")
-                            .font(.system(size: 76, weight: .bold))
-                            .foregroundColor(Theme.ink.opacity(scheme == .dark ? 0.38 : 0.22))
-                            .scaleEffect(y: -0.48, anchor: .top)
-                            .mask(LinearGradient(colors: [.white.opacity(0.8), .clear],
-                                                 startPoint: .top, endPoint: .bottom))
-                            .frame(height: 36, alignment: .top)
-                            .clipped()
-                            .allowsHitTesting(false)
+                        gearWheel(scale: k)
                     }
                     .contentShape(Rectangle())
-                    .gesture(DragGesture(minimumDistance: 8)
+                    .gesture(DragGesture(minimumDistance: 6)
                         .onChanged { v in
-                            let steps = Int((-v.translation.height / 14).rounded())
+                            let steps = Int((-v.translation.height / 12).rounded())
                             let target = min(max(tempDragBase + steps, 16), 32)
                             if target != state.acTemp {
                                 UISelectionFeedbackGenerator().selectionChanged()
@@ -3525,11 +3612,7 @@ struct AcPage: View {
                         }
                         .onEnded { _ in tempDragBase = state.acTemp })
                     .onAppear { tempDragBase = state.acTemp }
-                    HStack(spacing: 10) {
-                        roundStep("minus") { adjustTemp(-1) }
-                        roundStep("plus") { adjustTemp(1) }
-                        Text("上下拖动\n数字调温").font(.caption2).foregroundColor(Theme.ink3)
-                    }
+                    Text("上下滚动齿轮调温").font(.caption2).foregroundColor(Theme.ink3)
                     Text("车内 \(tempText(car.insideTemp)) · 车外 \(tempText(car.outsideTemp))")
                         .font(.subheadline).foregroundColor(Theme.ink3)
                     HStack(spacing: 5) {
@@ -3550,36 +3633,77 @@ struct AcPage: View {
                             .frame(width: w * 0.52, alignment: .leading)
                     }
                 }
-                .padding(.leading, 20).padding(.top, 18)
+                .padding(.leading, 20).padding(.top, 14 * k)
             }
         }
-        .frame(height: 392)
+        .frame(height: 300 * k)
     }
 
-    /// 俯视座舱图 + 状态发光叠层（锚点与预览同一套相对坐标）。
-    /// 深色 screen 混合、浅色普通叠加保可辨；强度随档位；点座椅切主副驾。
+    /// 齿轮滚轮：刻度齿+相邻温度上下渐隐，中间选中齿橙色；
+    /// 与℃符号留间距不重合。拖动由外层手势处理。
+    private func gearWheel(scale k: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(-4...4, id: \.self) { off in
+                let temp = state.acTemp - off
+                HStack(spacing: 5) {
+                    Rectangle()
+                        .fill(off == 0
+                              ? Color(red: 0.98, green: 0.55, blue: 0.18)
+                              : Theme.ink3.opacity(0.55))
+                        .frame(width: off == 0 ? 14 : 9, height: off == 0 ? 2.4 : 1.6)
+                    if off != 0 && abs(off) <= 2 && temp >= 16 && temp <= 32 {
+                        Text("\(temp)")
+                            .font(.system(size: 13 * k, weight: .medium, design: .rounded))
+                            .foregroundColor(Theme.ink3.opacity(1 - Double(abs(off)) * 0.28))
+                    } else if off == 0 {
+                        Circle().fill(Color(red: 0.98, green: 0.55, blue: 0.18))
+                            .frame(width: 5, height: 5)
+                    }
+                }
+                .frame(height: 15 * k, alignment: .leading)
+                .opacity(temp < 16 || temp > 32 ? 0.25 : 1)
+            }
+        }
+        .frame(width: 46)
+        .allowsHitTesting(false)
+    }
+
+    /// 俯视座舱图 + 状态叠层（锚点与预览同一套相对坐标）。
+    /// 浅色模式也用深色座舱图（Yard 定，浅色图看着怪）；
+    /// 部位光收紧贴合轮廓，两光留暗间隔。
     private func cabinView(_ car: CarState) -> some View {
         GeometryReader { geo in
             let w = geo.size.width, h = geo.size.height
             ZStack {
-                if let img = scheme == .dark ? CabinTopImages.dark : CabinTopImages.light {
+                if let img = CabinTopImages.dark {
                     Image(uiImage: img).resizable().scaledToFit()
                 }
-                // 主驾：加热橙 / 通风冰蓝
-                seatGlow(x: 0.376, y: 0.473, w: w, h: h,
-                         heat: state.seatHeatDriver, vent: state.seatVentDriver)
-                seatGlow(x: 0.631, y: 0.473, w: w, h: h,
-                         heat: state.seatHeatPassenger, vent: state.seatVentPassenger)
-                // 方向盘加热橙红
-                if state.wheelHeatLevel > 0 {
-                    glowDot(color: Color(red: 1, green: 0.30, blue: 0.12),
-                            level: state.wheelHeatLevel, size: w * 0.24)
-                        .position(x: w * 0.376, y: h * 0.378)
-                }
-                // 气流：只认云端空调真开
+                // 气流轻柔风带：只认云端空调真开，颜色极淡
                 if car.acOn == true {
-                    CabinAirflow(color: acFlowColor)
+                    CabinAirflow(heating: state.acTemp >= 24)
                         .frame(width: w, height: h)
+                }
+                // 主/副驾座椅加热通风动画（轮廓+表面动画，clip 座椅内）
+                SeatFx(heat: state.seatHeatDriver, vent: state.seatVentDriver)
+                    .frame(width: w * 0.165 * 0.86, height: h * 0.135 * 0.88)
+                    .position(x: w * 0.376, y: h * 0.473)
+                SeatFx(heat: state.seatHeatPassenger, vent: state.seatVentPassenger)
+                    .frame(width: w * 0.165 * 0.86, height: h * 0.135 * 0.88)
+                    .position(x: w * 0.631, y: h * 0.473)
+                // 方向盘加热环形光
+                if state.wheelHeatLevel > 0 {
+                    Circle()
+                        .stroke(Color(red: 1, green: 0.34, blue: 0.14)
+                            .opacity(0.45 + 0.18 * Double(state.wheelHeatLevel)),
+                                lineWidth: 3)
+                        .background(Circle().fill(
+                            Color(red: 1, green: 0.34, blue: 0.14)
+                                .opacity(0.05 + 0.03 * Double(state.wheelHeatLevel))))
+                        .frame(width: w * 0.115, height: w * 0.115)
+                        .blur(radius: 1.2)
+                        .blendMode(scheme == .dark ? .screen : .normal)
+                        .position(x: w * 0.376, y: h * 0.378)
+                        .allowsHitTesting(false)
                 }
                 // 点座椅切主副驾
                 HStack(spacing: 0) {
@@ -3595,37 +3719,9 @@ struct AcPage: View {
         .allowsHitTesting(true)
     }
 
-    @ViewBuilder
-    private func seatGlow(x: CGFloat, y: CGFloat, w: CGFloat, h: CGFloat,
-                          heat: Int, vent: Int) -> some View {
-        if heat > 0 {
-            glowDot(color: Color(red: 1, green: 0.48, blue: 0.10),
-                    level: heat, size: w * 0.42)
-                .position(x: w * x, y: h * y)
-        }
-        if vent > 0 {
-            glowDot(color: Color(red: 0.16, green: 0.66, blue: 1),
-                    level: vent, size: w * 0.42)
-                .position(x: w * x, y: h * y)
-        }
-    }
-
-    private func glowDot(color: Color, level: Int, size: CGFloat) -> some View {
-        let base = scheme == .dark ? 0.34 : 0.42
-        let alpha = base + 0.20 * Double(level - 1)
-        return Circle()
-            .fill(RadialGradient(
-                colors: [color.opacity(alpha), color.opacity(alpha * 0.45), .clear],
-                center: .center, startRadius: 0, endRadius: size / 2))
-            .frame(width: size, height: size)
-            .blur(radius: 6)
-            .blendMode(scheme == .dark ? .screen : .normal)
-            .allowsHitTesting(false)
-    }
-
     /// 下整块蓝灰毛玻璃卡：空调开关/降窗/四格/方向盘座椅/说明
     private func controlCard(_ car: CarState) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
                 glowBtn(title: car.acOn == true ? "关空调" : "开空调",
                         on: car.acOn == true, color: Theme.mint) {
@@ -3664,7 +3760,7 @@ struct AcPage: View {
             }
             comfortCard()
         }
-        .padding(16)
+        .padding(14)
         .background {
             RoundedRectangle(cornerRadius: 26)
                 .fill(.ultraThinMaterial)
@@ -3685,7 +3781,7 @@ struct AcPage: View {
                          action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title).font(.body.weight(.semibold))
-                .frame(maxWidth: .infinity).padding(.vertical, 14)
+                .frame(maxWidth: .infinity).padding(.vertical, 11)
                 .foregroundColor(on ? color : Theme.ink)
                 .background(RoundedRectangle(cornerRadius: 16)
                     .fill(on ? color.opacity(scheme == .dark ? 0.16 : 0.12)
@@ -3759,7 +3855,7 @@ struct AcPage: View {
                 Text(sub).font(.caption2)
                     .foregroundColor(on ? color : Theme.ink3)
             }
-            .frame(maxWidth: .infinity).padding(.vertical, 12)
+            .frame(maxWidth: .infinity).padding(.vertical, 9)
             .foregroundColor(on ? color : Theme.ink)
             .background(RoundedRectangle(cornerRadius: 16)
                 .fill(on ? color.opacity(scheme == .dark ? 0.15 : 0.12)
@@ -4164,7 +4260,6 @@ struct MorePage: View {
             }.padding(.horizontal, 16).padding(.vertical, 12)
         }
         .background(Theme.bg.ignoresSafeArea())
-        .refreshable { await state.refresh() }
         .confirmationDialog("确认操作后备箱？请确认车后无障碍物",
                             isPresented: $confirmTrunk, titleVisibility: .visible) {
             Button("开后备箱") {
@@ -4182,6 +4277,7 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.5.48", "2026-12-22", "空调页一屏修正。整页一屏不滚动、车图缩小、下卡上移压车尾不压后排，说明与导航不重合；部位光收紧贴合轮廓，座椅加热改轮廓暖光+表面热浪、通风改打孔气流点，不再糊成一团；气流改极淡轻柔风带（有风感不浓色）；温度倒影一条缝清晰露出，调温改齿轮刻度滚轮；浅色模式座舱图用深色版。待实机确认。"),
         ("v1.5.47", "2026-12-22", "空调气流改柔光雾气、温度倒影修正。气流旧虚线像面条，改雾气粒子从出风口向座椅漂移消散（制热橙/制冷冰蓝，只认空调真开）；温度倒影与数字拉开一条缝完整露出、加减钮缩小移到倒影下方不遮挡。待实机确认。"),
         ("v1.5.46", "2026-12-22", "空调页座舱重做+刷新修复。空调页改俯视座舱：左巨号温度、右座舱透视图（深浅两图，S5/T5 共用），座椅加热橙光/通风冰蓝光/方向盘橙红随档位亮，点座椅切主副驾，气流只认空调真开；下卡蓝灰毛玻璃，激活改发光描边不整块亮绿。修复：开车刷新不再清座椅方向盘档位（锁车下电一轮后才清）；本机开空调成功后记住，云端旧状态不翻回，原始状态页明示 S80。温度数字加倒影、上下拖动滚动调温（加减钮保留兜底）。小组件按钮加强震动与按压弹跳动画（系统对小组件按压动画有限制，替代效果见实机）。待实机确认。"),
         ("v1.5.45", "2026-12-21", "小组件新增单独解锁/单独上锁按钮（Yard 要求）。改法：按钮库新增「解锁」「上锁」两个独立按钮，与原二合一锁车钮并列保留，在小组件自定义按钮格子里自由添加/交换，默认布局不变。单独解锁只发解锁、单独上锁只发上锁，不按显示状态取反；执行时先拉云端最新锁状态，已是目标状态不重复下发并如实提示，拉不到最新状态不下发；回执口径与二合一相同，等车辆终态回执才算成功、被拒/超时回滚；已解锁时解锁钮高亮、已上锁时上锁钮高亮，点按动画只落被点钮，提示音解锁马林巴/上锁毛毡钢琴不变。原理：三个钮共用同一条明确方向指令通道，区别只在目标方向写死还是按状态取反。待实机确认：格子里能添加解锁/上锁、两钮高亮随状态切换、已解锁点解锁不重复下发、单独上锁/解锁真执行、二合一钮照常。"),
