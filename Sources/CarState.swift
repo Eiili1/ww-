@@ -1,7 +1,8 @@
 import Foundation
 
 /// 车况解析。状态码语义来自安卓版 4.4.0 逆向：
-/// S4/S3/S49-S52 门锁、S42/S46/S43/S44 逐门、S74-S77 逐窗、S39 后备箱
+/// S4/S3 门锁、S49-S52 座椅档位、S84 方向盘加热开关、
+/// S42/S46/S43/S44 逐门、S74-S77 逐窗、S39 后备箱
 /// （2026-12-20 Yard 实车探针向导逐个开关对照确认）、S80 空调、S67 档位、S116/S112 哨兵、
 /// S47/S89/S109 充电。个别码换车型可能不准，原始值在详情里可见。
 struct CarState: Codable {
@@ -76,15 +77,13 @@ struct CarState: Codable {
                                 "demandPower", "chargeDemandPower"])
         s.chargeLeftMin = num(["chargingleft", "chargeLeftTime", "remainingChargeTime"])
 
-        // 门锁：S4=0 已锁 / S4=1 未锁；无 S4 时看 S3，再看四门 S49-S52 全 4
+        // 门锁：S4=0 已锁 / S4=1 未锁；无 S4 时看 S3。
+        // S49-S52 旧版误当四门门锁兜底，2026-12-22 探针证实是座椅
+        // 档位（全关全 4、开哪项哪码变档位），已撤该兜底防误判锁状态。
         let s4 = str(["S4"]), s3 = str(["S3"])
         if s4 == "0" { s.locked = true }
         else if s4 == "1" { s.locked = false }
         else if !s3.isEmpty { s.locked = (s3 == "0") }
-        else {
-            let doors = ["S49", "S50", "S51", "S52"].map { str([$0]) }.filter { !$0.isEmpty }
-            if !doors.isEmpty { s.locked = doors.allSatisfy { $0 == "4" } }
-        }
 
         // 逐门/逐窗/后备箱（2026-12-20 实车探针：基准全关，
         // 一次只动一个部件对照）：主驾门 S42、副驾门 S46、左后门 S43、
@@ -253,6 +252,25 @@ struct CarState: Codable {
             "leftSeatVent", "seatVentLeft", "driverSeatVentilation", "leftSeatWind"])
         s.seatVentPassenger = namedLevel(["seatVentPassenger", "passengerSeatVent",
             "rightSeatVent", "seatVentRight", "passengerSeatVentilation", "rightSeatWind"])
+        // 座椅/方向盘云端真值（2026-12-22 Yard 五组探针实证）：
+        // 全关 S49=S50=S51=S52=4、S84=0；副驾加热 3 档 S49=3；
+        // 主驾通风 3 档 S52=3；车机主驾加热 1 档 S51=1；
+        // 方向盘加热 S84=1。推断 S51 主驾加热/S49 副驾加热/
+        // S52 主驾通风/S50 副驾通风，值 1-3 档位、4 关；
+        // S84 只报方向盘加热开关（档位未知，开记 1，界面保留本机更高档）。
+        func codeLevel(_ key: String) -> Int? {
+            let v = str([key])
+            if v == "4" { return 0 }
+            if let n = Int(v), (1...3).contains(n) { return n }
+            return nil
+        }
+        if let v = codeLevel("S51") { s.seatHeatDriver = v }
+        if let v = codeLevel("S49") { s.seatHeatPassenger = v }
+        if let v = codeLevel("S52") { s.seatVentDriver = v }
+        if let v = codeLevel("S50") { s.seatVentPassenger = v }
+        let s84 = str(["S84"])
+        if s84 == "1" { s.wheelHeatLevel = 1 }
+        else if s84 == "0" { s.wheelHeatLevel = 0 }
 
         // 原始状态码：status 整棵树里所有 S 码全量展示（按编号排序），
         // 方便实车对照校准座椅/方向盘等未核实语义；没拿到整棵树时退回已知码。

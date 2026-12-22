@@ -3964,7 +3964,7 @@ struct AcCabinPage: View {
                 Task { await state.operate(.seatVent(level: level, seat: seatSide)) }
             }
             .id("vent-\(seatSide)")
-            Text("当前显示本机下发值，车机手动档位读不回")
+            Text("档位云端同步（方向盘只报开关）")
                 .font(.caption2).foregroundColor(Theme.ink3)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, 5)
@@ -4384,7 +4384,7 @@ struct AcClassicPage: View {
                 Task { await state.operate(.seatVent(level: level, seat: seatSide)) }
             }
             .id("vent-\(seatSide)")
-            Text("当前显示本机下发值，车机手动档位读不回")
+            Text("档位云端同步（方向盘只报开关）")
                 .font(.caption2).foregroundColor(Theme.ink3)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, 8)
@@ -4789,6 +4789,7 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.5.58", "2026-12-22", "座椅/方向盘档位云端同步。问题：车机手动开座椅/方向盘加热，软件刷新仍显示关。探针五组对照找到真值码：S51 主驾加热、S49 副驾加热、S52 主驾通风、S50 副驾通风（1-3 档、4 关），S84 方向盘加热开关。改法：刷新时云端档位覆盖本机显示，座舱光晕与滑杆同步；云端缺失保留本机值；方向盘云端只报开关，开时至少显示 1 档、本机更高档保留。顺带修正 S49-S52 旧版误当门锁兜底，锁判断只看 S4/S3。待实机确认：车机手动开各档刷新跟随。"),
         ("v1.5.57", "2026-12-22", "授权加固。校验点分散到充电页/空调页/3D 入口，进入时复查激活状态，未激活/过期/被停用拦回激活页；冷启动与回前台定期复查停用名单（拉不到静默放行不误锁，作者码不受停用名单影响）；朋友码默认有效期缩短为 30 天（生成时可改）。原理：多处独立复查，改包要逐处删，停用能更快生效。待实机确认：正常激活用户各页进入无感。"),
         ("v1.5.56", "2026-12-22", "空调样式切换挪右上角+卡片不压导航。问题：样式切换放在「更多→设置」里不顺手，空调页底部卡与导航栏重合。改法：切换钮挪到空调页右上角刷新旁（座舱版显「经典」、经典版显「座舱」，点一下互切记住），更多设置移除该项；座舱版整体缩放压缩、卡片上移，卡底与导航留间隙一屏不滚动，经典版底部留白同样不压导航。待实机确认：右上角切换两版都好点、卡底不压导航。预唤醒行副标题改短，旁加感叹号点开看功能介绍。"),
         ("v1.5.55", "2026-12-22", "空调页双样式+预唤醒开关。空调页保留旧样式可切换（同主页双样式）：默认座舱图版，「更多→设置→空调页样式」可切经典版（v1.5.45 前旧样式原样恢复，温度/座椅/方向盘/除霜/降窗全功能保留），选择记住。预唤醒：问题是锁车休眠后解锁/开空调要等车辆唤醒最长约十秒；「更多→设置」加「打开软件提前唤醒」开关默认关，开启后冷启动/回前台确认云端已锁时静默重发一次锁车提前唤醒（已锁再锁无状态变化不会误锁；已解锁/状态不明/刷新失败/行驶中绝不发；同次前台只发一次，不弹提示不改显示）。代价：每次打开多一次指令、多耗一点电瓶。待实机确认：两样式切换记住、经典版功能全正常；开预唤醒后休眠打开软件等几秒再解锁变快、已解锁打开软件不被锁。"),
@@ -6283,7 +6284,7 @@ struct RawStatusPage: View {
                     .font(.system(.footnote, design: .monospaced))
                     .foregroundColor(Theme.ink2)
                     .fixedSize(horizontal: false, vertical: true)
-                Text("上面是日常刷新请求到的已知码。S1–S160 已对照确认：副驾加热开/关没有任何码变化，座椅状态不在这批码里；官方座椅状态接口要求客户端证书，云端同步已确认走不通，空调页显示本机下发值。")
+                Text("上面是日常刷新请求到的已知码。座椅档位 S49–S52、方向盘加热开关 S84 已探针确认并同步到空调页。")
                     .font(.footnote).foregroundColor(Theme.ink3)
                     .fixedSize(horizontal: false, vertical: true)
                 Divider()

@@ -49,12 +49,16 @@ final class AppState: ObservableObject {
         }
         // 舒适指令在途（含失败回滚瞬间）不让刷新覆盖档位
         guard comfortInFlight == 0 else { return }
-        if let v = state.wheelHeatLevel { wheelHeatLevel = v }
+        // S84 只报方向盘加热开关：云端开时至少 1 档，本机下发更高档保留
+        if let v = state.wheelHeatLevel {
+            wheelHeatLevel = v == 0 ? 0 : max(wheelHeatLevel, v)
+        }
         if let v = state.seatHeatDriver { seatHeatDriver = v }
         if let v = state.seatHeatPassenger { seatHeatPassenger = v }
         if let v = state.seatVentDriver { seatVentDriver = v }
         if let v = state.seatVentPassenger { seatVentPassenger = v }
-        // 座椅/方向盘云端无回读（已核实），显示本机下发值。
+        // 座椅档位云端 S49-S52、方向盘开关 S84 已探针实证同步（v1.5.58）；
+        // 云端有值时以下面清档逻辑不覆盖真值。
         // v1.5.46 修：旧判定「行驶/里程增加就清档」会在开车时把真开着
         // 的档位刷成关（Yard 2026-12-22 实机）。改锁车下电一轮才清：
         // 刷新见解锁记一笔，之后见锁车且车速为 0，判定这一轮用车结束、
@@ -63,7 +67,10 @@ final class AppState: ObservableObject {
             UserDefaults.standard.set(true, forKey: "comfortSawUnlocked")
         } else if state.locked == true,
                   UserDefaults.standard.bool(forKey: "comfortSawUnlocked"),
-                  (state.speedKmh ?? 0) == 0 {
+                  (state.speedKmh ?? 0) == 0,
+                  state.seatHeatDriver == nil && state.seatHeatPassenger == nil
+                    && state.seatVentDriver == nil && state.seatVentPassenger == nil
+                    && state.wheelHeatLevel == nil {
             wheelHeatLevel = 0; seatHeatDriver = 0; seatHeatPassenger = 0
             seatVentDriver = 0; seatVentPassenger = 0
             UserDefaults.standard.set(false, forKey: "comfortSawUnlocked")
