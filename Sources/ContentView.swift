@@ -3508,7 +3508,7 @@ struct SeatFx: View {
 // 重构：去顶部车模图，只剩「温度」+「方向盘与座椅」两张融合卡；
 // 档位行压成单行，横滑（横向占优）才调档，竖滑页面 / 点按都不触发，防误触。
 
-struct AcPage: View {
+struct AcCabinPage: View {
     @EnvironmentObject var state: AppState
     @Environment(\.colorScheme) private var scheme
     @State private var seatSide = 1
@@ -4180,6 +4180,528 @@ struct GrayPill: ButtonStyle {
     }
 }
 
+
+/// 空调页双样式（v1.5.55 Yard 定，同主页双样式口径）：默认座舱图版，
+/// 经典版为 v1.5.45 前旧样式原样恢复（温度/座椅/方向盘/按钮全功能），
+/// 「更多→设置」切换并记住选择。
+struct AcPage: View {
+    @AppStorage("acStyle") private var acStyle = 0  // 0=座舱版（默认）1=经典版
+    var body: some View {
+        if acStyle == 1 { AcClassicPage() } else { AcCabinPage() }
+    }
+}
+
+struct AcClassicPage: View {
+    @EnvironmentObject var state: AppState
+    @Environment(\.colorScheme) private var scheme
+    @State private var seatSide = 1   // 1=主驾 2=副驾，只展开当前一侧的加热/通风
+    @State private var liveTask: Task<Void, Never>?      // 空调页实时刷新轮询
+    @State private var tempSendTask: Task<Void, Never>?  // 温度步进防抖下发
+    // 前/后除霜本机下发值（云端车况暂无除霜状态字段回读，
+    // 与座椅档位同口径：显示的是本机下发、回执确认后的状态）
+    @State private var frontDefrostOn = false
+    @State private var rearDefrostOn = false
+    @State private var defrostSending: Set<String> = []
+    @State private var countedBottomFeedback = false  // 本页已计入底部反馈计数
+    /// 底部反馈文案：舒适指令优先（其文案与 statusText 同步写入），
+    /// 非舒适指令下发时已清 comfortStatusText，落到 statusText/errorText
+    private var acFeedbackText: String {
+        if !state.comfortStatusText.isEmpty { return state.comfortStatusText }
+        return state.errorText.isEmpty ? state.statusText : state.errorText
+    }
+    private var acFeedbackIsError: Bool {
+        !state.comfortStatusText.isEmpty
+            ? state.comfortStatusIsError
+            : !state.errorText.isEmpty
+    }
+    var body: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 14) {
+                if let car = state.car {
+                    tempCard(car).card()
+                    // 两模块（空调设置 / 方向盘与座椅）中间留间隔：14+14=28
+                    comfortCard().card().padding(.top, 14)
+                } else {
+                    Text("暂无数据，下拉刷新。").foregroundColor(Theme.ink3).padding(.top, 40)
+                }
+            }.padding(.horizontal, 16).padding(.vertical, 12)
+        }
+        .background {
+            // 整页动画：空调真开时整页气流背景（同充电页整页光影口径），
+            // 关空调恢复纯白/纯黑；开/关与温度变色都平滑过渡
+            if state.car?.acOn == true {
+                AcPageBg(color: acFlowColor).ignoresSafeArea()
+                    .transition(.opacity)
+            } else {
+                Theme.bg.ignoresSafeArea()
+            }
+        }
+        .animation(.easeInOut(duration: 0.8), value: state.car?.acOn)
+        .animation(.easeInOut(duration: 0.8), value: state.acTemp)
+        .refreshable { await state.refresh() }
+        // 系统导航栏 inline 标题：与返回按钮、右侧刷新同一行，不再占第二行往下压
+        .navigationTitle("空调")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { Task { await state.refresh() } } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 15, weight: .semibold))
+                }.disabled(state.busy)
+            }
+        }
+        .onAppear {
+            startLiveRefresh()
+            // 空调页反馈只留底部一行，藏顶部悬浮条免上下重复
+            if !countedBottomFeedback {
+                countedBottomFeedback = true
+                state.bottomFeedbackCount += 1
+            }
+        }
+        .onDisappear {
+            liveTask?.cancel(); liveTask = nil
+            tempSendTask?.cancel(); tempSendTask = nil
+            if countedBottomFeedback {
+                countedBottomFeedback = false
+                state.bottomFeedbackCount = max(0, state.bottomFeedbackCount - 1)
+            }
+        }
+    }
+
+    /// 空调页实时刷新：只在本页停留时每5秒静默回读车况
+    /// （车内温度/空调开关/车窗跟随车机变化），离开本页立即停。
+    /// 主页/充电页同样实时轮询；切到「更多」等其它页面不轮询。
+    private func startLiveRefresh() {
+        liveTask?.cancel()
+        liveTask = Task {
+            while !Task.isCancelled {
+                await state.refresh(silent: true, quietFail: true)
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+            }
+        }
+    }
+
+    /// 温度步进：空调开着时防抖0.8秒实时下发新温度，不用关开空调
+    private func adjustTemp(_ delta: Int) {
+        state.acTemp = min(max(state.acTemp + delta, 16), 32)
+        guard state.car?.acOn == true else { return }
+        tempSendTask?.cancel()
+        let temp = state.acTemp
+        tempSendTask = Task {
+            try? await Task.sleep(nanoseconds: 800_000_000)
+            guard !Task.isCancelled else { return }
+            await state.operate(.ac(on: true, temp: temp))
+        }
+    }
+
+    /// 前/后除霜开关：乐观切换、回执未确认/失败回滚，不假装成功。
+    /// 显示状态为本机下发值（云端暂无除霜状态回读）。
+    private func toggleDefrost(front: Bool) {
+        let key = front ? "front" : "rear"
+        guard !defrostSending.contains(key) else { return }
+        let target = front ? !frontDefrostOn : !rearDefrostOn
+        if front { frontDefrostOn = target } else { rearDefrostOn = target }
+        defrostSending.insert(key)
+        Task {
+            let ok = await state.operate(front ? .frontDefrost(on: target)
+                                               : .rearDefrost(on: target))
+            if !ok {
+                if front { frontDefrostOn = !target } else { rearDefrostOn = !target }
+            }
+            defrostSending.remove(key)
+        }
+    }
+
+    /// 温度卡（保留之前样式）：设定温度小字、27℃ 大数字左、-/+ 圆钮右、
+    /// 车内/车外、实时刷新绿点、开空调/一键降窗双钮并排；实色卡不用玻璃
+    /// 空调启动动画色：制冷蓝 / 适中薄荷 / 制热橙，随设定温度走
+    private var acFlowColor: Color {
+        if state.acTemp <= 22 { return Color(red: 0.25, green: 0.62, blue: 0.98) }
+        if state.acTemp >= 27 { return Color(red: 0.98, green: 0.60, blue: 0.34) }
+        return Theme.mint
+    }
+    private func tempCard(_ car: CarState) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 6) {
+                Text("设定温度").font(.subheadline).foregroundColor(Theme.ink3)
+                if car.acOn == true {
+                    // 空调开着：风扇持续转动（只在真开时转，不冒充）
+                    TimelineView(.animation(minimumInterval: 1.0 / 30)) { ctx in
+                        Image(systemName: "fan.fill")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundColor(acFlowColor)
+                            .rotationEffect(.degrees(
+                                ctx.date.timeIntervalSinceReferenceDate * 240))
+                    }
+                    Text("运行中").font(.caption2).foregroundColor(acFlowColor)
+                }
+            }
+            HStack(alignment: .center, spacing: 12) {
+                HStack(alignment: .firstTextBaseline, spacing: 3) {
+                    Text("\(state.acTemp)")
+                        .font(.system(size: 64, weight: .bold))
+                        .foregroundColor(Theme.ink)
+                        .contentTransition(.numericText())
+                    Text("°C").font(.title2.weight(.semibold)).foregroundColor(Theme.ink3)
+                }
+                Spacer()
+                HStack(spacing: 12) {
+                    roundStep("minus") { adjustTemp(-1) }
+                    roundStep("plus") { adjustTemp(1) }
+                }
+            }
+            .background(alignment: .leading) {
+                // 空调启动气流带：开空调后温度数字后三条柔光带缓慢流动，
+                // 关空调即消失；颜色随设定温度（冷蓝/适中薄荷/热橙）
+                if car.acOn == true {
+                    AcAirflow(color: acFlowColor)
+                        .frame(width: 230, height: 84)
+                        .offset(x: -8)
+                        .transition(.opacity)
+                }
+            }
+            .animation(.easeInOut(duration: 0.6), value: car.acOn)
+            Text("车内 \(tempText(car.insideTemp)) · 车外 \(tempText(car.outsideTemp))")
+                .font(.subheadline).foregroundColor(Theme.ink3)
+            HStack(spacing: 5) {
+                Circle().fill(state.acLiveError.isEmpty
+                              ? Color(red: 0.16, green: 0.78, blue: 0.45)
+                              : Color.orange)
+                    .frame(width: 6, height: 6)
+                Text(state.acLiveError.isEmpty
+                     ? "实时刷新中\(liveUpdatedText)"
+                     : state.acLiveError)
+                    .font(.caption2).foregroundColor(Theme.ink3)
+            }
+            if !state.acReadbackText.isEmpty {
+                Text(state.acReadbackText)
+                    .font(.caption).foregroundColor(Color.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            HStack(spacing: 12) {
+                Button(car.acOn == true ? "关空调" : "开空调") {
+                    Task { await state.operate(.ac(on: !(car.acOn ?? false), temp: state.acTemp)) }
+                }.buttonStyle(GrayPill(on: car.acOn == true)).disabled(state.busy)
+                Button(car.windowOpen == true ? "关窗" : "一键降窗") {
+                    Task { await state.operate(.window(open: !(car.windowOpen ?? false))) }
+                }.buttonStyle(GrayPill(on: car.windowOpen == true)).disabled(state.busy)
+                // 通风留缝已撤：CMD=6 C=3 实测接口不同用不了，
+                // 无核实替代编码，不留假按钮
+            }
+            // 极速降温/升温：真指令，空调开到极端温度（16℃/32℃）；
+            // 前除霜 CMD=3 / 后除霜 CMD=22：2026-12-17 北京汽车 App
+            // 调用处+SDK 映射双核实，真指令。后视镜加热未确认与
+            // 后除霜联动，不冒充，按钮如实叫后除霜
+            HStack(spacing: 10) {
+                quickAcBtn(icon: "snowflake", title: "极速降温", sub: "16℃",
+                           on: car.acOn == true && state.acTemp == 16) {
+                    state.acTemp = 16
+                    Task { await state.operate(.ac(on: true, temp: 16)) }
+                }
+                quickAcBtn(icon: "sun.max.fill", title: "极速升温", sub: "32℃",
+                           on: car.acOn == true && state.acTemp == 32) {
+                    state.acTemp = 32
+                    Task { await state.operate(.ac(on: true, temp: 32)) }
+                }
+                quickAcBtn(icon: "heat.waves", title: "前除霜",
+                           sub: defrostSending.contains("front") ? "执行中…"
+                               : (frontDefrostOn ? "已开" : "已关"),
+                           on: frontDefrostOn) {
+                    toggleDefrost(front: true)
+                }
+                quickAcBtn(icon: "rectangle.on.rectangle", title: "后除霜",
+                           sub: defrostSending.contains("rear") ? "执行中…"
+                               : (rearDefrostOn ? "已开" : "已关"),
+                           on: rearDefrostOn) {
+                    toggleDefrost(front: false)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// 空调快捷钮：图标+名称+小字说明，等宽一排
+    private func quickAcBtn(icon: String, title: String, sub: String,
+                            on: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 5) {
+                Image(systemName: icon).font(.system(size: 20, weight: .medium))
+                Text(title).font(.caption.weight(.medium)).lineLimit(1)
+                Text(sub).font(.caption2)
+                    .foregroundColor(on ? Color.white.opacity(0.85) : Theme.ink3)
+            }
+            .frame(maxWidth: .infinity).padding(.vertical, 12)
+            .foregroundColor(on ? .white : Theme.ink)
+            .liquidGlass(cornerRadius: 16, tint: on ? Theme.mint : nil, interactive: true)
+        }
+        .buttonStyle(.plain)
+        .disabled(state.busy)
+    }
+
+    private var liveUpdatedText: String {
+        guard let d = state.lastRefreshAt else { return "" }
+        let fmt = DateFormatter(); fmt.dateFormat = "HH:mm:ss"
+        return " · \(fmt.string(from: d)) 更新"
+    }
+
+    /// 舒适卡：方向盘一行 + 主驾/副驾切换 + 当前侧加热/通风两行，行间细分隔
+    private func comfortCard() -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 6) {
+                Text("方向盘与座椅").font(.subheadline.weight(.semibold))
+                Spacer()
+                Image(systemName: "arrow.left.and.right")
+                    .font(.caption2).foregroundColor(Theme.ink3)
+                Text("横滑调档").font(.caption).foregroundColor(Theme.ink3)
+            }
+            .padding(.bottom, 6)
+            levelRow(icon: "steeringwheel", title: "方向盘加热",
+                     tint: Color(red: 0.91, green: 0.45, blue: 0.16),
+                     selection: $state.wheelHeatLevel) { level in
+                Task { await state.operate(.wheelHeat(level: level)) }
+            }
+            rowDivider
+            seatSwitcher
+            levelRow(icon: "sun.max.fill", title: "加热",
+                     tint: Color(red: 0.91, green: 0.38, blue: 0.18),
+                     selection: seatHeatBinding,
+                     accessibilityTitle: "\(seatSide == 1 ? "主驾" : "副驾")加热") { level in
+                Task { await state.operate(.seatHeat(level: level, seat: seatSide)) }
+            }
+            .id("heat-\(seatSide)")
+            rowDivider
+            levelRow(icon: "fan.fill", title: "通风",
+                     tint: Color(red: 0.16, green: 0.55, blue: 0.86),
+                     selection: seatVentBinding,
+                     accessibilityTitle: "\(seatSide == 1 ? "主驾" : "副驾")通风") { level in
+                Task { await state.operate(.seatVent(level: level, seat: seatSide)) }
+            }
+            .id("vent-\(seatSide)")
+            Text("当前显示本机下发值，车机手动档位读不回")
+                .font(.caption2).foregroundColor(Theme.ink3)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 8)
+            // 底部唯一反馈行：舒适指令显 comfortStatusText，
+            // 开空调/降窗/除霜等显 statusText/errorText（顶部条已藏，
+            // 不统一的话这些指令在空调页会没反馈）
+            if !acFeedbackText.isEmpty {
+                Text(acFeedbackText)
+                    .font(.caption)
+                    .foregroundColor(acFeedbackIsError
+                                     ? Theme.socLow : Theme.ok)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 4)
+            }
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// 当前侧的加热/通风档位绑定，切换主副驾时读写对应一侧的状态
+    private var seatHeatBinding: Binding<Int> {
+        Binding(get: { seatSide == 1 ? state.seatHeatDriver : state.seatHeatPassenger },
+                set: { if seatSide == 1 { state.seatHeatDriver = $0 } else { state.seatHeatPassenger = $0 } })
+    }
+    private var seatVentBinding: Binding<Int> {
+        Binding(get: { seatSide == 1 ? state.seatVentDriver : state.seatVentPassenger },
+                set: { if seatSide == 1 { state.seatVentDriver = $0 } else { state.seatVentPassenger = $0 } })
+    }
+
+    /// 主驾/副驾切换：点哪侧，下面两行就调哪侧；另一侧开着时钮上带橙/蓝小点
+    private var seatSwitcher: some View {
+        HStack(spacing: 4) {
+            seatButton(side: 1, title: "主驾", heat: state.seatHeatDriver, vent: state.seatVentDriver)
+            seatButton(side: 2, title: "副驾", heat: state.seatHeatPassenger, vent: state.seatVentPassenger)
+        }
+        .padding(4)
+        .liquidGlassCapsule()
+        .padding(.top, 10)
+        .padding(.bottom, 2)
+    }
+
+    private func seatButton(side: Int, title: String, heat: Int, vent: Int) -> some View {
+        let selected = seatSide == side
+        return Button {
+            guard !selected else { return }
+            UISelectionFeedbackGenerator().selectionChanged()
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                seatSide = side
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Text(title).font(.subheadline.weight(.semibold))
+                if heat > 0 {
+                    Circle().fill(Color(red: 0.91, green: 0.38, blue: 0.18))
+                        .frame(width: 6, height: 6)
+                }
+                if vent > 0 {
+                    Circle().fill(Color(red: 0.16, green: 0.55, blue: 0.86))
+                        .frame(width: 6, height: 6)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 9)
+            .foregroundColor(selected ? .white : Theme.ink2)
+            .liquidGlassCapsule(tint: Theme.mint, interactive: true,
+                                enabled: selected)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(title)座椅")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private var rowDivider: some View {
+        Divider().overlay(Theme.stroke).padding(.leading, 42)
+    }
+
+    private func roundStep(_ icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon).font(.system(size: 16, weight: .semibold))
+                .frame(width: 54, height: 54)
+                .foregroundColor(Theme.ink)
+                .liquidGlassCircle()
+                .overlay(Circle().stroke(Theme.mint.opacity(0.65), lineWidth: 1.5))
+        }
+    }
+
+    private func levelRow(icon: String, title: String, tint: Color,
+                          selection: Binding<Int>,
+                          accessibilityTitle: String? = nil,
+                          action: @escaping (Int) -> Void) -> some View {
+        LevelSliderRow(icon: icon, title: title, tint: tint,
+                       selection: selection, busy: state.busy,
+                       accessibilityTitle: accessibilityTitle, action: action)
+    }
+}
+
+/// 档位行（融合单行版）：图标 + 标题 + 右侧四档轨道。
+/// 防误触：只有横向占优的横滑才调档（相对位移，每约 34pt 一档），
+/// 竖滑页面时手势直接锁定放弃、点按不跳档；松手才下发一次指令。
+struct LevelSliderRow: View {
+    let icon: String
+    let title: String
+    let tint: Color
+    @Binding var selection: Int
+    let busy: Bool
+    var accessibilityTitle: String? = nil
+    let action: (Int) -> Void
+    @State private var previewLevel: Int?
+    @State private var startLevel = 0
+    @State private var engaged: Bool?
+    private let labels = ["关", "1", "2", "3"]
+    private let trackW: CGFloat = 172
+    private let trackH: CGFloat = 38
+
+    private var displayLevel: Int { previewLevel ?? selection }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundColor(displayLevel == 0 ? Theme.ink3 : tint)
+                .frame(width: 30, height: 30)
+                .liquidGlassCircle(tint: displayLevel == 0 ? nil : tint.opacity(0.35))
+            Text(title).font(.subheadline.weight(.medium)).lineLimit(1)
+            Spacer(minLength: 8)
+            track
+        }
+        .padding(.vertical, 9)
+        .opacity(busy ? 0.55 : 1)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityTitle ?? title)
+        .accessibilityValue(displayLevel == 0 ? "关闭" : "\(displayLevel)档")
+        .accessibilityAdjustableAction { direction in
+            let next = min(3, max(0, selection + (direction == .increment ? 1 : -1)))
+            if next != selection {
+                // 不先写 selection：AppState.operate 要捕获操作前档位
+                // 做失败回滚，先写会把 prev 污染成新档位（实测失败后
+                // 假显示关、回不到 3 档）。乐观更新由 operate 统一做。
+                action(next)
+            }
+        }
+    }
+
+    private var track: some View {
+        let seg = trackW / 4
+        return ZStack(alignment: .leading) {
+            Color.clear.liquidGlassCapsule()
+            if displayLevel > 0 {
+                Capsule().fill(tint.opacity(0.32))
+                    .frame(width: seg * CGFloat(displayLevel + 1) - 2)
+            }
+            Capsule()
+                .fill(displayLevel == 0 ? Theme.surface : tint)
+                .overlay(Capsule().stroke(
+                    displayLevel == 0 ? Theme.stroke : tint.opacity(0.7),
+                    lineWidth: 1.5))
+                .shadow(color: .black.opacity(0.14), radius: 4, y: 1)
+                .frame(width: seg - 4, height: trackH - 6)
+                .offset(x: seg * CGFloat(displayLevel) + 2)
+            HStack(spacing: 0) {
+                ForEach(0..<4, id: \.self) { i in
+                    Text(labels[i])
+                        .font(.system(size: 14, weight: i == displayLevel ? .bold : .medium,
+                                      design: .rounded))
+                        .foregroundColor(i == displayLevel
+                                         ? (i == 0 ? Theme.ink : Color.white)
+                                         : Theme.ink3)
+                        .frame(width: seg)
+                }
+            }
+        }
+        .frame(width: trackW, height: trackH)
+        .contentShape(Capsule())
+        .animation(.spring(response: 0.3, dampingFraction: 0.82), value: displayLevel)
+        .allowsHitTesting(!busy)
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 16)
+                .onChanged { value in
+                    let dx = value.translation.width
+                    let dy = value.translation.height
+                    if engaged == nil {
+                        if abs(dx) > 12 && abs(dx) > abs(dy) * 1.4 {
+                            engaged = true
+                            startLevel = selection
+                        } else if abs(dy) > 12 {
+                            engaged = false
+                        }
+                    }
+                    if engaged == true {
+                        let level = min(3, max(0,
+                            startLevel + Int((dx / 34).rounded())))
+                        if level != displayLevel {
+                            UISelectionFeedbackGenerator().selectionChanged()
+                        }
+                        previewLevel = level
+                    }
+                }
+                .onEnded { _ in
+                    if engaged == true, let level = previewLevel, level != selection {
+                        // 同上：只下发不先写 selection，保住操作前档位供回滚
+                        action(level)
+                    }
+                    engaged = nil
+                    previewLevel = nil
+                }
+        )
+    }
+}
+
+struct GrayPill: ButtonStyle {
+    var on: Bool
+    @Environment(\.isEnabled) private var enabled
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.font(.body.weight(.medium))
+            .frame(maxWidth: .infinity).padding(.vertical, 14)
+            .foregroundColor(on ? .white : Theme.ink)
+            .liquidGlass(cornerRadius: 16, tint: on ? Theme.mint : nil, interactive: true)
+            .opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.5)
+    }
+}
+
+// MARK: - 更多页（分组二级菜单）
+
+
 // MARK: - 更多页（分组二级菜单）
 
 struct MorePage: View {
@@ -4188,6 +4710,7 @@ struct MorePage: View {
     @State private var confirmTrunk = false
     @AppStorage("homeAutoRefresh") private var autoRefresh = true  // 主页自动刷新开关（原在主页顶部，Yard 2026-12-19 移到这里）
     @AppStorage("preWakeOnOpen") private var preWake = false  // 打开软件提前唤醒（v1.5.54，默认关）
+    @AppStorage("acStyle") private var acStyle = 0  // 空调页样式 0=座舱版（默认）1=经典版
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 16) {
@@ -4294,6 +4817,29 @@ struct MorePage: View {
                             .accessibilityLabel("打开软件提前唤醒开关")
                     }.padding(.vertical, 10)
                     menuDivider()
+                    HStack(spacing: 12) {
+                        Image(systemName: "fan.fill")
+                            .font(.system(size: 16))
+                            .foregroundColor(Theme.mint)
+                            .frame(width: 36, height: 36)
+                            .liquidGlass(cornerRadius: 10, tint: Theme.mint.opacity(0.16))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("空调页样式").font(.body)
+                                .foregroundColor(Theme.ink)
+                            Text(acStyle == 1 ? "经典版（旧样式）" : "座舱版（默认）")
+                                .font(.caption2).foregroundColor(Theme.ink3)
+                                .lineLimit(1)
+                        }
+                        Spacer()
+                        Picker("", selection: $acStyle) {
+                            Text("座舱").tag(0)
+                            Text("经典").tag(1)
+                        }
+                        .pickerStyle(.segmented)
+                        .frame(width: 110)
+                        .accessibilityLabel("空调页样式切换")
+                    }.padding(.vertical, 10)
+                    menuDivider()
                     MenuLink(icon: "gearshape.fill", title: "外观与关于", note: "") {
                         SettingsPage()
                     }
@@ -4347,6 +4893,7 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.5.55", "2026-12-22", "空调页双样式+预唤醒开关。空调页保留旧样式可切换（同主页双样式）：默认座舱图版，「更多→设置→空调页样式」可切经典版（v1.5.45 前旧样式原样恢复，温度/座椅/方向盘/除霜/降窗全功能保留），选择记住。预唤醒：问题是锁车休眠后解锁/开空调要等车辆唤醒最长约十秒；「更多→设置」加「打开软件提前唤醒」开关默认关，开启后冷启动/回前台确认云端已锁时静默重发一次锁车提前唤醒（已锁再锁无状态变化不会误锁；已解锁/状态不明/刷新失败/行驶中绝不发；同次前台只发一次，不弹提示不改显示）。代价：每次打开多一次指令、多耗一点电瓶。待实机确认：两样式切换记住、经典版功能全正常；开预唤醒后休眠打开软件等几秒再解锁变快、已解锁打开软件不被锁。"),
         ("v1.5.54", "2026-12-22", "预唤醒开关。问题：锁车休眠后解锁/开空调要等车辆唤醒，最长约十秒。改法：「更多→设置」加「打开软件提前唤醒」开关，默认关；开启后冷启动/回前台刷新确认云端已锁时，静默重发一次锁车把车提前唤醒，随后点解锁/开空调不用再等。原理：已锁再锁没有状态变化、不会误锁，指令本身走短信唤醒通道把 TBOX 叫醒；已解锁、状态不明、刷新失败、行驶中绝不发，同次前台只发一次，不弹提示不改显示。代价：每次打开多一次指令、多耗一点电瓶，所以默认关、自己决定开不开。待实机确认：休眠后打开软件等几秒再解锁明显变快、已解锁时打开软件不会被锁上。"),
         ("v1.5.53", "2026-12-22", "预约备车快捷指令。新增「预约备车」动作：温度+主副驾座椅加热/通风+方向盘档位一次设好（0=不调整），串行下发逐条等回执，失败明确报哪项；配合快捷指令个人自动化可每天定点自动备车，锁屏免确认。待实机确认。"),
         ("v1.5.52", "2026-12-22", "出风三模式分色。制冷蓝、制热橙、通风中性（浅灰蓝/深白），按设定温度与车内温度作差判定，状态文案与整页光晕同步；座舱图右移贴边；温度倒影改基线锚镜像贴字底一条缝。待实机确认。"),
