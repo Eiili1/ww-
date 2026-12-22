@@ -981,6 +981,8 @@ struct WCarWidgetView: View {
                 .font(.system(size: 18 * btnScale, weight: .medium))
                 .contentTransition(.symbolEffect(.replace))
                 .symbolEffect(.bounce, value: tapCount(key))
+                .id("\(icon)-\(tapCount(key))")
+                .transition(.scale(scale: 0.72).combined(with: .opacity))
                 .frame(maxWidth: .infinity)
                 .frame(height: btnBaseHeight * btnScale)
                 .background(active ? mint.opacity(0.16) : buttonBg)
@@ -1125,6 +1127,10 @@ struct WCarWidgetView: View {
         .foregroundColor(active ? mint : ink)
         .clipShape(Capsule())
         .shadow(color: .black.opacity(darkBg ? 0 : 0.06), radius: 4, y: 2)
+        .id("\(key)-\(tapCount(key))")
+        .transition(.scale(scale: 0.88).combined(with: .opacity))
+        .animation(.spring(response: 0.32, dampingFraction: 0.62),
+                   value: tapCount(key))
         switch key {
         case "ac": Button(intent: AcCarIntent(on: snap.acOn != true)) { content }.buttonStyle(.plain)
         case "trunk": Button(intent: TrunkCarIntent(open: snap.trunkOpen != true)) { content }.buttonStyle(.plain)

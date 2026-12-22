@@ -3388,7 +3388,8 @@ struct CabinAirflow: View {
 struct AcPage: View {
     @EnvironmentObject var state: AppState
     @Environment(\.colorScheme) private var scheme
-    @State private var seatSide = 1   // 1=主驾 2=副驾，只展开当前一侧的加热/通风
+    @State private var seatSide = 1
+    @State private var tempDragBase = 24   // 温度上下拖动调温的起始值   // 1=主驾 2=副驾，只展开当前一侧的加热/通风
     @State private var liveTask: Task<Void, Never>?      // 空调页实时刷新轮询
     @State private var tempSendTask: Task<Void, Never>?  // 温度步进防抖下发
     // 前/后除霜本机下发值（云端车况暂无除霜状态字段回读，
@@ -3478,17 +3479,43 @@ struct AcPage: View {
                     .offset(x: w * 0.345, y: -6)
                 VStack(alignment: .leading, spacing: 10) {
                     Text("设定温度").font(.subheadline).foregroundColor(Theme.ink3)
-                    HStack(alignment: .firstTextBaseline, spacing: 2) {
-                        Text("\(state.acTemp)")
+                    // 巨号温度：上下拖动滚动调温（每 14pt 一格、触感刻度），
+                    // 下方倒影一条缝（同充电页百分比口径：翻转贴字底渐隐）
+                    VStack(alignment: .leading, spacing: 1) {
+                        HStack(alignment: .firstTextBaseline, spacing: 2) {
+                            Text("\(state.acTemp)")
+                                .font(.system(size: 76, weight: .bold))
+                                .foregroundColor(Theme.ink)
+                                .contentTransition(.numericText())
+                            Text("°C").font(.title2.weight(.semibold)).foregroundColor(Theme.ink3)
+                        }
+                        Text("\(state.acTemp)°")
                             .font(.system(size: 76, weight: .bold))
-                            .foregroundColor(Theme.ink)
-                            .contentTransition(.numericText())
-                        Text("°C").font(.title2.weight(.semibold)).foregroundColor(Theme.ink3)
+                            .foregroundColor(Theme.ink.opacity(scheme == .dark ? 0.30 : 0.16))
+                            .scaleEffect(y: -0.55, anchor: .top)
+                            .mask(LinearGradient(colors: [.white.opacity(0.8), .clear],
+                                                 startPoint: .top, endPoint: .bottom))
+                            .frame(height: 26, alignment: .top)
+                            .clipped()
+                            .allowsHitTesting(false)
                     }
+                    .contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 8)
+                        .onChanged { v in
+                            let steps = Int((-v.translation.height / 14).rounded())
+                            let target = min(max(tempDragBase + steps, 16), 32)
+                            if target != state.acTemp {
+                                UISelectionFeedbackGenerator().selectionChanged()
+                                adjustTemp(target - state.acTemp)
+                            }
+                        }
+                        .onEnded { _ in tempDragBase = state.acTemp })
+                    .onAppear { tempDragBase = state.acTemp }
                     HStack(spacing: 12) {
                         roundStep("minus") { adjustTemp(-1) }
                         roundStep("plus") { adjustTemp(1) }
                     }
+                    Text("上下拖动数字调温").font(.caption2).foregroundColor(Theme.ink3)
                     Text("车内 \(tempText(car.insideTemp)) · 车外 \(tempText(car.outsideTemp))")
                         .font(.subheadline).foregroundColor(Theme.ink3)
                     HStack(spacing: 5) {
@@ -4141,7 +4168,7 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
-        ("v1.5.46", "2026-12-22", "空调页座舱重做+刷新修复。空调页改俯视座舱：左巨号温度、右座舱透视图（深浅两图，S5/T5 共用），座椅加热橙光/通风冰蓝光/方向盘橙红随档位亮，点座椅切主副驾，气流只认空调真开；下卡蓝灰毛玻璃，激活改发光描边不整块亮绿。修复：开车刷新不再清座椅方向盘档位（锁车下电一轮后才清）；本机开空调成功后记住，云端旧状态不翻回，原始状态页明示 S80。待实机确认。"),
+        ("v1.5.46", "2026-12-22", "空调页座舱重做+刷新修复。空调页改俯视座舱：左巨号温度、右座舱透视图（深浅两图，S5/T5 共用），座椅加热橙光/通风冰蓝光/方向盘橙红随档位亮，点座椅切主副驾，气流只认空调真开；下卡蓝灰毛玻璃，激活改发光描边不整块亮绿。修复：开车刷新不再清座椅方向盘档位（锁车下电一轮后才清）；本机开空调成功后记住，云端旧状态不翻回，原始状态页明示 S80。温度数字加倒影、上下拖动滚动调温（加减钮保留兜底）。小组件按钮加强震动与按压弹跳动画（系统对小组件按压动画有限制，替代效果见实机）。待实机确认。"),
         ("v1.5.45", "2026-12-21", "小组件新增单独解锁/单独上锁按钮（Yard 要求）。改法：按钮库新增「解锁」「上锁」两个独立按钮，与原二合一锁车钮并列保留，在小组件自定义按钮格子里自由添加/交换，默认布局不变。单独解锁只发解锁、单独上锁只发上锁，不按显示状态取反；执行时先拉云端最新锁状态，已是目标状态不重复下发并如实提示，拉不到最新状态不下发；回执口径与二合一相同，等车辆终态回执才算成功、被拒/超时回滚；已解锁时解锁钮高亮、已上锁时上锁钮高亮，点按动画只落被点钮，提示音解锁马林巴/上锁毛毡钢琴不变。原理：三个钮共用同一条明确方向指令通道，区别只在目标方向写死还是按状态取反。待实机确认：格子里能添加解锁/上锁、两钮高亮随状态切换、已解锁点解锁不重复下发、单独上锁/解锁真执行、二合一钮照常。"),
         ("v1.5.44", "2026-12-21", "百分比右移对齐、演示开关灵敏、行程地图恢复苹果图层（Yard 反馈）。一、百分比：倒影一条缝已确认没问题，但百分比整体太靠左、右边空一大截。改法：百分比整体右移30pt，百分号右缘停在车头左侧不重合；100% 不再缩小，改百分号位置固定、数字往左展开；上方续航里程和两行小字/进度线同步右移与百分比左边缘对齐，页眉不随位数跳。光柱扫光避让轮廓同步右移。二、演示开关：挪到右上角菜单后不灵敏、关演示要按很多下，根源菜单里 Toggle 点按不关菜单且与演示动画抢刷新；改普通按钮带对勾，点一下立即开关并关菜单，特效选择同改。三、行程地图：深色下高德瓦片反色成棕绿太丑，撤掉高德瓦片层恢复苹果地图，深浅色跟随系统，轨迹线起终点不变；苹果瓦片偶发灰网格老问题可能再现。待实机确认：百分比与页眉对齐、百分号不碰车、100% 不缩小不贴边、演示点一下开关、行程地图苹果样式路线贴路。"),
         ("v1.5.42", "2026-12-21", "百分比倒影照 v1.5.19 B 款间距、演示电池温度明示（Yard 反馈）。问题一：v1.5.41 预览倒影仍看着与数字重叠，Yard 指出 v1.5.19 B 款那版没重叠。根源查明：v1.5.19 预览先裁出字形真实边界再翻转贴到字底线下；后面几版预览脚本没裁边界，数字底画得低于地面线，误判重叠后把软件倒影一路下推，实机反而与数字隔空。改法：预览改回 v1.5.19 的裁边界镜像口径，数字底正好落在轮底地面线、倒影顶在字底下方约3pt只留一条缝；软件倒影 offset 由77改回58（按120pt字盒、基线0.79、等比0.70翻转反算），字体大小、横向对齐、钢蓝长渐隐、功率卡位置不变，倒影完整露出在功率卡上方。问题二：演示时电池温度是按演示电量公式算的假数据，标题却没写演示。改法：演示时标题改「电池温度（演示）」；非演示时取云端上报的电池最低温度字段（minBatteryTemp 等，兜底 S109），是车辆上报的真实数据、不是软件编的。待实机确认：倒影一条缝不重叠不隔空、完整露出不被功率卡挡，演示温度标题带演示二字。"),

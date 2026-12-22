@@ -23,9 +23,13 @@ enum WidgetControl {
     private static var closeSoundID: SystemSoundID = 0
     /// opening=true 开/解锁类动作（马林巴），false 关/锁类（毛毡钢琴）
     private static func tapFeedback(opening: Bool) {
-        let generator = UIImpactFeedbackGenerator(style: .medium)
+        let generator = UIImpactFeedbackGenerator(style: .heavy)
         generator.prepare()
-        generator.impactOccurred(intensity: 0.8)
+        generator.impactOccurred(intensity: 1.0)
+        // 扩展进程里 UIFeedbackGenerator 常被系统抑制（v1.5.45 实测无震动），
+        // 叠加系统触感音 1519（peek 震动）提高命中率；仍可能被系统吞，
+        // 动画与提示音是兜底反馈。
+        AudioServicesPlaySystemSound(1519)
         if opening {
             if openSoundID == 0 {
             let b64 = ""
