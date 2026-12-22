@@ -3729,31 +3729,31 @@ struct AcPage: View {
                 }
             }
             HStack(spacing: 10) {
-                circleAcBtn(icdiameter: 52 * k,
                 circleAcBtn(icon: "snowflake", title: "极速降温", sub: "16℃",
+                           diameter: 52 * k,
                            on: car.acOn == true && state.acTemp == 16,
                            color: Color(red: 0.25, green: 0.72, blue: 1)) {
                     state.acTemp = 16
                     Task { await state.operate(.ac(on: true, temp: 16)) }
                 }
-                circleAcBtn(icdiameter: 52 * k,
                 circleAcBtn(icon: "sun.max.fill", title: "极速升温", sub: "32℃",
+                           diameter: 52 * k,
                            on: car.acOn == true && state.acTemp == 32,
                            color: Color(red: 1, green: 0.55, blue: 0.18)) {
                     state.acTemp = 32
                     Task { await state.operate(.ac(on: true, temp: 32)) }
                 }
-                circleAcBtn(icdiameter: 52 * k,
                 circleAcBtn(icon: "heat.waves", title: "前除霜",
                            sub: defrostSending.contains("front") ? "执行中…"
                                : (frontDefrostOn ? "已开" : "已关"),
+                           diameter: 52 * k,
                            on: frontDefrostOn, color: Color(red: 1, green: 0.55, blue: 0.18)) {
                     toggleDefrost(front: true)
                 }
-                circleAcBtn(icdiameter: 52 * k,
                 circleAcBtn(icon: "rectangle.on.rectangle", title: "后除霜",
                            sub: defrostSending.contains("rear") ? "执行中…"
                                : (rearDefrostOn ? "已开" : "已关"),
+                           diameter: 52 * k,
                            on: rearDefrostOn, color: Color(red: 1, green: 0.55, blue: 0.18)) {
                     toggleDefrost(front: false)
                 }
