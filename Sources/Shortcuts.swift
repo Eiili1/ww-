@@ -104,6 +104,66 @@ struct ShortcutSocIntent: AppIntent {
     }
 }
 
+
+/// 预约备车：给快捷指令个人自动化定点触发用。温度+座椅/方向盘
+/// 档位一次设好，串行下发、逐条等终态回执；某项失败继续其余项，
+/// 最后明确报哪项失败/未确认，不冒充全部成功。档位 0=不调整该项
+/// （不下发，避免把车上手动开的关掉）；同座加热与通风不能同开。
+struct ShortcutPrepIntent: AppIntent {
+    static var title: LocalizedStringResource = "预约备车"
+    static var description = IntentDescription(
+        "开空调并按档位开座椅加热/通风、方向盘加热。档位填 0 表示不调整该项，1/2/3 为档位。配合快捷指令自动化可每天定点自动备车。")
+    static var openAppWhenRun = false
+
+    @Parameter(title: "空调温度（16-32℃）", default: 26)
+    var temperature: Int
+    @Parameter(title: "主驾座椅加热档位（0不调整）", default: 0)
+    var driverHeat: Int
+    @Parameter(title: "主驾座椅通风档位（0不调整）", default: 0)
+    var driverVent: Int
+    @Parameter(title: "副驾座椅加热档位（0不调整）", default: 0)
+    var passengerHeat: Int
+    @Parameter(title: "副驾座椅通风档位（0不调整）", default: 0)
+    var passengerVent: Int
+    @Parameter(title: "方向盘加热档位（0不调整）", default: 0)
+    var wheelHeat: Int
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("空调 \(\.$temperature)℃，主驾加热 \(\.$driverHeat) 通风 \(\.$driverVent)，副驾加热 \(\.$passengerHeat) 通风 \(\.$passengerVent)，方向盘加热 \(\.$wheelHeat)（0=不调整）")
+    }
+
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        func clampLevel(_ v: Int) -> Int { min(max(v, 0), 3) }
+        let dh = clampLevel(driverHeat), dv = clampLevel(driverVent)
+        let ph = clampLevel(passengerHeat), pv = clampLevel(passengerVent)
+        let wh = clampLevel(wheelHeat)
+        if dh > 0 && dv > 0 { throw ApiError("主驾座椅加热和通风不能同时开，请只填一项") }
+        if ph > 0 && pv > 0 { throw ApiError("副驾座椅加热和通风不能同时开，请只填一项") }
+        // 空调先下发（顺带唤醒车辆），再座椅、方向盘
+        var steps: [ArcApi.Control] = [.ac(on: true, temp: min(max(temperature, 16), 32))]
+        if dh > 0 { steps.append(.seatHeat(level: dh, seat: 1)) }
+        if dv > 0 { steps.append(.seatVent(level: dv, seat: 1)) }
+        if ph > 0 { steps.append(.seatHeat(level: ph, seat: 2)) }
+        if pv > 0 { steps.append(.seatVent(level: pv, seat: 2)) }
+        if wh > 0 { steps.append(.wheelHeat(level: wh)) }
+        var ok: [String] = []
+        var bad: [String] = []
+        for step in steps {
+            do {
+                let msg = try await ShortcutControl.run(step)
+                if msg.contains("未确认") { bad.append(msg) } else { ok.append(msg) }
+            } catch {
+                bad.append(error.localizedDescription)
+            }
+        }
+        if bad.isEmpty {
+            return .result(dialog: IntentDialog(stringLiteral:
+                "预约备车完成：" + ok.joined(separator: "；")))
+        }
+        throw ApiError("预约备车未全部成功。成功：\(ok.isEmpty ? "无" : ok.joined(separator: "；"))。失败/未确认：\(bad.joined(separator: "；"))")
+    }
+}
+
 struct WCarShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(intent: ShortcutLockIntent(),
@@ -118,6 +178,9 @@ struct WCarShortcuts: AppShortcutsProvider {
         AppShortcut(intent: ShortcutFindIntent(),
                     phrases: ["用 \(.applicationName) 寻车"],
                     shortTitle: "寻车", systemImageName: "speaker.wave.2.fill")
+        AppShortcut(intent: ShortcutPrepIntent(),
+                    phrases: ["用 \(.applicationName) 预约备车"],
+                    shortTitle: "预约备车", systemImageName: "calendar.badge.clock")
         AppShortcut(intent: ShortcutSocIntent(),
                     phrases: ["用 \(.applicationName) 查电量"],
                     shortTitle: "查电量", systemImageName: "bolt.fill")
