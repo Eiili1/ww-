@@ -3579,7 +3579,6 @@ struct AcCabinPage: View {
             }.ignoresSafeArea()
         }
         .animation(.easeInOut(duration: 0.8), value: state.car?.acOn)
-        .animation(.easeInOut(duration: 0.8), value: state.acTemp)
         .animation(.easeInOut(duration: 0.8), value: state.car?.insideTemp)
         .navigationTitle("空调")
         .navigationBarTitleDisplayMode(.inline)
@@ -3624,13 +3623,18 @@ struct AcCabinPage: View {
                             Text(state.acTempHalf ? "\(state.acTemp).5" : "\(state.acTemp)")
                                 .font(.system(size: (state.acTempHalf ? 54 : 70) * k, weight: .bold))
                                 .foregroundColor(Theme.ink)
-                                .contentTransition(.numericText())
                             Text("°C").font(.system(size: 15 * k, weight: .semibold))
                                 .foregroundColor(Theme.ink3)
                         }
-                        Text(state.acTempHalf ? "\(state.acTemp).5°" : "\(state.acTemp)°")
-                            .font(.system(size: (state.acTempHalf ? 54 : 70) * k, weight: .bold))
-                            .foregroundColor(Theme.ink.opacity(scheme == .dark ? 0.55 : 0.45))
+                        // 倒影与大字同一排版结构（数字+°C 同字号同宽），
+                        // 旧版倒影是「32°」单文本、宽度与大字不同，
+                        // 居中后横向错位不对齐（Yard 实测）
+                        HStack(alignment: .firstTextBaseline, spacing: 1) {
+                            Text(state.acTempHalf ? "\(state.acTemp).5" : "\(state.acTemp)")
+                                .font(.system(size: (state.acTempHalf ? 54 : 70) * k, weight: .bold))
+                            Text("°C").font(.system(size: 15 * k, weight: .semibold))
+                        }
+                        .foregroundColor(Theme.ink.opacity(scheme == .dark ? 0.55 : 0.45))
                             .mask(LinearGradient(stops: [
                                 .init(color: .clear, location: 0.18),
                                 .init(color: .black.opacity(0.55), location: 0.50),
@@ -3707,19 +3711,25 @@ struct AcCabinPage: View {
                 // 圆柱投影：边缘间距压缩、渐淡若隐若现
                 let y = CGFloat(sin(rel * 0.55) / sin(0.55)) * spacing
                 let opacity = a <= 2.5 ? max(0.08, 1 - a * 0.42) : 0
-                let size = max(15, 28 - a * 5.5) * k
+                // 连续缩放/混色：旧版字号随 a 变、a<0.5 切字重切橙色，
+                // 跨中心瞬间跳变不丝滑。改固定字号字重+scaleEffect
+                // 连续缩放，颜色按接近程度连续混橙。
+                let scale = max(0.55, 1 - a * 0.18)
+                let hot = max(0, 1 - a)  // 1=正中心
                 HStack(spacing: 6 * k) {
                     Rectangle()
                         .fill(Theme.ink3.opacity(opacity * 0.7))
-                        .frame(width: (a < 0.5 ? 13 : a < 1.5 ? 10 : 7) * k, height: 1.8)
+                        .frame(width: (7 + 6 * hot) * k, height: 1.8)
                     Text("\(temp)")
-                        .font(.system(size: size, weight: a < 0.5 ? .bold : .medium,
+                        .font(.system(size: 28 * k, weight: .semibold,
                                       design: .rounded))
-                        .foregroundColor(a < 0.5
-                            ? Color(red: 0.98, green: 0.48, blue: 0.10)
-                            : Theme.ink3)
+                        .foregroundColor(Color(
+                            red: 0.55 + 0.43 * hot,
+                            green: 0.55 - 0.07 * hot,
+                            blue: 0.58 - 0.48 * hot))
                         .opacity(opacity)
                 }
+                .scaleEffect(scale)
                 .offset(y: -y)
                 .opacity(opacity > 0 ? 1 : 0)
                 .allowsHitTesting(false)
@@ -3740,7 +3750,7 @@ struct AcCabinPage: View {
                 let base = Double(tempDragBase)
                     + (state.acTempHalf && tempDragBase == state.acTemp ? 0.5 : 0)
                 let p = min(max(base - Double(v.translation.height) / Double(spacing), 16), 32)
-                wheelPos = p
+                withTransaction(Transaction(animation: nil)) { wheelPos = p }
                 let target = Int(p.rounded())
                 if target != wheelHapticTemp {
                     // 哒哒感：每跨 1 度 medium 触感 + selection 双震
@@ -3758,8 +3768,11 @@ struct AcCabinPage: View {
                 // 惯性：按速度预测落点，弹簧吸附整数度
                 let base = Double(tempDragBase)
                 let predicted = base - Double(v.predictedEndTranslation.height) / Double(spacing)
-                let target = min(max(Int(predicted.rounded()), 16), 32)
-                withAnimation(.spring(response: 0.42, dampingFraction: 0.78)) {
+                // 惯性落点钳制在当前位 ±6 度内，防甩过头回弹不自然
+                let cur = wheelPos >= 0 ? wheelPos : base
+                let clamped = min(max(predicted, cur - 6), cur + 6)
+                let target = min(max(Int(clamped.rounded()), 16), 32)
+                withAnimation(.spring(response: 0.38, dampingFraction: 0.92)) {
                     wheelPos = Double(target)
                 }
                 if target != wheelHapticTemp {
@@ -4197,7 +4210,6 @@ struct AcClassicPage: View {
             }
         }
         .animation(.easeInOut(duration: 0.8), value: state.car?.acOn)
-        .animation(.easeInOut(duration: 0.8), value: state.acTemp)
         .refreshable { await state.refresh() }
         // 系统导航栏 inline 标题：与返回按钮、右侧刷新同一行，不再占第二行往下压
         .navigationTitle("空调")
@@ -4844,6 +4856,7 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.5.61", "2026-12-22", "滚轮流畅与倒影对齐。问题：滚动动画不够流畅、温度倒影与大字不对齐。根源：整页0.8秒动画在每跨1度时动画化滚轮布局，滚轮数字跨中心切字重切颜色跳变；倒影旧版是单文本宽度与大字不同、居中后横向错位。改法：去掉整页温度动画与数字过渡，拖动更新禁用动画事务跟手；滚轮固定字号字重、连续缩放与连续混橙，惯性落点钳制加高阻尼弹簧自然吸附；倒影改与大字同一排版结构同宽对齐、一条缝。待实机确认。"),
         ("v1.5.60", "2026-12-22", "空调滚轮丝滑修正。问题：滚轮周围圆圈轮廓难看、滚动不丝滑、没有哒哒感、数字间距太近。改法：去掉圆圈轮廓只留中心指示；全量程常驻渲染位置连续跟手、松手惯性弹簧吸附；每跨1度medium触感加selection双震哒哒感；数字间距30→42整体放长，五个数层次保留；功能卡下移贴近底部导航。待实机确认。"),
         ("v1.5.59", "2026-12-22", "空调页三等份滚轮调温。左温度大数字加倒影、中竖向圆盘滚轮、右座舱各占三分之一；滚轮五个数中心最深、上下渐淡若隐若现，间距拉开、高度与温度齐平；拖动连续滚动、松手惯性吸附整数度、跨度震动刻度，边缘圆柱淡出。温度数字加大。经典版不变。待实机确认。"),
         ("v1.5.58", "2026-12-22", "座椅/方向盘档位云端同步。问题：车机手动开座椅/方向盘加热，软件刷新仍显示关。探针五组对照找到真值码：S51 主驾加热、S49 副驾加热、S52 主驾通风、S50 副驾通风（1-3 档、4 关），S84 方向盘加热开关。改法：刷新时云端档位覆盖本机显示，座舱光晕与滑杆同步；云端缺失保留本机值；方向盘云端只报开关，开时至少显示 1 档、本机更高档保留。顺带修正 S49-S52 旧版误当门锁兜底，锁判断只看 S4/S3。待实机确认：车机手动开各档刷新跟随。"),
