@@ -21,6 +21,8 @@ struct CarState: Codable {
     /// 后备箱云端状态，探针确认 S39=1 为开；nil=未上报
     var trunkOpenCloud: Bool?
     var acOn: Bool?
+    /// 云端空调码 S80 原始值（原始状态页明示核码用）
+    var acS80: String?
     /// 空调设定温度/舒适档位真值（服务端上报时才有，nil=未上报，不覆盖本机值）
     var acSetTemp: Int?
     var wheelHeatLevel: Int?
@@ -111,7 +113,7 @@ struct CarState: Codable {
         // 空调只看 S80=1 开。S67 是档位码（研究已核实），
         // 以前无 S80 时拿 S67 兜底空调会把档位值误判成空调开关，已撤。
         let s80 = str(["S80"])
-        if !s80.isEmpty { s.acOn = (s80 == "1") }
+        if !s80.isEmpty { s.acOn = (s80 == "1"); s.acS80 = s80 }
 
         // 哨兵 S116=3 开；否则看 S112.sms.ot=1
         let s116 = str(["S116"])

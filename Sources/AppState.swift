@@ -48,15 +48,19 @@ final class AppState: ObservableObject {
         if let v = state.seatHeatPassenger { seatHeatPassenger = v }
         if let v = state.seatVentDriver { seatVentDriver = v }
         if let v = state.seatVentPassenger { seatVentPassenger = v }
-        // 座椅/方向盘云端无回读（已核实），本机下发值会在车内手动
-        // 关闭后假显开。判定车内接管：刷新见行驶中，或里程比下发时
-        // 增加 >0.5km（开过车），清掉远程舒适档位显示，不再假显。
-        let drove = (state.speedKmh ?? 0) > 0
-            || (Prefs.comfortBaseOdo > 0 && (state.odoKm ?? 0) > Double(Prefs.comfortBaseOdo) + 0.5)
-        if drove {
+        // 座椅/方向盘云端无回读（已核实），显示本机下发值。
+        // v1.5.46 修：旧判定「行驶/里程增加就清档」会在开车时把真开着
+        // 的档位刷成关（Yard 2026-12-22 实机）。改锁车下电一轮才清：
+        // 刷新见解锁记一笔，之后见锁车且车速为 0，判定这一轮用车结束、
+        // 舒适功能已随下电关闭，清档防假显；行驶中永不清。
+        if state.locked == false {
+            UserDefaults.standard.set(true, forKey: "comfortSawUnlocked")
+        } else if state.locked == true,
+                  UserDefaults.standard.bool(forKey: "comfortSawUnlocked"),
+                  (state.speedKmh ?? 0) == 0 {
             wheelHeatLevel = 0; seatHeatDriver = 0; seatHeatPassenger = 0
             seatVentDriver = 0; seatVentPassenger = 0
-            Prefs.comfortBaseOdo = Int(state.odoKm ?? Double(Prefs.comfortBaseOdo))
+            UserDefaults.standard.set(false, forKey: "comfortSawUnlocked")
         }
     }
 
@@ -725,6 +729,13 @@ final class AppState: ObservableObject {
             }
             // 刚下发的锁/空调/车窗受短期保护：云端旧值不覆盖下发值，
             // 界面与小组件保持一致（空调页 5 秒轮询同样受保护）
+            // 本机空调下发值持久记忆（v1.5.46）：回执成功后 4 小时内，
+            // 云端 S80 旧状态不翻回（实机：车上空调开着 S80 仍报关）。
+            // 云端与本机一致时照常；过期后恢复只认云端，防车内手动改后假显。
+            let acLocalAt = UserDefaults.standard.double(forKey: "acLocalAt")
+            if acLocalAt > 0, Date().timeIntervalSince1970 - acLocalAt < 4 * 3600 {
+                state.acOn = UserDefaults.standard.bool(forKey: "acLocalValue")
+            }
             applyControlGuards(to: &state, manual: manual || !silent)
             if let g = chargeLimitGuard {
                 if g.until <= Date() {
@@ -1057,6 +1068,8 @@ final class AppState: ObservableObject {
             }
             if case .ac(let on, _) = control {
                 lastConfirmedAc = (value: on, at: Date())
+                UserDefaults.standard.set(on, forKey: "acLocalValue")
+                UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "acLocalAt")
             }
             if case .chargeLimit(let percent) = control {
                 chargeLimitGuard = (percent, Date(), Date().addingTimeInterval(90))
