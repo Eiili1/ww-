@@ -559,15 +559,16 @@ struct WCarWidgetView: View {
         } else {
             // 回执产生时反馈模块先显回执（成功绿/失败红），
             // 几秒消失后恢复已驻车/已锁车；胎压在同一模块右侧
-            HStack(spacing: 6) {
-                Text(actionText != " " ? actionText : statusText)
-                    .font(.system(size: 12 * k))
-                    .foregroundColor(actionText != " " ? actionColor : ink2)
-                    .lineLimit(1).minimumScaleFactor(0.5)
-                Spacer(minLength: 0)
-                // 胎压已拆为独立模块（v1.4.9），反馈行不再带胎压
-            }
-            .frame(width: rect.width, height: rect.height)
+            // v1.5.62：虚线框按平时短状态贴合（96pt），点快捷
+            // 按钮后反馈变长（如「没拉到最新锁状态，未下发
+            // 指令」）时文字自适应向右伸出框外完整显示、不
+            // 截断不缩小，只受小组件边缘裁剪。
+            Text(actionText != " " ? actionText : statusText)
+                .font(.system(size: 12 * k))
+                .foregroundColor(actionText != " " ? actionColor : ink2)
+                .lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                .frame(width: rect.width, height: rect.height,
+                       alignment: .leading)
         }
     }
 
