@@ -397,3 +397,5 @@ struct TireModuleView: View {
         }
     }
 }
+
+// v1.5.62 重触发打包（macOS runner 排队取消后重试）
