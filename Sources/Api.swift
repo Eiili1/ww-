@@ -185,11 +185,12 @@ enum ArcApi {
                           method: "GET", body: nil, headers: baseHeaders(), timeout: timeout)
     }
 
-    static func mainPost(_ path: String, body: [String: Any], token: String?) async throws -> ApiResult {
+    static func mainPost(_ path: String, body: [String: Any], token: String?,
+                         timeout: TimeInterval = 10) async throws -> ApiResult {
         let data = try JSONSerialization.data(withJSONObject: body)
         return try await request(ApiConfig.mgHost + path + "?" + queryString(path, token: token),
                                  method: "POST", body: String(data: data, encoding: .utf8),
-                                 headers: baseHeaders())
+                                 headers: baseHeaders(), timeout: timeout)
     }
 
     static func sdkPost(_ path: String, body: [String: Any]) async throws -> ApiResult {
@@ -459,19 +460,93 @@ enum ArcApi {
         "\(Int(Date().timeIntervalSince1970 * 1000))\(Int.random(in: 1000...9999))"
     }
 
-    /// 指令下发串行化：SEQ 递增+下发必须原子完成，否则连点两个指令
-    /// 可能 SEQ 撞车被服务端按重复丢弃（CR=257）。只串行「下发」这一步，
-    /// 回执轮询并行跑，不互相等。
+    /// 指令下发串行化+优先级（v1.5.63）：SEQ 递增+下发必须原子完成，
+    /// 否则连点两个指令可能 SEQ 撞车被服务端按重复丢弃（CR=257）。
+    /// 只串行「下发」这一步，回执轮询并行跑。
+    /// 手动控车最高优先：排队中的预唤醒直接取消放弃，手动插到最前；
+    /// 预唤醒已在下发时不强行取消（取消可能让锁车指令在服务端
+    /// 迟到、排到解锁后面反锁），但预唤醒下发超时收紧到 2.5 秒，
+    /// 手动最多等这一下。手动操作后 3 分钟内预唤醒一律抑制，
+    /// 防刷新晚到把预唤醒锁车发到手动解锁之后。
     actor DispatchGate {
-        private var tail: Task<Void, Never>?
-        func run<T>(_ work: @escaping () async throws -> T) async throws -> T {
-            let prev = tail
-            let task = Task { () throws -> T in
-                await prev?.value
-                return try await work()
+        private var busy = false
+        private struct Waiter {
+            let id: UUID
+            let priority: Int   // 1=手动，0=预唤醒
+            let cont: CheckedContinuation<Void, Error>
+        }
+        private var waiters: [Waiter] = []
+        private var cancelledIds: Set<UUID> = []
+        private var suppressLowUntil = Date.distantPast
+
+        func noteManual() {
+            suppressLowUntil = Date().addingTimeInterval(180)
+            // 排队中的预唤醒全部放弃，不让手动等它
+            let lows = waiters.filter { $0.priority == 0 }
+            waiters.removeAll { $0.priority == 0 }
+            for w in lows { w.cont.resume(throwing: CancellationError()) }
+        }
+
+        func acquire(priority: Int) async throws {
+            if priority == 1 { noteManual() }
+            if priority == 0, Date() < suppressLowUntil {
+                throw CancellationError()
             }
-            tail = Task { _ = try? await task.value }
-            return try await task.value
+            if !busy, waiters.isEmpty {
+                busy = true
+                return
+            }
+            let id = UUID()
+            try await withTaskCancellationHandler {
+                try await withCheckedThrowingContinuation {
+                    (cont: CheckedContinuation<Void, Error>) in
+                    if cancelledIds.contains(id) {
+                        cancelledIds.remove(id)
+                        cont.resume(throwing: CancellationError())
+                        return
+                    }
+                    if priority == 0, Date() < suppressLowUntil {
+                        cont.resume(throwing: CancellationError())
+                        return
+                    }
+                    if !busy, waiters.isEmpty {
+                        busy = true
+                        cont.resume()
+                        return
+                    }
+                    let w = Waiter(id: id, priority: priority, cont: cont)
+                    if priority == 1,
+                       let idx = waiters.firstIndex(where: { $0.priority == 0 }) {
+                        waiters.insert(w, at: idx)
+                    } else {
+                        waiters.append(w)
+                    }
+                }
+            } onCancel: {
+                Task { await self.cancelWaiter(id) }
+            }
+        }
+
+        private func cancelWaiter(_ id: UUID) {
+            if let idx = waiters.firstIndex(where: { $0.id == id }) {
+                waiters.remove(at: idx).cont.resume(throwing: CancellationError())
+            } else {
+                cancelledIds.insert(id)
+            }
+        }
+
+        func release() {
+            // 放行队首（手动在前）；预唤醒若已被手动抑制则跳过放弃
+            while let first = waiters.first {
+                waiters.removeFirst()
+                if first.priority == 0, Date() < suppressLowUntil {
+                    first.cont.resume(throwing: CancellationError())
+                    continue
+                }
+                first.cont.resume()
+                return   // busy 保持 true，占用转交队首
+            }
+            busy = false
         }
     }
     static let dispatchGate = DispatchGate()
@@ -488,16 +563,22 @@ enum ArcApi {
         /// 不能当成功（界面须回滚乐观状态并如实提示未确认）
         let confirmed: Bool
     }
+    /// isPreWake=true 为预唤醒低优先下发：排队可被手动取消、
+    /// 手动操作后 3 分钟内抑制、下发超时 2.5 秒放弃；
+    /// 手动控车默认最高优先，立即插队下发不等预唤醒。
     static func operate(_ control: Control, vin: String, maxPollSeconds: Int = 30,
                         waitReceipt: Bool = true,
+                        isPreWake: Bool = false,
                         onStatus: @escaping (String) -> Void) async throws -> OperateResult {
         let token = Keychain.get("mainToken")
         guard !token.isEmpty else { throw ApiError("\(control.name)：还没登录（主 token 为空）") }
         guard !vin.isEmpty else { throw ApiError("\(control.name)：还没拿到 VIN，先刷新车况") }
 
         let rt = remoteToken()
-        // 下发串行化（SEQ 在 gate 内取，保证递增顺序与下发顺序一致）
-        try await dispatchGate.run {
+        // 下发串行化+优先级（SEQ 在 gate 内取，保证递增顺序与下发顺序一致）；
+        // 手动插队取消排队中的预唤醒，预唤醒超时 2.5 秒放弃不堵手动
+        try await dispatchGate.acquire(priority: isPreWake ? 0 : 1)
+        do {
             let header: [String: String] = [
                 "CMD": control.cmd, "DOWN": "1", "GROUP": "10",
                 "SEQ": nextSeq(),
@@ -509,9 +590,15 @@ enum ArcApi {
             let cmdStr = String(data: cmdData, encoding: .utf8) ?? "{}"
             let outer: [String: Any] = ["cmd": cmdStr, "type": "2101", "vin": vin]
             onStatus("\(control.name)：已发送，执行中…")
-            let res = try await mainPost("tdata-sync/public/tsp/remoteOperate", body: outer, token: token)
+            let res = try await mainPost("tdata-sync/public/tsp/remoteOperate",
+                                         body: outer, token: token,
+                                         timeout: isPreWake ? 2.5 : 10)
             guard res.ok else { throw ApiError("\(control.name)下发失败：\(res.errorMessage)") }
+        } catch {
+            await dispatchGate.release()
+            throw error
         }
+        await dispatchGate.release()
         if !waitReceipt { return OperateResult(message: "\(control.name)已下发", confirmed: false) }
 
         // 回执快速轮询：先密后疏（0.25/0.35/0.5/0.7 秒，之后每 1 秒），

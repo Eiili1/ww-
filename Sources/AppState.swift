@@ -211,17 +211,29 @@ final class AppState: ObservableObject {
     /// 失败静默（正式指令照常走原唤醒路径）。代价：每次打开多一次
     /// 指令、多耗一点 12V 电瓶。
     private var preWakeDoneThisForeground = false
-    func noteWentBackground() { preWakeDoneThisForeground = false }
+    /// 本次前台已手动控车：预唤醒不再发，防锁车指令排到手动解锁之后反锁
+    private var manualOperatedThisForeground = false
+    func noteWentBackground() {
+        preWakeDoneThisForeground = false
+        manualOperatedThisForeground = false
+    }
     private func preWakeIfNeeded() {
         guard UserDefaults.standard.bool(forKey: "preWakeOnOpen"),
-              !preWakeDoneThisForeground,
+              !preWakeDoneThisForeground, !manualOperatedThisForeground,
               phase == .ready, LicenseCore.isAuthorized,
               !lastRefreshFailed, !lockStateStale,
               car?.locked == true,
               (car?.speedKmh ?? 0) == 0 else { return }
         preWakeDoneThisForeground = true
         Task {
-            _ = try? await ArcApi.operate(.lock(true), vin: Prefs.vin) { _ in }
+            // 低优先只下发不等回执（v1.5.63）：旧版等回执轮询最长
+            // 30 秒抢连接，手动点解锁还要排在预唤醒下发后面等。
+            // 现在手动一来排队中的预唤醒直接放弃、手动插队；
+            // 预唤醒下发 2.5 秒超时放弃。唤醒靠指令本身走短信
+            // 通道，下发即生效，不需要等终态回执。
+            _ = try? await ArcApi.operate(.lock(true), vin: Prefs.vin,
+                                          waitReceipt: false,
+                                          isPreWake: true) { _ in }
         }
     }
 
@@ -879,6 +891,9 @@ final class AppState: ObservableObject {
     @discardableResult
     func operate(_ control: ArcApi.Control,
                  explicitUnlock: Bool = false) async -> Bool {
+        // 手动控车最高优先（v1.5.63）：标记后本次前台不再预唤醒，
+        // 下发门里排队中的预唤醒会被手动插队取消（见 Api.DispatchGate）
+        manualOperatedThisForeground = true
         // 安全兜底：只有锁状态真异常（刷新失败/状态矛盾/没数据）且
         // 非明确解锁意图时才不发解锁、改发锁车（已锁再锁无害）。
         // 正常刷新成功后信任最后状态，点锁直接按反方向执行。
