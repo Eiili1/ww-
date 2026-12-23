@@ -98,7 +98,10 @@ enum WidgetModules {
         }
     }
 
-    /// 各模块基础框（设计坐标，默认互不重合）。
+    /// 各模块基础框（设计坐标，默认互不重合；v1.5.62 框贴合
+    /// 实际内容：反馈文字框 168/302→96、续航 84/96→72，
+    /// 左缘不变默认位置不漂；电量含电量条、位置地址可长、
+    /// 胎压四值、充电功率四行、按钮整行本就贴合不收）。
     /// 电量框含电量条、反馈框含胎压/状态卡、位置框含总里程、
     /// 续航框含贴纸胎压/斜切标签——框内就是全部显示地方。
     static func baseRects(size: String, layout: String) -> [String: CGRect] {
@@ -112,26 +115,26 @@ enum WidgetModules {
                     "buttons": r(14, 118, 140, 36)]
         case ("small", "diagonal"):
             return ["soc": r(14, 14, 76, 42), "range": r(14, 92, 72, 38),
-                    "car": r(92, 78, 62, 38), "feedback": r(14, 136, 140, 18)]
+                    "car": r(92, 78, 62, 38), "feedback": r(14, 136, 120, 18)]
         case ("small", _):
             return ["soc": r(14, 12, 64, 42), "range": r(14, 56, 64, 22),
-                    "car": r(82, 18, 72, 58), "feedback": r(14, 92, 140, 18),
+                    "car": r(82, 18, 72, 58), "feedback": r(14, 92, 96, 18),
                     "buttons": r(14, 118, 140, 36)]
         case ("medium", "capsule"):
-            return ["soc": r(14, 10, 84, 46), "range": r(14, 58, 84, 22),
+            return ["soc": r(14, 10, 84, 46), "range": r(14, 58, 72, 22),
                     "car": r(172, 10, 144, 62), "charge": r(102, 8, 68, 74),
-                    "feedback": r(14, 84, 302, 18),
+                    "feedback": r(14, 84, 96, 18),
                     "buttons": r(14, 112, 302, 38)]
         case ("medium", "ticket"):
-            return ["soc": r(14, 12, 96, 46), "range": r(14, 60, 96, 22),
+            return ["soc": r(14, 12, 96, 46), "range": r(14, 60, 72, 22),
                     "car": r(216, 12, 100, 58), "charge": r(114, 10, 96, 72),
-                    "feedback": r(14, 86, 148, 18), "tire": r(166, 86, 150, 18),
+                    "feedback": r(14, 86, 96, 18), "tire": r(166, 86, 150, 18),
                     "location": r(14, 106, 190, 16),
                     "buttons": r(14, 126, 190, 32)]
         case ("medium", _):
-            return ["soc": r(14, 10, 84, 46), "range": r(14, 58, 84, 22),
+            return ["soc": r(14, 10, 84, 46), "range": r(14, 58, 72, 22),
                     "car": r(172, 10, 144, 66), "charge": r(102, 8, 68, 74),
-                    "feedback": r(14, 84, 168, 18), "tire": r(186, 84, 130, 18),
+                    "feedback": r(14, 84, 96, 18), "tire": r(186, 84, 130, 18),
                     "location": r(14, 104, 302, 16),
                     "buttons": r(14, 124, 302, 34)]
         case ("large", "tire"):
@@ -140,8 +143,8 @@ enum WidgetModules {
                     "feedback": r(170, 92, 146, 110),
                     "buttons": r(170, 220, 146, 88)]
         default:
-            return ["soc": r(14, 16, 96, 48), "range": r(14, 66, 96, 24),
-                    "car": r(154, 16, 162, 72), "feedback": r(14, 104, 302, 20),
+            return ["soc": r(14, 16, 96, 48), "range": r(14, 66, 72, 24),
+                    "car": r(154, 16, 162, 72), "feedback": r(14, 104, 96, 20),
                     "location": r(14, 128, 302, 38), "tire": r(14, 176, 160, 20),
                     "buttons": r(14, 276, 302, 40)]
         }
