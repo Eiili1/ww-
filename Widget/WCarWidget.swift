@@ -267,6 +267,10 @@ struct WCarWidgetView: View {
                         moduleView(key, rect: sr, sx: sx)
                             .frame(width: sr.width, height: sr.height)
                             .position(x: sr.midX, y: sr.midY)
+                            // 三层：车图中间层不抢点按，功能模块
+                            // （快捷按钮等）永远在车图上可见可点
+                            .zIndex(key == "car" ? 0 : 1)
+                            .allowsHitTesting(key != "car")
                     }
                 }
             }

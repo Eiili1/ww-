@@ -4856,6 +4856,7 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.5.62", "2026-12-23", "小组件模块位置限制放开。问题：车图虚线框比实际车图大，框顶到小组件边缘就挪不动，想往右只能缩小尺寸、车又显得小。根源：所有模块都被画布边界钳制，滑杆一出界就被二分逼回，渲染前还会把出界配置收回。改法：去掉全部模块（车图/电量/续航/胎压/位置/快捷/充电功率等）的位置钳制，允许超出小组件边界、只露一部分、互相重叠；左右/上下滑杆 ±240→±420pt，尺寸范围放宽（车图 40%–300%）。原理：预览与桌面共用同一几何且都按小组件边界裁剪，超出部分两边一致切掉；调丢了用「恢复本尺寸默认」找回。待实机确认：车图不缩小能往右挪出边、保存后桌面与预览一致。"),
         ("v1.5.61", "2026-12-22", "滚轮流畅与倒影对齐。问题：滚动动画不够流畅、温度倒影与大字不对齐。根源：整页0.8秒动画在每跨1度时动画化滚轮布局，滚轮数字跨中心切字重切颜色跳变；倒影旧版是单文本宽度与大字不同、居中后横向错位。改法：去掉整页温度动画与数字过渡，拖动更新禁用动画事务跟手；滚轮固定字号字重、连续缩放与连续混橙，惯性落点钳制加高阻尼弹簧自然吸附；倒影改与大字同一排版结构同宽对齐、一条缝。待实机确认。"),
         ("v1.5.60", "2026-12-22", "空调滚轮丝滑修正。问题：滚轮周围圆圈轮廓难看、滚动不丝滑、没有哒哒感、数字间距太近。改法：去掉圆圈轮廓只留中心指示；全量程常驻渲染位置连续跟手、松手惯性弹簧吸附；每跨1度medium触感加selection双震哒哒感；数字间距30→42整体放长，五个数层次保留；功能卡下移贴近底部导航。待实机确认。"),
         ("v1.5.59", "2026-12-22", "空调页三等份滚轮调温。左温度大数字加倒影、中竖向圆盘滚轮、右座舱各占三分之一；滚轮五个数中心最深、上下渐淡若隐若现，间距拉开、高度与温度齐平；拖动连续滚动、松手惯性吸附整数度、跨度震动刻度，边缘圆柱淡出。温度数字加大。经典版不变。待实机确认。"),
@@ -5359,8 +5360,8 @@ struct WidgetSizePage: View {
         // 基础框在左半边，滑杆拉到最右 +80 也只到画面中间，
         // 胎压在右半边想往左移同样不够。实际能移多远由
         // 画布边界二分钳制，滑杆范围只管够不够得着。
-        adjSlider("左右", moduleBinding(key, \.dx), -240...240, 2, ptText)
-        adjSlider("上下", moduleBinding(key, \.dy), -240...240, 2, ptText)
+        adjSlider("左右", moduleBinding(key, \.dx), -420...420, 2, ptText)
+        adjSlider("上下", moduleBinding(key, \.dy), -420...420, 2, ptText)
         adjSlider("尺寸大小", moduleBinding(key, \.scale, default: 1),
                   WidgetModules.scaleRange(key), 0.05,
                   { "\(Int(($0 * 100).rounded()))%" })
@@ -5532,9 +5533,8 @@ struct WidgetSizePage: View {
         cfg.buttonSlots = slots
     }
 
-    /// 模块滑杆绑定（v1.4.9 关互锁）：模块可以互相重叠，
-    /// 只在新值让模块出画布时二分逼近到刚好不出界的边界，
-    /// 免得模块被调到小组件外找不回来。
+    /// 模块滑杆绑定（v1.5.62 去钳制）：所有模块可重叠、
+    /// 可超出小组件边界只露一部分，不再二分逼回画布内。
     private func moduleBinding(
         _ key: String,
         _ kp: WritableKeyPath<WidgetModuleConfig, Double?>,
@@ -5542,39 +5542,8 @@ struct WidgetSizePage: View {
         Binding(
             get: { cfg.module(key)[keyPath: kp] ?? def },
             set: { newValue in
-                var next = cfg
-                next.materializeModules()
-                let old = next.modules?[key]?[keyPath: kp] ?? def
-                next.modules?[key]?[keyPath: kp] = newValue
-                // 车图与功能模块都只受画布限制，彼此重叠
-                // 不再拦截（互锁已关）。只验被调的这一个模块
-                // （v1.5.7）：以前验全部，其他模块出界会把
-                // 当前滑杆逼回原值，看起来调不动。
-                let valid: (WidgetSizeConfig) -> Bool = { c in
-                    WidgetModules.isModuleValid(key, size: size,
-                                                layout: layout, cfg: c)
-                }
-                if valid(next) {
-                    cfg = next
-                    return
-                }
-                // 二分找刚好不出界的最大步幅
-                var lo = old, hi = newValue
-                for _ in 0..<24 {
-                    let mid = (lo + hi) / 2
-                    var trial = cfg
-                    trial.materializeModules()
-                    trial.modules?[key]?[keyPath: kp] = mid
-                    if valid(trial) {
-                        lo = mid
-                    } else {
-                        hi = mid
-                    }
-                }
-                var clamped = cfg
-                clamped.materializeModules()
-                clamped.modules?[key]?[keyPath: kp] = lo
-                cfg = clamped
+                cfg.materializeModules()
+                cfg.modules?[key]?[keyPath: kp] = newValue
             })
     }
 
@@ -5626,7 +5595,7 @@ struct WidgetSizePage: View {
                 WidgetPreview(size: size, cfg: cfg, snap: snap,
                               selected: activeElement)
                     .frame(maxWidth: .infinity)
-                Text("每个虚线框是一个模块能显示的全部地方；保持三层：背景最下、车图中间当底图可以放大、功能模块最上。功能模块之间可以互相重叠，重叠部分字和图案会叠在一起看不清，自己调的时候留意。充电功率只在中号真充电时显示。调节实时预览，点下方「保存」后桌面小组件生效。")
+                Text("虚线框是模块的框，框可以超出小组件、只露一部分，超出部分预览和桌面一样裁掉；所有模块都能互相重叠、左右上下随便挪，不用缩小尺寸才能移。保持三层：背景最下、车图中间、功能模块最上。调丢了点下方「恢复本尺寸默认」。充电功率只在中号真充电时显示。调节实时预览，点「保存」后桌面生效。")
                     .font(.footnote).foregroundColor(Theme.ink3)
                     .fixedSize(horizontal: false, vertical: true)
             }.card()
@@ -5803,6 +5772,8 @@ struct WidgetPreview: View {
                     moduleView(key, rect: r)
                         .frame(width: r.width, height: r.height)
                         .position(x: r.midX, y: r.midY)
+                        .zIndex(key == "car" ? 0 : 1)
+                        .allowsHitTesting(key != "car")
                 }
             }
             if !isMini {

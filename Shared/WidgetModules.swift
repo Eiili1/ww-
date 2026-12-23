@@ -5,12 +5,11 @@ import SwiftUI
 /// 模块——电量百分比 / 续航里程 / 车图 / 充电功率（仅中号）/
 /// 位置 / 快捷按钮 / 反馈。保持三层：背景最下、车图中间当
 /// 底图、功能模块最上（车图可放大盖满、永远不盖功能模块）。
-/// v1.4.9 起关掉模块互锁：功能模块之间可以互相重叠，滑杆
-/// 不再停在互不重合的边界；同层重叠不会谁盖谁，只是字和
-/// 图案叠在一起看不清，那是用户自己调的结果。只保留画布
-/// 边界（模块不能被调出小组件外找不回来），旧配置若已
-/// 出界，渲染前自动把偏移/缩放往默认收回画布内；重叠的
-/// 旧配置原样保留、不再被自动收回。
+/// v1.4.9 起关掉模块互锁，v1.5.62 起再去掉画布边界钳制：
+/// 所有模块（车图/电量/续航/胎压/位置/快捷/充电功率等）
+/// 都可以互相重叠、超出小组件边界、只露一部分，超出部分
+/// 预览与桌面一致裁剪。车图框比实际车图大时不用再缩小
+/// 尺寸才能挪。调丢了用「恢复本尺寸默认」找回。
 /// 每个模块的设置都一样：上下位置、左右位置、尺寸大小；
 /// 电量/续航另加字体大小和字体粗细（两项分开），
 /// 充电功率另加字体大小，快捷按钮另加按钮间距。
@@ -149,9 +148,9 @@ enum WidgetModules {
     }
 
     static func scaleRange(_ key: String) -> ClosedRange<Double> {
-        // 车图是底层底图，可以放大到盖满小组件（只受画布边界限制）
-        if key == "car" { return 0.5...2.4 }
-        return key == "buttons" ? 0.6...1.4 : 0.5...1.6
+        // v1.5.62 尺寸范围放宽，配合无边界位置自由排版
+        if key == "car" { return 0.4...3.0 }
+        return key == "buttons" ? 0.5...1.8 : 0.4...2.0
     }
 
     /// 快捷按钮小模块格子数：有几个按钮就几个格子
@@ -207,51 +206,20 @@ enum WidgetModules {
         return out
     }
 
-    /// 合法 = 全部模块在画布内（v1.4.9 关互锁：功能模块之间
-    /// 可以互相重叠，只查不出界）。三层不变：背景最下、车图
-    /// 中间、功能模块最上，渲染顺序保证车图不盖功能模块。
-    /// 车图单独校验：只受画布限制（可贴边盖满）。
+    /// v1.5.62：不再校验画布边界，所有模块位置/尺寸合法，
+    /// 允许出界只露一部分、互相重叠。保留函数签名兼容调用处。
     static func isCarValid(size: String, layout: String,
-                           cfg: WidgetSizeConfig) -> Bool {
-        let c = canvas(size: size)
-        guard let r = rects(size: size, layout: layout, cfg: cfg)["car"]
-        else { return true }
-        return r.minX >= 0 && r.minY >= 0
-            && r.maxX <= c.width && r.maxY <= c.height
-    }
+                           cfg: WidgetSizeConfig) -> Bool { true }
 
-    /// 单个模块校验（v1.5.7）：只查这一个模块在画布内
-    /// （车图贴边 0、功能模块留 4pt 边）。调节滑杆只验
-    /// 被调的模块——以前验全部模块，任一其他模块出界，
-    /// 当前模块的滑杆就被二分逼回原值、看起来调不动。
     static func isModuleValid(_ key: String, size: String,
                               layout: String,
-                              cfg: WidgetSizeConfig) -> Bool {
-        guard let r = rects(size: size, layout: layout, cfg: cfg)[key]
-        else { return true }
-        let c = canvas(size: size)
-        let margin: CGFloat = key == "car" ? 0 : 4
-        return r.minX >= margin && r.minY >= margin
-            && r.maxX <= c.width - margin
-            && r.maxY <= c.height - margin
-    }
+                              cfg: WidgetSizeConfig) -> Bool { true }
 
-    /// 非车图模块校验：只查画布内（留 4pt 边），不查彼此
-    /// 重叠（v1.4.9 互锁已关），也不看车图。
     static func isOthersValid(size: String, layout: String,
-                              cfg: WidgetSizeConfig) -> Bool {
-        rects(size: size, layout: layout, cfg: cfg).keys
-            .filter { $0 != "car" }
-            .allSatisfy {
-                isModuleValid($0, size: size, layout: layout, cfg: cfg)
-            }
-    }
+                              cfg: WidgetSizeConfig) -> Bool { true }
 
     static func isValid(size: String, layout: String,
-                        cfg: WidgetSizeConfig) -> Bool {
-        isCarValid(size: size, layout: layout, cfg: cfg)
-            && isOthersValid(size: size, layout: layout, cfg: cfg)
-    }
+                        cfg: WidgetSizeConfig) -> Bool { true }
 }
 
 extension WidgetSizeConfig {
@@ -296,33 +264,12 @@ extension WidgetSizeConfig {
         modules = all
     }
 
-    /// 渲染前修复：旧配置若已出界，把偏移与缩放往默认
-    /// 一步步收回画布内（默认布局本身合法，必收敛）。
-    /// 模块互相重叠不再修复（v1.4.9 互锁已关，用户调的
-    /// 重叠原样保留）。
+    /// v1.5.62：渲染前只物化模块键，不再把出界模块收回
+    /// 画布——用户调的出界/重叠位置原样保留，预览与桌面
+    /// 一致裁剪超出部分。
     func sanitized(size: String, layout: String) -> WidgetSizeConfig {
         var c = self
         c.materializeModules()
-        guard !WidgetModules.isValid(size: size, layout: layout, cfg: c)
-        else { return c }
-        // 只收回自己出界的那个模块（v1.5.7）：以前任一模块
-        // 出界就把全部模块的偏移/缩放一起往默认收，用户把
-        // 反馈行拉到右边，预览/桌面又被连带收回中间，
-        // 看起来像滑杆拉满了位置却不动。
-        for _ in 0..<80 {
-            var anyBad = false
-            for key in WidgetModules.order {
-                guard !WidgetModules.isModuleValid(
-                    key, size: size, layout: layout, cfg: c),
-                      var m = c.modules?[key] else { continue }
-                anyBad = true
-                m.dx = (m.dx ?? 0) * 0.9
-                m.dy = (m.dy ?? 0) * 0.9
-                m.scale = 1 + ((m.scale ?? 1) - 1) * 0.9
-                c.modules?[key] = m
-            }
-            if !anyBad { break }
-        }
         return c
     }
 }
