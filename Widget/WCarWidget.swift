@@ -190,12 +190,21 @@ struct WCarWidgetView: View {
     }
 
     var body: some View {
-        if family == .accessoryCircular || family == .accessoryRectangular
-            || family == .accessoryInline {
-            accessoryBody
-        } else {
-            moduleBody
+        // v1.5.64：明确点按打开地址。此前没写 widgetURL、靠系统
+        // 默认打开，点车图等非按钮区有时没反应。根视图统一挂
+        // wcar://open，桌面小/中/大与锁屏三种尺寸、所有样式
+        // （含旧布局）都覆盖；快捷按钮 Button(intent:) 在自己
+        // 格子内仍优先执行指令、不打开软件。scheme 已在
+        // project.yml 的 CFBundleURLTypes 注册（wcar）。
+        Group {
+            if family == .accessoryCircular || family == .accessoryRectangular
+                || family == .accessoryInline {
+                accessoryBody
+            } else {
+                moduleBody
+            }
         }
+        .widgetURL(URL(string: "wcar://open"))
     }
 
     /// 锁屏小组件（新增尺寸）：圆形电量环 / 矩形电量+锁状态 / 内联一行
@@ -256,7 +265,9 @@ struct WCarWidgetView: View {
             let rects = WidgetModules.rects(size: sizeKey, layout: layout,
                                             cfg: mcfg)
             ZStack(alignment: .topLeading) {
+                // 装饰层（斜切面/胎压面板/齿孔）只画不抢点按
                 decoration(canvas: canvas, sx: sx, sy: sy)
+                    .allowsHitTesting(false)
                 // 车图最下层先画，其他模块都在它上方
                 ForEach(["car"] + WidgetModules.order.filter { $0 != "car" },
                         id: \.self) { key in
@@ -268,9 +279,16 @@ struct WCarWidgetView: View {
                             .frame(width: sr.width, height: sr.height)
                             .position(x: sr.midX, y: sr.midY)
                             // 三层：车图中间层不抢点按，功能模块
-                            // （快捷按钮等）永远在车图上可见可点
+                            // 永远在车图上可见。v1.5.64：只有快捷
+                            // 按钮模块可点，其余展示模块（电量/
+                            // 续航/充电/位置/反馈/胎压）全部不抢
+                            // 点按——此前它们的大框（含未充电时
+                            // 透明的充电框）压在放大后的车图上
+                            // 吞掉点按，点车图打不开软件。未同步
+                            // 时按钮区是提示文字，同样放行点按
+                            // 打开软件刷新。
                             .zIndex(key == "car" ? 0 : 1)
-                            .allowsHitTesting(key != "car")
+                            .allowsHitTesting(key == "buttons" && ready)
                     }
                 }
             }
@@ -620,6 +638,7 @@ struct WCarWidgetView: View {
                     Text("更新于 \(t.formatted(.dateTime.hour().minute()))")
                         .font(.caption2).foregroundColor(ink2).lineLimit(1)
                         .minimumScaleFactor(0.5)
+                        .allowsHitTesting(false)  // 按钮模块内的纯文字不抢点按
                 }
             }
             .frame(width: rect.width, height: rect.height)
@@ -650,7 +669,10 @@ struct WCarWidgetView: View {
                 button(for: key).id(key)
             }
         } else {
+            // 空格只占位：透明色块本身也可被点中，必须放行，
+            // 否则空格压住车图时点那里打不开软件
             Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
+                .allowsHitTesting(false)
         }
     }
 
@@ -994,6 +1016,9 @@ struct WCarWidgetView: View {
                 .foregroundColor(active ? mint : ink)
                 .clipShape(RoundedRectangle(cornerRadius: 13,
                                             style: .continuous))
+                // 热区收回到按钮圆角格子本身，不撑出格子外
+                .contentShape(RoundedRectangle(cornerRadius: 13,
+                                               style: .continuous))
                 .animation(.spring(response: 0.35, dampingFraction: 0.8),
                            value: "\(active)-\(tapCount(key))")
         }
@@ -1018,6 +1043,9 @@ struct WCarWidgetView: View {
                 .foregroundColor(open ? mint : ink)
                 .clipShape(RoundedRectangle(cornerRadius: 13,
                                             style: .continuous))
+                // 热区收回到按钮圆角格子本身，不撑出格子外
+                .contentShape(RoundedRectangle(cornerRadius: 13,
+                                               style: .continuous))
                 .animation(.spring(response: 0.35, dampingFraction: 0.8),
                            value: "\(open)-\(tapCount("trunk"))")
         }
@@ -1038,6 +1066,9 @@ struct WCarWidgetView: View {
                             ? buttonBg : mint.opacity(0.16))
                 .clipShape(RoundedRectangle(cornerRadius: 13,
                                             style: .continuous))
+                // 热区收回到按钮圆角格子本身，不撑出格子外
+                .contentShape(RoundedRectangle(cornerRadius: 13,
+                                               style: .continuous))
                 .animation(.spring(response: 0.35, dampingFraction: 0.8),
                            value: "\(open)-\(tapCount("window"))")
         }
@@ -1131,6 +1162,7 @@ struct WCarWidgetView: View {
         .background(active ? mint.opacity(0.16) : buttonBg)
         .foregroundColor(active ? mint : ink)
         .clipShape(Capsule())
+        .contentShape(Capsule())
         .shadow(color: .black.opacity(darkBg ? 0 : 0.06), radius: 4, y: 2)
         .id("\(key)-\(tapCount(key))")
         .transition(.scale(scale: 0.88).combined(with: .opacity))
