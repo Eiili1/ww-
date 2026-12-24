@@ -1814,14 +1814,17 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     private func buildGround() {
         // 接触阴影椭圆：原 3.9×6.6（长轴沿车身），照原尺寸
         let shadowImg = radialImage(stops: [
-            (0, UIColor.black.withAlphaComponent(0.85)),
-            (0.45, UIColor.black.withAlphaComponent(0.42)),
+            (0, UIColor.black.withAlphaComponent(0.92)),
+            (0.45, UIColor.black.withAlphaComponent(0.55)),
             (1, .clear),
         ])
-        shadowNode = groundPlane(width: 6.6, depth: 3.9,
+        shadowNode = groundPlane(width: 6.9, depth: 4.1,
                                  image: shadowImg, additive: false)
         shadowNode.position = SCNVector3(0, 0.004, 0)
-        shadowNode.opacity = 0.82
+        shadowNode.opacity = 1
+        // 透明排序：阴影/光池垫在车身半透明件（玻璃/灯罩）之下，
+        // 侧面低角度时不被排序吞掉（2026-12-25 截图车底无影）
+        shadowNode.renderingOrder = -10
         scene.rootNode.addChildNode(shadowNode)
 
         // 前光池照原软件：单平面 6×9.6（原坐标，中心 z=-5.55
@@ -1862,6 +1865,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         poolFront = groundPlane(width: 9.6, depth: 6,
                                 image: frontImg, additive: true)
         poolFront.position = SCNVector3(5.55, 0.012, 0)
+        poolFront.renderingOrder = -9
         scene.rootNode.addChildNode(poolFront)
 
         // 后光池照原软件：平面 4.4×2.9（原中心 z=2.95 → 本
@@ -1898,6 +1902,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         poolRear = groundPlane(width: 2.9, depth: 4.4,
                                image: rearImg, additive: true)
         poolRear.position = SCNVector3(-2.95, 0.012, 0)
+        poolRear.renderingOrder = -9
         scene.rootNode.addChildNode(poolRear)
 
         // 充电口小灯（真实充电状态回显，非原软件功能，保留）
@@ -1954,7 +1959,14 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
                 mainLight.light?.intensity = 1500
                 fillLight.light?.color = uiColor(0xDCE8FF)
                 fillLight.light?.intensity = 800
-                scene.lightingEnvironment.intensity = 0.35
+                // 必须清掉灯箱环境图本体，不能只压强度：场景是
+                // 缓存复用的，开过光影再关（或预热时按默认开装过）
+                // 亮环境图会残留，侧面角度下轮胎/轮拱/A柱/下包围
+                // 等黑件被环境反射洗成奶白发透（2026-12-25 Yard
+                // 截图，图三时环境图未装上所以黑实）。清掉后关
+                // 状态与历史无关，只留中性主/补光+半球光。
+                scene.lightingEnvironment.contents = nil
+                scene.lightingEnvironment.intensity = 0
             }
         }
         chargeLightNode.isHidden = !cfg.charging

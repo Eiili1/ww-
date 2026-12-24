@@ -136,7 +136,11 @@ enum CarModelData {
         let caliper = pbr(0xFF4F17, rough: 0.24, metal: 0.65,
                           clearCoat: 0.85)
         // 轮毂默认枪灰锻造 #454c59 metal .9 rough .22（MeshStandard）
-        let wheel = pbr(0x454C59, rough: 0.22, metal: 0.9)
+        // envIntensity 压到 .65：高金属在侧面掠射角会整面反射亮
+        // 环境图发白发透（2026-12-25 截图），压低后保持金属感
+        // 但不洗白；光影关时环境图已清掉、此值只影响开光影时。
+        let wheel = pbr(0x454C59, rough: 0.22, metal: 0.9,
+                        envIntensity: 0.65)
         // 前灯/日行灯：#f5f9ff emissive #eaf6ff×3.8 rough .12 metal .1
         // 透明 .75 depthWrite 关 clearcoat 1 ccRough .05
         let lightWhite = pbr(0xF5F9FF, rough: 0.12, metal: 0.1,
@@ -187,15 +191,20 @@ enum CarModelData {
             6: wheel,
             // 类7：S5 luntai #121316 metal .04 rough .84；
             // T5 胎面 #1b1d20 metal .02 rough .9
-            7: isT5 ? pbr(0x1B1D20, rough: 0.9, metal: 0.02)
-                    : pbr(0x121316, rough: 0.84, metal: 0.04),
+            // envIntensity .3：轮胎是哑光黑，环境反射默认 1 在
+            // 侧面会把胎壁洗成奶白（2026-12-25 截图），压低保黑。
+            7: isT5 ? pbr(0x1B1D20, rough: 0.9, metal: 0.02,
+                          envIntensity: 0.3)
+                    : pbr(0x121316, rough: 0.84, metal: 0.04,
+                          envIntensity: 0.3),
             // 类8：S5 黑件表；T5 car_black_trim 未匹配保留 GLB：
             // base (.06,.06,.07) 线性 metal .2 rough .6
             8: isT5 ? pbr(0x45454A, rough: 0.6, metal: 0.2) : blackTrim,
             // 黑顶/亚克力：#0b0d12 metal .35 rough .12 clearcoat 1
-            // ccRough .04（亚克力 envMapIntensity 1，同默认）
+            // ccRough .04；envIntensity .7 防 A柱/车顶边侧面洗白
             9: pbr(0x0B0D12, rough: 0.12, metal: 0.35,
-                   clearCoat: 1, clearCoatRough: 0.04),
+                   clearCoat: 1, clearCoatRough: 0.04,
+                   envIntensity: 0.7),
             // 镀铬/车标：#e6ecf5 metal .98 rough .1
             10: pbr(0xE6ECF5, rough: 0.1, metal: 0.98),
             // 座椅未匹配保留 GLB：base .2588 线性→sRGB≈.545
