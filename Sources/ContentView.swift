@@ -313,7 +313,7 @@ struct LoginView: View {
     /// 登录时选车型：默认上次选择（首次按已存车型推断，默认 S5），
     /// 选择即写同一偏好，进主页直接是所选车型，不用再去设置改。
     @State private var modelChoice: String = Prefs.isT5 ? "t5" : "s5"
-    @State private var copiedQQ = false
+    @State private var copiedQQ = false  // 点按提示文字复制作者 QQ
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("登录极狐账号").font(.headline)
