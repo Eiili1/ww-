@@ -2,7 +2,7 @@ import SwiftUI
 import Foundation
 import Security
 
-// MARK: - 行程接口探针 v4（v1.5.70 临时版，只交付作者自测）
+// MARK: - 行程接口探针 v5（v1.5.71 临时版，只交付作者自测）
 // 探针3 已证：TLS 通（ATS 键名改对+探针证书放行）、privacy/status 路径存在、
 // 不强制客户端证书、mainToken 裸/Bearer 均 401 code100011、vehicleId null、
 // aid 有值、grantedType=FULL。本版验证鉴权链：
@@ -22,11 +22,13 @@ struct TripProbePage: View {
     @State private var appToken = ""
     @State private var needSms = false
     @State private var exchanging = false
+    @State private var mgCode = ""
+    @State private var showMg = false
 
     var body: some View {
         DetailPage(title: "行程接口探针") {
             VStack(alignment: .leading, spacing: 14) {
-                Text("探针第4版。先点「运行探针」；若走到发验证码一步，会多收一条短信，在下方输入验证码点「换令牌」。整屏截图发回即可。只显示长度、后几位和字段名，不显示完整令牌、手机号和位置。证书放行仅对网关一台主机、探针临时。")
+                Text("探针第5版。先点「运行探针」试 apptoken 参数变体；走到发验证码一步会多收一条短信，在下方输入验证码点「换令牌」。整屏截图发回即可。只显示长度、后几位和字段名，不显示完整令牌、手机号和位置。证书放行仅对网关一台主机、探针临时。")
                     .font(.system(size: 17)).foregroundColor(Theme.ink2)
                 Button {
                     Task { await run() }
@@ -62,6 +64,35 @@ struct TripProbePage: View {
                                 .frame(maxWidth: .infinity).padding(.vertical, 13)
                         }
                         .disabled(exchanging || smsCode.count < 4)
+                        .liquidGlass(cornerRadius: 12, tint: Theme.mint.opacity(0.35), interactive: true)
+                    }
+                }
+
+                Button { showMg.toggle() } label: {
+                    Text(showMg ? "收起 mg 重登字段核对" : "可选：mg 重登字段核对（多收一条验证码）")
+                        .font(.system(size: 16, weight: .semibold))
+                        .frame(maxWidth: .infinity).padding(.vertical, 12)
+                }
+                .liquidGlass(cornerRadius: 12)
+                if showMg {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("只列 mg 登录返回的字段名和令牌类字段长度，不保存新令牌。注意：重登可能让当前登录令牌失效，失效后需在软件里重新登录。不想冒这个险就别点。")
+                            .font(.system(size: 15)).foregroundColor(Theme.ink2)
+                        Button { Task { await mgSendCode() } } label: {
+                            Text("发 mg 验证码").font(.system(size: 17, weight: .semibold))
+                                .frame(maxWidth: .infinity).padding(.vertical, 12)
+                        }
+                        .disabled(exchanging)
+                        .liquidGlass(cornerRadius: 12, tint: Theme.mint.opacity(0.35), interactive: true)
+                        TextField("mg 短信验证码", text: $mgCode)
+                            .keyboardType(.numberPad)
+                            .font(.system(size: 19, design: .monospaced))
+                            .padding(12).liquidGlass(cornerRadius: 12)
+                        Button { Task { await mgRelogin() } } label: {
+                            Text("mg 重登只看字段").font(.system(size: 17, weight: .semibold))
+                                .frame(maxWidth: .infinity).padding(.vertical, 12)
+                        }
+                        .disabled(exchanging || mgCode.count < 4)
                         .liquidGlass(cornerRadius: 12, tint: Theme.mint.opacity(0.35), interactive: true)
                     }
                 }
@@ -131,17 +162,40 @@ struct TripProbePage: View {
             }
         }
 
-        // 1 apptoken 两组 secret
-        await add("① apptoken（client_credentials，两组 secret 各试）")
-        let secrets: [(String, String)] = [
-            ("C3", ApiConfig.ivcsSecretC3),
-            ("mg", ApiConfig.appSecret),
+        // 1 apptoken 参数变体（探针4：clientId 数字+scopes，C3 invalid param、mg credential error）
+        await add("① apptoken 参数变体依次试（msg 全文显示）")
+        let cid = ApiConfig.appKey
+        let c3 = ApiConfig.ivcsSecretC3
+        let scopes = "\"viam_va_nologin_management\",\"vcbs_push_send\",\"viam_auth_token\",\"viam_va_base_query\",\"viam_auth_social\""
+        // (标签, body, contentType, basicAuth)
+        let variants: [(String, String, String, Bool)] = [
+            ("A clientId字符串+C3+scopes",
+             "{\"grantType\":\"client_credentials\",\"clientId\":\"\(cid)\",\"clientSecret\":\"\(c3)\",\"scopes\":[\(scopes)]}",
+             "application/json; charset=utf-8", false),
+            ("B clientId字符串+C3无scopes",
+             "{\"grantType\":\"client_credentials\",\"clientId\":\"\(cid)\",\"clientSecret\":\"\(c3)\"}",
+             "application/json; charset=utf-8", false),
+            ("C clientId数字+C3无scopes",
+             "{\"grantType\":\"client_credentials\",\"clientId\":\(cid),\"clientSecret\":\"\(c3)\"}",
+             "application/json; charset=utf-8", false),
+            ("D 蛇形字段+C3",
+             "{\"grant_type\":\"client_credentials\",\"client_id\":\"\(cid)\",\"client_secret\":\"\(c3)\"}",
+             "application/json; charset=utf-8", false),
+            ("E 表单编码+C3",
+             "grant_type=client_credentials&client_id=\(cid)&client_secret=\(c3)",
+             "application/x-www-form-urlencoded", false),
+            ("F Basic头+C3",
+             "{\"grantType\":\"client_credentials\"}",
+             "application/json; charset=utf-8", true),
+            ("G clientId字符串+mg无scopes",
+             "{\"grantType\":\"client_credentials\",\"clientId\":\"\(cid)\",\"clientSecret\":\"\(ApiConfig.appSecret)\"}",
+             "application/json; charset=utf-8", false),
         ]
-        for (tag, secret) in secrets {
-            await MainActor.run { step = "试 apptoken[\(tag)]…" }
-            let body = appTokenBody(secret: secret)
+        for (tag, body, ctype, basic) in variants {
+            await MainActor.run { step = "试 apptoken \(tag)…" }
             let res = await gateway(method: "POST", path: "/viam/v1/auth/apptoken",
-                                    token: "", style: .none, vehicleId: "", body: body)
+                                    token: "", style: .none, vehicleId: "", body: body,
+                                    contentType: ctype, basicAuth: basic ? "\(cid):\(c3)" : nil)
             let tok = anyText(findFirst(res.json, keys: ["accessToken", "access_token", "token"]))
             await add("[\(tag)] \(res.summary)\(tok.isEmpty ? "" : "，app token 长度 \(tok.count)")")
             if res.httpCode == 200, !tok.isEmpty {
@@ -151,7 +205,8 @@ struct TripProbePage: View {
                 return
             }
         }
-        await add("apptoken 两组都没通，短信换令牌走不了。探针结束，整屏截图发回。")
+        await add("apptoken 变体全没通。旧代码发码/登录设计为可无 app token 先行，下方仍可试发验证码走 viam 登录（无 token 形态）。")
+        await MainActor.run { needSms = true }
     }
 
     // MARK: 2 发码 / 换令牌
@@ -216,6 +271,43 @@ struct TripProbePage: View {
     }
 
     @State private var probeVehicleId = ""
+
+
+    // MARK: mg 重登字段核对（可选，只列字段名，不保存新令牌）
+
+    private func mgSendCode() async {
+        await MainActor.run { exchanging = true }
+        defer { Task { @MainActor in exchanging = false } }
+        let p = await MainActor.run { phone.trimmingCharacters(in: .whitespaces) }
+        guard p.count >= 11 else { await add("手机号不完整（在上方短信区填）。"); return }
+        do {
+            let r = try await ArcApi.sendCode(phone: p, captchaTicket: "")
+            await add("mg 发码 HTTP \(r.httpCode)，code \(r.json?["code"].map { "\($0)" } ?? "无")，msg「\(String((r.json?["msg"] as? String ?? r.json?["message"] as? String ?? "").prefix(80)))」")
+        } catch { await add("mg 发码失败：\(errText(error))") }
+    }
+
+    private func mgRelogin() async {
+        await MainActor.run { exchanging = true }
+        defer { Task { @MainActor in exchanging = false } }
+        let (p, code) = await MainActor.run {
+            (phone.trimmingCharacters(in: .whitespaces),
+             mgCode.trimmingCharacters(in: .whitespaces))
+        }
+        guard p.count >= 11, code.count >= 4 else { await add("手机号或 mg 验证码不完整。"); return }
+        await MainActor.run { mgCode = "" }
+        do {
+            let r = try await ArcApi.login(phone: p, code: code)
+            await add("mg 重登 HTTP \(r.httpCode)，code \(r.json?["code"].map { "\($0)" } ?? "无")")
+            if let j = r.json {
+                await add("mg 登录返回字段名：\(allKeys(j).joined(separator: ", "))")
+                for k in ["token", "mainToken", "accessToken", "access_token", "refreshToken"] {
+                    let v = anyText(findFirst(j, key: k))
+                    if !v.isEmpty { await add("  字段 \(k) 长度 \(v.count)") }
+                }
+            }
+            await add("新令牌未保存。若当前登录失效，退出软件重新登录即可。整屏截图发回。")
+        } catch { await add("mg 重登失败：\(errText(error))") }
+    }
 
     // MARK: 3/4 鉴权后验车辆与行程路径
 
@@ -321,14 +413,17 @@ struct TripProbePage: View {
     }
 
     private func gateway(method: String, path: String, token: String, style: AuthStyle,
-                         vehicleId: String, body: String?) async -> GwResult {
+                         vehicleId: String, body: String?,
+                         contentType: String = "application/json; charset=utf-8",
+                         basicAuth: String? = nil) async -> GwResult {
         guard let url = URL(string: "https://hbt-app-rsa.bjev.com.cn" + path) else {
             return GwResult(summary: "地址非法")
         }
         var req = URLRequest(url: url)
         req.httpMethod = method
         req.timeoutInterval = 15
-        req.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
+        req.setValue(contentType, forHTTPHeaderField: "Content-Type")
+        if let ba = basicAuth { req.setValue("Basic " + Data(ba.utf8).base64EncodedString(), forHTTPHeaderField: "Authorization") }
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         req.setValue(UUID().uuidString, forHTTPHeaderField: "X-Nonce")
         req.setValue("3.4.36", forHTTPHeaderField: "X-Client-Version")
@@ -356,7 +451,7 @@ struct TripProbePage: View {
                 if let c = j["code"] { s += "，code \(c)" }
                 for k in ["msg", "message"] {
                     if let m = j[k] as? String, !m.isEmpty {
-                        s += "，msg「\(String(m.prefix(30)))」"; break
+                        s += "，msg「\(String(m.prefix(120)))」"; break
                     }
                 }
             } else {
