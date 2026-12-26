@@ -2,7 +2,7 @@ import SwiftUI
 import Foundation
 import Security
 
-// MARK: - 行程接口探针 v5（v1.5.71 临时版，只交付作者自测）
+// MARK: - 行程接口探针 v6（v1.5.72 临时版，只交付作者自测）
 // 探针3 已证：TLS 通（ATS 键名改对+探针证书放行）、privacy/status 路径存在、
 // 不强制客户端证书、mainToken 裸/Bearer 均 401 code100011、vehicleId null、
 // aid 有值、grantedType=FULL。本版验证鉴权链：
@@ -28,7 +28,7 @@ struct TripProbePage: View {
     var body: some View {
         DetailPage(title: "行程接口探针") {
             VStack(alignment: .leading, spacing: 14) {
-                Text("探针第5版。先点「运行探针」试 apptoken 参数变体；走到发验证码一步会多收一条短信，在下方输入验证码点「换令牌」。整屏截图发回即可。只显示长度、后几位和字段名，不显示完整令牌、手机号和位置。证书放行仅对网关一台主机、探针临时。")
+                Text("探针第6版。先点「运行探针」试 base64 令牌与 apptoken 蛇形变体；走到发验证码一步会多收一条短信，在下方输入验证码点「换令牌」。整屏截图发回即可。只显示长度、后几位和字段名，不显示完整令牌、手机号和位置。证书放行仅对网关一台主机、探针临时。")
                     .font(.system(size: 17)).foregroundColor(Theme.ink2)
                 Button {
                     Task { await run() }
@@ -143,12 +143,14 @@ struct TripProbePage: View {
         // mg 登录返回字段核对：已存字段里没有原始返回，只能提示（不重登）
         await add("mg 登录字段核对：原始登录返回未保存，无法回看有无独立 accessToken 被丢弃；如需核对要退出重登时记录，本版不重登。")
 
-        // 0 零成本变体
-        await add("⓪ 零成本变体打 privacy/status（补公共头+token_type）")
+        // 0 base64 零成本变体（探针5 发码第三形态报 token not base64 encoded）
+        await add("⓪ base64 令牌打 privacy/status（探针5 线索：网关要 base64 编码 token）")
+        func b64(_ t: String) -> String { Data(t.utf8).base64EncodedString() }
         let variants: [(String, String, AuthStyle)] = [
-            ("mainToken 裸+token_type", mainToken, .bareType),
-            ("mainToken Bearer+token_type", mainToken, .bearerType),
-            ("tspToken Bearer+token_type", tspToken, .bearerType),
+            ("mainToken base64裸+token_type", b64(mainToken), .bareType),
+            ("mainToken base64 Bearer+token_type", b64(mainToken), .bearerType),
+            ("tspToken base64裸+token_type", b64(tspToken), .bareType),
+            ("tspToken base64 Bearer+token_type", b64(tspToken), .bearerType),
         ]
         for (label, tok, style) in variants where !tok.isEmpty {
             await MainActor.run { step = "试 \(label)…" }
@@ -163,32 +165,32 @@ struct TripProbePage: View {
         }
 
         // 1 apptoken 参数变体（探针4：clientId 数字+scopes，C3 invalid param、mg credential error）
-        await add("① apptoken 参数变体依次试（msg 全文显示）")
+        await add("① apptoken 蛇形/混合变体依次试（msg 全文显示）")
         let cid = ApiConfig.appKey
         let c3 = ApiConfig.ivcsSecretC3
         let scopes = "\"viam_va_nologin_management\",\"vcbs_push_send\",\"viam_auth_token\",\"viam_va_base_query\",\"viam_auth_social\""
         // (标签, body, contentType, basicAuth)
+        // 探针5 证据：D 全蛇形 grant/secret 都读不到(len:0)；F 驼峰 grantType 读到(len:18)、
+        // Basic 头里的 secret 读不到(len:0)。故服务端从 JSON 读驼峰 grantType，
+        // secret 字段名/位置未定，试驼峰 grantType + 蛇形/其他 secret 字段名组合。
         let appVariants: [(String, String, String, Bool)] = [
-            ("A clientId字符串+C3+scopes",
-             "{\"grantType\":\"client_credentials\",\"clientId\":\"\(cid)\",\"clientSecret\":\"\(c3)\",\"scopes\":[\(scopes)]}",
+            ("H grantType驼峰+client_secret蛇形+C3",
+             "{\"grantType\":\"client_credentials\",\"clientId\":\"\(cid)\",\"client_secret\":\"\(c3)\"}",
              "application/json; charset=utf-8", false),
-            ("B clientId字符串+C3无scopes",
-             "{\"grantType\":\"client_credentials\",\"clientId\":\"\(cid)\",\"clientSecret\":\"\(c3)\"}",
+            ("I grantType驼峰+client_id/client_secret蛇形+C3",
+             "{\"grantType\":\"client_credentials\",\"client_id\":\"\(cid)\",\"client_secret\":\"\(c3)\"}",
              "application/json; charset=utf-8", false),
-            ("C clientId数字+C3无scopes",
-             "{\"grantType\":\"client_credentials\",\"clientId\":\(cid),\"clientSecret\":\"\(c3)\"}",
+            ("J grantType驼峰+secret字段+C3",
+             "{\"grantType\":\"client_credentials\",\"clientId\":\"\(cid)\",\"secret\":\"\(c3)\"}",
              "application/json; charset=utf-8", false),
-            ("D 蛇形字段+C3",
-             "{\"grant_type\":\"client_credentials\",\"client_id\":\"\(cid)\",\"client_secret\":\"\(c3)\"}",
+            ("K grantType驼峰+appSecret字段+C3",
+             "{\"grantType\":\"client_credentials\",\"clientId\":\"\(cid)\",\"appSecret\":\"\(c3)\"}",
              "application/json; charset=utf-8", false),
-            ("E 表单编码+C3",
-             "grant_type=client_credentials&client_id=\(cid)&client_secret=\(c3)",
-             "application/x-www-form-urlencoded", false),
-            ("F Basic头+C3",
-             "{\"grantType\":\"client_credentials\"}",
-             "application/json; charset=utf-8", true),
-            ("G clientId字符串+mg无scopes",
-             "{\"grantType\":\"client_credentials\",\"clientId\":\"\(cid)\",\"clientSecret\":\"\(ApiConfig.appSecret)\"}",
+            ("L grantType驼峰+client_secret蛇形+mg",
+             "{\"grantType\":\"client_credentials\",\"clientId\":\"\(cid)\",\"client_secret\":\"\(ApiConfig.appSecret)\"}",
+             "application/json; charset=utf-8", false),
+            ("M grantType驼峰+clientId数字+client_secret蛇形+C3+scopes",
+             "{\"grantType\":\"client_credentials\",\"clientId\":\(cid),\"client_secret\":\"\(c3)\",\"scopes\":[\(scopes)]}",
              "application/json; charset=utf-8", false),
         ]
         for (tag, body, ctype, basic) in appVariants {
