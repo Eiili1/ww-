@@ -1253,7 +1253,7 @@ struct VehiclePage: View {
                                : (car.locked == true ? "已锁" : "未锁"),
                            icon: car.locked == true
                                ? "lock.fill" : "lock.open.fill",
-                           on: car.locked == true && !state.lockStateStale) {
+                           on: car.locked == false && !state.lockStateStale) {
                     tapLock(car)
                 }
                 .popover(isPresented: lockPopoverBinding, arrowEdge: .bottom) {
@@ -1511,7 +1511,7 @@ struct VehiclePage: View {
                      sub: state.lockStateStale ? "待确认"
                          : (car.locked == true ? "已锁" : "未锁"),
                      icon: car.locked == true ? "lock.fill" : "lock.open.fill",
-                     on: car.locked == true && !state.lockStateStale) {
+                     on: car.locked == false && !state.lockStateStale) {
                 tapLock(car)
             }
             .popover(isPresented: lockPopoverBinding, arrowEdge: .bottom) {
@@ -4831,10 +4831,6 @@ struct MorePage: View {
                         RawStatusPage()
                     }
                     menuDivider()
-                    MenuLink(icon: "stethoscope", title: "行程接口探针", note: "自测") {
-                        TripProbePage()
-                    }
-                    menuDivider()
                     MenuLink(icon: "megaphone.fill", title: "使用提示", note: "") {
                         NoticePage()
                     }
@@ -4880,6 +4876,7 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.5.73", "2026-12-26", "锁图标颜色对调。问题：车友反馈小组件只有上锁是绿色，空调关、尾门关都是白色，看着总觉得车没锁。改法：上锁改中性色（深色背景白色、浅色背景黑色，与空调关/尾门关一致），解锁改绿色提醒；小组件快捷按钮（二合一/单独解锁/单独上锁）、状态字、软件内主页车锁钮与小组件预览统一同一口径。原理：绿色只标需要留意的状态。另撤掉行程接口探针入口与代码、网关 ATS 例外，行程维持手机 GPS 记录不变。其他功能未动。待实机确认：上锁白/解锁绿深浅都看得清、探针入口已消失、登录刷新正常。"),
         ("v1.5.72", "2026-12-26", "行程探针第6版（自测版，不推车友）。探针5：apptoken 7变体全没通，但发码时网关报 token not base64 encoded，说明网关要 base64 编码的令牌；且服务端读驼峰 grantType、Basic 头里的 secret 读不到。这版先零成本试 mainToken/tspToken base64 编码打 privacy/status，再试 grantType 驼峰+client_secret 蛇形等混合变体，msg 全文显示；任一通了接续发短信换令牌、打 privacy/vehicles/base、扫行程路径。证书放行仅网关一台主机、探针临时，正式版绝不默认放行。待实机确认：探针整屏截图。"),
         ("v1.5.71", "2026-12-26", "行程探针第5版（自测版，不推车友）。探针4 已排除带法问题：现有令牌补齐公共头仍被网关拒；apptoken 两组 secret 都没通（C3 参数无效、mg 凭证错误）。这版依次试 7 种 apptoken 参数变体（clientId 字符串/数字、有无 scopes、蛇形字段、表单编码、Basic 头），msg 全文显示；任一通了接续发短信换令牌、打 privacy/vehicles/base、扫行程路径；全不通也可无 app token 试 viam 发码登录。另加可选 mg 重登字段核对（多收一条验证码、只列字段名不保存新令牌，重登可能让当前登录失效，慎点）。证书放行仅网关一台主机、探针临时，正式版绝不默认放行。待实机确认：探针整屏截图。"),
         ("v1.5.70", "2026-12-26", "行程探针第4版（自测版，不推车友）。探针3 已证网关 TLS 通、privacy/status 路径存在、不强制客户端证书，但 mainToken 被网关拒（401）。这版验鉴权链：先补公共头+token_type 试现有令牌，再 apptoken 两组 secret 各试，通了发短信验证码换 ACCESS_TOKEN（会多收一条验证码，验证码只用于本次请求不落盘），然后打 privacy/vehicles/base 并扫行程路径候选。正式版若用官方 secret 有冒充官方客户端与被吊销风险，等拍板，探针自测先行。证书放行仅网关一台主机、探针临时，正式版绝不默认放行。只读+登录换令牌，不写官方数据。待实机确认：探针整屏截图。"),
@@ -5939,11 +5936,11 @@ struct WidgetPreview: View {
                     Text(snap.locked == true ? "已锁车" : "未锁车")
                         .font(.system(size: 11, weight: .bold))
                         .foregroundColor(snap.locked == true
-                                         ? Theme.mint : Theme.socLow)
+                                         ? ink : Theme.mint)
                         .padding(.horizontal, 4).padding(.vertical, 1)
                         .overlay(RoundedRectangle(cornerRadius: 4)
                             .stroke(snap.locked == true
-                                    ? Theme.mint : Theme.socLow, lineWidth: 1.2))
+                                    ? ink : Theme.mint, lineWidth: 1.2))
                         .rotationEffect(.degrees(-10))
                 }
             }
@@ -6004,9 +6001,9 @@ struct WidgetPreview: View {
                     .font(.system(size: 12 * k, weight: .bold))
                     .lineLimit(1).minimumScaleFactor(0.5)
             }
-            .foregroundColor(snap.locked == true ? Theme.mint : Theme.socLow)
+            .foregroundColor(snap.locked == true ? ink : Theme.mint)
             .padding(.horizontal, 10).padding(.vertical, 4)
-            .background((snap.locked == true ? Theme.mint : Theme.socLow)
+            .background((snap.locked == true ? ink : Theme.mint)
                 .opacity(0.16))
             .clipShape(Capsule())
             .rotationEffect(.degrees(-3))
@@ -6108,9 +6105,16 @@ struct WidgetPreview: View {
 
     private func buttonCell(_ key: String) -> some View {
         let k = mcfg.module("buttons").scaleValue
+        // 与桌面小组件同一口径：上锁/空调关/尾门关中性色，解锁/空调开/尾门开绿色
+        let active = key == "lock" || key == "unlock" ? snap.locked == false
+            : key == "ac" ? snap.acOn == true
+            : key == "trunk" ? snap.trunkOpen == true
+            : key == "window" ? snap.windowOpen == true
+            : false
         return HStack(spacing: 4) {
             if key == "trunk" {
-                TrunkIcon(open: snap.trunkOpen == true, color: ink)
+                TrunkIcon(open: snap.trunkOpen == true,
+                          color: active ? Theme.mint : ink)
                     .scaleEffect(0.72 * k)
                     .frame(width: 22 * k, height: 18 * k)
             } else if key == "window" {
@@ -6135,8 +6139,8 @@ struct WidgetPreview: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(ink.opacity(0.08))
-        .foregroundColor(ink)
+        .background(active ? Theme.mint.opacity(0.16) : ink.opacity(0.08))
+        .foregroundColor(active ? Theme.mint : ink)
         .clipShape(["classic", "sticker"].contains(layout)
                    ? AnyShape(RoundedRectangle(cornerRadius: 12,
                                                style: .continuous))
