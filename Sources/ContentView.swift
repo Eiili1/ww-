@@ -1192,7 +1192,7 @@ struct VehiclePage: View {
                     HStack(spacing: 8) {
                         classicChip(icon: car.locked == true
                                         ? "lock.fill" : "lock.open.fill",
-                                    text: (car.locked == true ? "已上锁" : "未上锁") + (state.lockStateStale ? "·待确认" : ""))
+                                    text: (car.locked == true ? "已锁车" : "未锁车") + (state.lockStateStale ? "·待确认" : ""))
                         classicChip(icon: "parkingsign",
                                     text: (car.speedKmh ?? 0) > 0
                                         ? "行驶中 \(intText(car.speedKmh)) km/h"
@@ -1249,12 +1249,10 @@ struct VehiclePage: View {
     private func classicControls(_ car: CarState) -> some View {
         classicCard {
             HStack(spacing: 12) {
-                classicBtn(title: state.lockStateStale ? "锁车"
-                               : (car.locked == true ? "已上锁" : "未上锁"),
+                classicBtn(title: "锁车",
                            icon: car.locked == true
                                ? "lock.fill" : "lock.open.fill",
-                           on: car.locked == true && !state.lockStateStale,
-                           warn: car.locked == false && !state.lockStateStale) {
+                           on: car.locked == true && !state.lockStateStale) {
                     tapLock(car)
                 }
                 .popover(isPresented: lockPopoverBinding, arrowEdge: .bottom) {
@@ -1281,16 +1279,16 @@ struct VehiclePage: View {
             }
         }
     }
-    private func classicBtn(title: String, icon: String, on: Bool, warn: Bool = false,
+    private func classicBtn(title: String, icon: String, on: Bool,
                             action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 8) {
                 Image(systemName: icon)
                     .font(.system(size: 26, weight: .medium))
-                    .foregroundColor(on || warn ? .white : Theme.ink)
+                    .foregroundColor(on ? .white : Theme.ink)
                     .frame(maxWidth: .infinity)
                     .frame(height: 72)
-                    .background(on ? Theme.mint : warn ? Color.orange
+                    .background(on ? Theme.mint
                                 : (scheme == .dark
                                    ? Color(red: 0.173, green: 0.173, blue: 0.180)
                                    : Color.white))
@@ -1509,11 +1507,9 @@ struct VehiclePage: View {
         GlassGroup {
         HStack(spacing: 0) {
             roundBtn(title: "车锁",
-                     sub: state.lockStateStale ? "待确认"
-                         : (car.locked == true ? "已上锁" : "未上锁"),
+                     sub: state.lockStateStale ? "待确认" : "",
                      icon: car.locked == true ? "lock.fill" : "lock.open.fill",
-                     on: car.locked == true && !state.lockStateStale,
-                     warn: car.locked == false && !state.lockStateStale) {
+                     on: car.locked == true && !state.lockStateStale) {
                 tapLock(car)
             }
             .popover(isPresented: lockPopoverBinding, arrowEdge: .bottom) {
@@ -1543,14 +1539,14 @@ struct VehiclePage: View {
         }
         .padding(.top, 2)
     }
-    private func roundBtn(title: String, sub: String, icon: String, on: Bool, warn: Bool = false,
+    private func roundBtn(title: String, sub: String, icon: String, on: Bool,
                           action: @escaping () -> Void) -> some View {
-        roundBtn(title: title, sub: sub, on: on, warn: warn) {
+        roundBtn(title: title, sub: sub, on: on) {
             Image(systemName: icon).font(.system(size: 21))
-                .foregroundColor(on ? Theme.mint : warn ? Color.orange : Theme.ink)
+                .foregroundColor(on ? Theme.mint : Theme.ink)
         } action: { action() }
     }
-    private func roundBtn<Icon: View>(title: String, sub: String, on: Bool, warn: Bool = false,
+    private func roundBtn<Icon: View>(title: String, sub: String, on: Bool,
                                        @ViewBuilder icon: () -> Icon,
                                        action: @escaping () -> Void) -> some View {
         Button(action: action) {
@@ -1561,9 +1557,9 @@ struct VehiclePage: View {
                     .liquidGlassCircle(tint: on ? Theme.tile : nil)
                 VStack(spacing: 1) {
                     Text(title).font(.footnote)
-                        .foregroundColor(on ? Theme.mint : warn ? Color.orange : Theme.ink)
+                        .foregroundColor(on ? Theme.mint : Theme.ink)
                     Text(sub.isEmpty ? " " : sub).font(.caption2)
-                        .foregroundColor(on ? Theme.mint : warn ? Color.orange : Theme.ink3)
+                        .foregroundColor(on ? Theme.mint : Theme.ink3)
                 }
             }.frame(maxWidth: .infinity)
         }.disabled(state.busy)
@@ -4878,6 +4874,7 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.5.76", "2026-12-27", "退回原按钮风格。按作者习惯退回 v1.5.66 的按钮提示：上锁绿色代表已上锁，解锁中性色；按钮文字恢复原来的动作名/提示，不加「已上锁/未上锁」状态小字，不用橙色警告，兼顾方案整体撤销。小组件二合一/单独按钮/胶囊/状态字/反馈/状态卡、软件内主页与小组件预览全恢复原风格；胶囊文字单行不换行保留。探针保持撤掉，行程维持手机 GPS，其他功能未动。待实机确认：上锁绿、解锁中性、按钮无状态小字、胶囊不换行、深浅都看得清。"),
         ("v1.5.75", "2026-12-26", "修锁按钮显示。问题：小组件单独解锁钮和单独上锁钮都写绿色「已上锁」，解锁钮图标是开锁却写已上锁自相矛盾，胶囊钮文字还换行挤成两行。改法：单独按钮是动作钮，文字改回动作名「解锁/上锁」，颜色表状态——已上锁时上锁钮绿色、解锁钮中性，未上锁时解锁钮橙色、上锁钮中性；二合一钮保持状态字「已上锁/未上锁」+绿/橙；胶囊钮文字单行自适应不换行。软件内预览同口径。原理：动作钮写动作、状态靠颜色，二合一写状态，不再矛盾。待实机确认：单独两钮文字颜色、胶囊不换行、深浅都看得清。"),
         ("v1.5.74", "2026-12-26", "锁图标兼顾方案。作者习惯上锁绿色代表已上锁，车友觉得只有锁是绿的看着像没锁。兼顾逻辑：绿色=安全/开启，白色=关闭，橙色=未上锁警告。上锁绿色+小字「已上锁」，未上锁橙色+小字「未上锁」；空调开/尾门开绿色、关白色（浅底黑）。小组件二合一/单独按钮/胶囊/状态字/反馈/状态卡、软件内主页与小组件预览全口径统一。探针保持撤掉，行程维持手机 GPS，其他功能未动。待实机确认：上锁绿+已上锁、未上锁橙+未上锁、深浅都看得清、登录刷新正常。"),
         ("v1.5.73", "2026-12-26", "锁图标颜色对调。问题：车友反馈小组件只有上锁是绿色，空调关、尾门关都是白色，看着总觉得车没锁。改法：上锁改中性色（深色背景白色、浅色背景黑色，与空调关/尾门关一致），解锁改绿色提醒；小组件快捷按钮（二合一/单独解锁/单独上锁）、状态字、软件内主页车锁钮与小组件预览统一同一口径。原理：绿色只标需要留意的状态。另撤掉行程接口探针入口与代码、网关 ATS 例外，行程维持手机 GPS 记录不变。其他功能未动。待实机确认：上锁白/解锁绿深浅都看得清、探针入口已消失、登录刷新正常。"),
@@ -5940,11 +5937,11 @@ struct WidgetPreview: View {
                     Text(snap.locked == true ? "已锁车" : "未锁车")
                         .font(.system(size: 11, weight: .bold))
                         .foregroundColor(snap.locked == true
-                                         ? Theme.mint : Color.orange)
+                                         ? Theme.mint : ink)
                         .padding(.horizontal, 4).padding(.vertical, 1)
                         .overlay(RoundedRectangle(cornerRadius: 4)
                             .stroke(snap.locked == true
-                                    ? Theme.mint : Color.orange, lineWidth: 1.2))
+                                    ? Theme.mint : ink, lineWidth: 1.2))
                         .rotationEffect(.degrees(-10))
                 }
             }
@@ -6005,9 +6002,9 @@ struct WidgetPreview: View {
                     .font(.system(size: 12 * k, weight: .bold))
                     .lineLimit(1).minimumScaleFactor(0.5)
             }
-            .foregroundColor(snap.locked == true ? Theme.mint : Color.orange)
+            .foregroundColor(snap.locked == true ? Theme.mint : ink)
             .padding(.horizontal, 10).padding(.vertical, 4)
-            .background((snap.locked == true ? Theme.mint : Color.orange)
+            .background((snap.locked == true ? Theme.mint : ink)
                 .opacity(0.16))
             .clipShape(Capsule())
             .rotationEffect(.degrees(-3))
@@ -6107,28 +6104,24 @@ struct WidgetPreview: View {
         }
     }
 
-    /// 预览锁钮颜色与桌面一致：单独按钮文字写动作、颜色表状态
+    /// 预览锁钮颜色与桌面一致：原风格上锁绿色、解锁中性
     private func previewLockFg(_ key: String, active: Bool) -> Color {
         switch key {
-        case "unlock": return snap.locked == true ? ink : Color.orange
-        case "lockonly": return snap.locked == true ? Theme.mint : ink
-        case "lock": return snap.locked == true ? Theme.mint : Color.orange
+        case "unlock": return snap.locked == false ? Theme.mint : ink
+        case "lockonly", "lock": return snap.locked == true ? Theme.mint : ink
         default: return active ? Theme.mint : ink
         }
     }
     private func previewLockBg(_ key: String, active: Bool) -> Color {
-        switch key {
-        case "unlock": return snap.locked == true ? ink.opacity(0.08) : Color.orange.opacity(0.16)
-        case "lockonly": return snap.locked == true ? Theme.mint.opacity(0.16) : ink.opacity(0.08)
-        case "lock": return (snap.locked == true ? Theme.mint : Color.orange).opacity(0.16)
-        default: return active ? Theme.mint.opacity(0.16) : ink.opacity(0.08)
-        }
+        let fg = previewLockFg(key, active: active)
+        return fg == ink ? ink.opacity(0.08) : fg.opacity(0.16)
     }
 
     private func buttonCell(_ key: String) -> some View {
         let k = mcfg.module("buttons").scaleValue
         // 与桌面小组件同一口径：上锁绿色代表已上锁，解锁中性色；空调开/尾门开绿色
-        let active = key == "lock" || key == "lockonly" ? snap.locked == true
+        let active = key == "unlock" ? snap.locked == false
+            : key == "lock" || key == "lockonly" ? snap.locked == true
             : key == "ac" ? snap.acOn == true
             : key == "trunk" ? snap.trunkOpen == true
             : key == "window" ? snap.windowOpen == true
@@ -6152,7 +6145,7 @@ struct WidgetPreview: View {
                     .font(.system(size: 15 * k, weight: .semibold))
             }
             if ["capsule", "ticket", "tire"].contains(layout) {
-                Text(["lock": snap.locked == true ? "已上锁" : "未上锁",
+                Text(["lock": "锁车",
                       "unlock": "解锁", "lockonly": "上锁",
                       "ac": "空调", "trunk": "后备箱",
                       "find": "寻车", "window": "车窗"][key] ?? key)

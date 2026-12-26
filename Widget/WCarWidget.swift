@@ -150,7 +150,6 @@ struct WCarWidgetView: View {
     @Environment(\.colorScheme) private var scheme
 
     private let mint = Color(red: 0.122, green: 0.659, blue: 0.482)
-    private let orange = Color(red: 0.949, green: 0.545, blue: 0.106)
     private let red = Color(red: 0.91, green: 0.42, blue: 0.38)
 
     private var snap: CarSnapshot { entry.snap }
@@ -459,10 +458,10 @@ struct WCarWidgetView: View {
                 if layout == "ticket" {
                     Text(snap.locked == true ? "已锁车" : "未锁车")
                         .font(.system(size: 11, weight: .bold))
-                        .foregroundColor(snap.locked == true ? mint : orange)
+                        .foregroundColor(snap.locked == true ? mint : ink)
                         .padding(.horizontal, 6).padding(.vertical, 2)
                         .overlay(RoundedRectangle(cornerRadius: 5)
-                            .stroke(snap.locked == true ? mint : orange,
+                            .stroke(snap.locked == true ? mint : ink,
                                     lineWidth: 1.4))
                         .rotationEffect(.degrees(-10))
                 }
@@ -532,9 +531,9 @@ struct WCarWidgetView: View {
                     .font(.system(size: 12 * k, weight: .bold))
                     .lineLimit(1).minimumScaleFactor(0.5)
             }
-            .foregroundColor(snap.locked == true ? mint : orange)
+            .foregroundColor(snap.locked == true ? mint : ink)
             .padding(.horizontal, 10).padding(.vertical, 4)
-            .background((snap.locked == true ? mint : orange).opacity(0.16))
+            .background((snap.locked == true ? mint : ink).opacity(0.16))
             .clipShape(Capsule())
             .rotationEffect(.degrees(-3))
             .frame(width: rect.width, height: rect.height, alignment: .leading)
@@ -545,7 +544,7 @@ struct WCarWidgetView: View {
                                ? "lock.fill" : "lock.open.fill",
                                text: (snap.locked == true ? "已锁车" : "未锁车")
                                    + (snap.lockStateStale ? "（待确认）" : ""),
-                               tint: snap.locked == true ? mint : orange, k: k)
+                               tint: snap.locked == true ? mint : ink2, k: k)
                     statusCard(icon: "fan.fill",
                                text: snap.acOn == true
                                    ? "空调开" + (snap.insideTemp
@@ -970,12 +969,12 @@ struct WCarWidgetView: View {
                        intent: FindCarIntent())
         case "unlock":
             // 单独解锁（v1.5.45 Yard 定）：只发解锁，已解锁不重复下发
-            // （执行时拉最新状态判定，见 WidgetControl.run）；已解锁时绿色提醒
+            // （执行时拉最新状态判定，见 WidgetControl.run）；已解锁时高亮
             iconButton(key: "unlock", icon: "lock.open.fill",
-                       active: isPending("unlock"),
+                       active: snap.locked == false || isPending("unlock"),
                        intent: LockCarIntent(lock: false, source: "unlock"))
         case "lockonly":
-            // 单独上锁：只发上锁，已上锁不重复下发；已上锁中性色（与空调关一致），解锁才绿色提醒
+            // 单独上锁：只发上锁，已上锁不重复下发；已上锁绿色高亮
             iconButton(key: "lockonly", icon: "lock.fill",
                        active: snap.locked == true || isPending("lockonly"),
                        intent: LockCarIntent(lock: true, source: "lockonly"))
@@ -1005,32 +1004,19 @@ struct WCarWidgetView: View {
                                           active: Bool,
                                           intent: I) -> some View {
         let isLock = ["lock", "unlock", "lockonly"].contains(key)
-        // 单独按钮是动作钮：文字写动作（解锁/上锁），颜色表状态——
-        // 已上锁上锁钮绿、解锁钮中性；未上锁解锁钮橙、上锁钮中性。
-        // 二合一钮文字写状态（已上锁/未上锁）+绿/橙。执行中薄荷高亮。
-        let lockLabel = key == "unlock" ? "解锁" : key == "lockonly" ? "上锁"
-            : (snap.locked == true ? "已上锁" : "未上锁")
+        // 原风格（v1.5.66）：图标钮不加状态小字；上锁绿色代表已上锁，
+        // 解锁中性色；单独解锁已解锁时高亮、单独上锁已上锁时高亮。
         let lockColor: Color = isPending(key) ? mint
-            : key == "unlock" ? (snap.locked == true ? ink : orange)
-            : key == "lockonly" ? (snap.locked == true ? mint : ink)
-            : (snap.locked == true ? mint : orange)
-        let lockBg: Color = (key == "unlock" && snap.locked == true && !isPending(key))
-            || (key == "lockonly" && snap.locked != true && !isPending(key))
-            ? buttonBg : lockColor.opacity(0.16)
+            : key == "unlock" ? (snap.locked == false ? mint : ink)
+            : (snap.locked == true ? mint : ink)
+        let lockBg: Color = lockColor == ink ? buttonBg : lockColor.opacity(0.16)
         return Button(intent: intent) {
-            VStack(spacing: 1) {
             Image(systemName: icon)
                 .font(.system(size: 18 * btnScale, weight: .medium))
                 .contentTransition(.symbolEffect(.replace))
                 .symbolEffect(.bounce, value: tapCount(key))
                 .id("\(icon)-\(tapCount(key))")
                 .transition(.scale(scale: 0.72).combined(with: .opacity))
-            if isLock {
-                Text(lockLabel)
-                    .font(.system(size: 9 * btnScale, weight: .semibold))
-                    .lineLimit(1).minimumScaleFactor(0.6)
-            }
-            }
                 .frame(maxWidth: .infinity)
                 .frame(height: btnBaseHeight * btnScale)
                 .background(isLock ? lockBg
@@ -1149,35 +1135,30 @@ struct WCarWidgetView: View {
         }.frame(width: total, height: 6, alignment: .leading).clipped()
     }
 
-    /// 胶囊锁钮颜色：单独按钮文字写动作、颜色表状态（同 iconButton 口径）
+    /// 胶囊锁钮颜色：原风格上锁绿色、解锁中性（同 iconButton 口径）
     private func lockCapsuleFg(_ key: String, active: Bool) -> Color {
         switch key {
-        case "unlock": return isPending(key) ? mint : (snap.locked == true ? ink : orange)
-        case "lockonly": return snap.locked == true || isPending(key) ? mint : ink
-        case "lock": return snap.locked == true ? mint : orange
+        case "unlock": return isPending(key) || snap.locked == false ? mint : ink
+        case "lockonly", "lock": return snap.locked == true || isPending(key) ? mint : ink
         default: return active ? mint : ink
         }
     }
     private func lockCapsuleBg(_ key: String, active: Bool) -> Color {
-        switch key {
-        case "unlock": return snap.locked == true && !isPending(key) ? buttonBg : lockCapsuleFg(key, active: active).opacity(0.16)
-        case "lockonly": return snap.locked != true && !isPending(key) ? buttonBg : mint.opacity(0.16)
-        case "lock": return (snap.locked == true ? mint : orange).opacity(0.16)
-        default: return active ? mint.opacity(0.16) : buttonBg
-        }
+        let fg = lockCapsuleFg(key, active: active)
+        return fg == ink ? buttonBg : fg.opacity(0.16)
     }
 
     /// 胶囊钮：图标+文字（锁车/空调/寻车等），状态色与经典款一致
     @ViewBuilder private func capsuleButton(_ key: String,
                                             baseHeight: CGFloat = 36) -> some View {
-        let label: String = ["lock": snap.locked == true ? "已上锁" : "未上锁",
+        let label: String = ["lock": "锁车",
                              "unlock": "解锁", "lockonly": "上锁",
                              "ac": "空调", "trunk": "后备箱",
                              "find": "寻车", "window": "车窗"][key] ?? key
         let active: Bool = key == "lock"
             ? (snap.locked == true || isPending(key))
             : key == "lockonly" ? (snap.locked == true || isPending(key))
-            : key == "unlock" ? isPending(key)
+            : key == "unlock" ? (snap.locked == false || isPending(key))
             : key == "ac" ? (snap.acOn == true || isPending(key))
             : key == "trunk" ? (snap.trunkOpen == true || isPending(key))
             : key == "window" ? (snap.windowOpen == true || isPending(key))
@@ -1396,10 +1377,10 @@ struct WCarWidgetView: View {
                     carImg(w: 118, h: 58)
                     Text(snap.locked == true ? "已锁车" : "未锁车")
                         .font(.system(size: 11, weight: .bold))
-                        .foregroundColor(snap.locked == true ? mint : orange)
+                        .foregroundColor(snap.locked == true ? mint : ink)
                         .padding(.horizontal, 6).padding(.vertical, 2)
                         .overlay(RoundedRectangle(cornerRadius: 5)
-                            .stroke(snap.locked == true ? mint : orange, lineWidth: 1.4))
+                            .stroke(snap.locked == true ? mint : ink, lineWidth: 1.4))
                         .rotationEffect(.degrees(-10))
                         .offset(x: -2, y: 4)
                 }.frame(height: 62)
@@ -1486,7 +1467,7 @@ struct WCarWidgetView: View {
                 statusCard(icon: snap.locked == true ? "lock.fill" : "lock.open.fill",
                            text: (snap.locked == true ? "已锁车" : "未锁车")
                                + (snap.lockStateStale ? "（待确认）" : ""),
-                           tint: snap.locked == true ? mint : orange)
+                           tint: snap.locked == true ? mint : ink2)
                 statusCard(icon: "fan.fill",
                            text: snap.acOn == true
                                ? "空调开" + (snap.insideTemp.map { " · \(Int($0.rounded()))°C" } ?? "")
@@ -1560,9 +1541,9 @@ struct WCarWidgetView: View {
                         .map { " · \($0.formatted(.dateTime.hour().minute()))" } ?? ""))
                     .font(.system(size: 12, weight: .bold)).lineLimit(1)
             }
-            .foregroundColor(snap.locked == true ? mint : orange)
+            .foregroundColor(snap.locked == true ? mint : ink)
             .padding(.horizontal, 10).padding(.vertical, 4)
-            .background((snap.locked == true ? mint : orange).opacity(0.16))
+            .background((snap.locked == true ? mint : ink).opacity(0.16))
             .clipShape(Capsule())
             .rotationEffect(.degrees(-3))
             }
