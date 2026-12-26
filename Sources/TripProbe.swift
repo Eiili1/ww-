@@ -168,7 +168,7 @@ struct TripProbePage: View {
         let c3 = ApiConfig.ivcsSecretC3
         let scopes = "\"viam_va_nologin_management\",\"vcbs_push_send\",\"viam_auth_token\",\"viam_va_base_query\",\"viam_auth_social\""
         // (标签, body, contentType, basicAuth)
-        let variants: [(String, String, String, Bool)] = [
+        let appVariants: [(String, String, String, Bool)] = [
             ("A clientId字符串+C3+scopes",
              "{\"grantType\":\"client_credentials\",\"clientId\":\"\(cid)\",\"clientSecret\":\"\(c3)\",\"scopes\":[\(scopes)]}",
              "application/json; charset=utf-8", false),
@@ -191,7 +191,7 @@ struct TripProbePage: View {
              "{\"grantType\":\"client_credentials\",\"clientId\":\"\(cid)\",\"clientSecret\":\"\(ApiConfig.appSecret)\"}",
              "application/json; charset=utf-8", false),
         ]
-        for (tag, body, ctype, basic) in variants {
+        for (tag, body, ctype, basic) in appVariants {
             await MainActor.run { step = "试 apptoken \(tag)…" }
             let res = await gateway(method: "POST", path: "/viam/v1/auth/apptoken",
                                     token: "", style: .none, vehicleId: "", body: body,
