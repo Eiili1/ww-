@@ -4878,6 +4878,7 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.5.75", "2026-12-26", "修锁按钮显示。问题：小组件单独解锁钮和单独上锁钮都写绿色「已上锁」，解锁钮图标是开锁却写已上锁自相矛盾，胶囊钮文字还换行挤成两行。改法：单独按钮是动作钮，文字改回动作名「解锁/上锁」，颜色表状态——已上锁时上锁钮绿色、解锁钮中性，未上锁时解锁钮橙色、上锁钮中性；二合一钮保持状态字「已上锁/未上锁」+绿/橙；胶囊钮文字单行自适应不换行。软件内预览同口径。原理：动作钮写动作、状态靠颜色，二合一写状态，不再矛盾。待实机确认：单独两钮文字颜色、胶囊不换行、深浅都看得清。"),
         ("v1.5.74", "2026-12-26", "锁图标兼顾方案。作者习惯上锁绿色代表已上锁，车友觉得只有锁是绿的看着像没锁。兼顾逻辑：绿色=安全/开启，白色=关闭，橙色=未上锁警告。上锁绿色+小字「已上锁」，未上锁橙色+小字「未上锁」；空调开/尾门开绿色、关白色（浅底黑）。小组件二合一/单独按钮/胶囊/状态字/反馈/状态卡、软件内主页与小组件预览全口径统一。探针保持撤掉，行程维持手机 GPS，其他功能未动。待实机确认：上锁绿+已上锁、未上锁橙+未上锁、深浅都看得清、登录刷新正常。"),
         ("v1.5.73", "2026-12-26", "锁图标颜色对调。问题：车友反馈小组件只有上锁是绿色，空调关、尾门关都是白色，看着总觉得车没锁。改法：上锁改中性色（深色背景白色、浅色背景黑色，与空调关/尾门关一致），解锁改绿色提醒；小组件快捷按钮（二合一/单独解锁/单独上锁）、状态字、软件内主页车锁钮与小组件预览统一同一口径。原理：绿色只标需要留意的状态。另撤掉行程接口探针入口与代码、网关 ATS 例外，行程维持手机 GPS 记录不变。其他功能未动。待实机确认：上锁白/解锁绿深浅都看得清、探针入口已消失、登录刷新正常。"),
         ("v1.5.72", "2026-12-26", "行程探针第6版（自测版，不推车友）。探针5：apptoken 7变体全没通，但发码时网关报 token not base64 encoded，说明网关要 base64 编码的令牌；且服务端读驼峰 grantType、Basic 头里的 secret 读不到。这版先零成本试 mainToken/tspToken base64 编码打 privacy/status，再试 grantType 驼峰+client_secret 蛇形等混合变体，msg 全文显示；任一通了接续发短信换令牌、打 privacy/vehicles/base、扫行程路径。证书放行仅网关一台主机、探针临时，正式版绝不默认放行。待实机确认：探针整屏截图。"),
@@ -6106,6 +6107,24 @@ struct WidgetPreview: View {
         }
     }
 
+    /// 预览锁钮颜色与桌面一致：单独按钮文字写动作、颜色表状态
+    private func previewLockFg(_ key: String, active: Bool) -> Color {
+        switch key {
+        case "unlock": return snap.locked == true ? ink : Color.orange
+        case "lockonly": return snap.locked == true ? Theme.mint : ink
+        case "lock": return snap.locked == true ? Theme.mint : Color.orange
+        default: return active ? Theme.mint : ink
+        }
+    }
+    private func previewLockBg(_ key: String, active: Bool) -> Color {
+        switch key {
+        case "unlock": return snap.locked == true ? ink.opacity(0.08) : Color.orange.opacity(0.16)
+        case "lockonly": return snap.locked == true ? Theme.mint.opacity(0.16) : ink.opacity(0.08)
+        case "lock": return (snap.locked == true ? Theme.mint : Color.orange).opacity(0.16)
+        default: return active ? Theme.mint.opacity(0.16) : ink.opacity(0.08)
+        }
+    }
+
     private func buttonCell(_ key: String) -> some View {
         let k = mcfg.module("buttons").scaleValue
         // 与桌面小组件同一口径：上锁绿色代表已上锁，解锁中性色；空调开/尾门开绿色
@@ -6134,7 +6153,7 @@ struct WidgetPreview: View {
             }
             if ["capsule", "ticket", "tire"].contains(layout) {
                 Text(["lock": snap.locked == true ? "已上锁" : "未上锁",
-                      "unlock": snap.locked == true ? "已上锁" : "未上锁", "lockonly": snap.locked == true ? "已上锁" : "未上锁",
+                      "unlock": "解锁", "lockonly": "上锁",
                       "ac": "空调", "trunk": "后备箱",
                       "find": "寻车", "window": "车窗"][key] ?? key)
                     .font(.system(size: 13 * k, weight: .semibold))
@@ -6142,12 +6161,8 @@ struct WidgetPreview: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(["lock", "unlock", "lockonly"].contains(key)
-                    ? (snap.locked == true ? Theme.mint : Color.orange).opacity(0.16)
-                    : active ? Theme.mint.opacity(0.16) : ink.opacity(0.08))
-        .foregroundColor(["lock", "unlock", "lockonly"].contains(key)
-                         ? (snap.locked == true ? Theme.mint : Color.orange)
-                         : active ? Theme.mint : ink)
+        .background(previewLockBg(key, active: active))
+        .foregroundColor(previewLockFg(key, active: active))
         .clipShape(["classic", "sticker"].contains(layout)
                    ? AnyShape(RoundedRectangle(cornerRadius: 12,
                                                style: .continuous))

@@ -1005,7 +1005,18 @@ struct WCarWidgetView: View {
                                           active: Bool,
                                           intent: I) -> some View {
         let isLock = ["lock", "unlock", "lockonly"].contains(key)
-        let lockColor = snap.locked == true ? mint : orange
+        // 单独按钮是动作钮：文字写动作（解锁/上锁），颜色表状态——
+        // 已上锁上锁钮绿、解锁钮中性；未上锁解锁钮橙、上锁钮中性。
+        // 二合一钮文字写状态（已上锁/未上锁）+绿/橙。执行中薄荷高亮。
+        let lockLabel = key == "unlock" ? "解锁" : key == "lockonly" ? "上锁"
+            : (snap.locked == true ? "已上锁" : "未上锁")
+        let lockColor: Color = isPending(key) ? mint
+            : key == "unlock" ? (snap.locked == true ? ink : orange)
+            : key == "lockonly" ? (snap.locked == true ? mint : ink)
+            : (snap.locked == true ? mint : orange)
+        let lockBg: Color = (key == "unlock" && snap.locked == true && !isPending(key))
+            || (key == "lockonly" && snap.locked != true && !isPending(key))
+            ? buttonBg : lockColor.opacity(0.16)
         return Button(intent: intent) {
             VStack(spacing: 1) {
             Image(systemName: icon)
@@ -1015,14 +1026,14 @@ struct WCarWidgetView: View {
                 .id("\(icon)-\(tapCount(key))")
                 .transition(.scale(scale: 0.72).combined(with: .opacity))
             if isLock {
-                Text(snap.locked == true ? "已上锁" : "未上锁")
+                Text(lockLabel)
                     .font(.system(size: 9 * btnScale, weight: .semibold))
                     .lineLimit(1).minimumScaleFactor(0.6)
             }
             }
                 .frame(maxWidth: .infinity)
                 .frame(height: btnBaseHeight * btnScale)
-                .background(isLock ? lockColor.opacity(0.16)
+                .background(isLock ? lockBg
                             : active ? mint.opacity(0.16) : buttonBg)
                 .foregroundColor(isLock ? lockColor : active ? mint : ink)
                 .clipShape(RoundedRectangle(cornerRadius: 13,
@@ -1138,11 +1149,29 @@ struct WCarWidgetView: View {
         }.frame(width: total, height: 6, alignment: .leading).clipped()
     }
 
+    /// 胶囊锁钮颜色：单独按钮文字写动作、颜色表状态（同 iconButton 口径）
+    private func lockCapsuleFg(_ key: String, active: Bool) -> Color {
+        switch key {
+        case "unlock": return isPending(key) ? mint : (snap.locked == true ? ink : orange)
+        case "lockonly": return snap.locked == true || isPending(key) ? mint : ink
+        case "lock": return snap.locked == true ? mint : orange
+        default: return active ? mint : ink
+        }
+    }
+    private func lockCapsuleBg(_ key: String, active: Bool) -> Color {
+        switch key {
+        case "unlock": return snap.locked == true && !isPending(key) ? buttonBg : lockCapsuleFg(key, active: active).opacity(0.16)
+        case "lockonly": return snap.locked != true && !isPending(key) ? buttonBg : mint.opacity(0.16)
+        case "lock": return (snap.locked == true ? mint : orange).opacity(0.16)
+        default: return active ? mint.opacity(0.16) : buttonBg
+        }
+    }
+
     /// 胶囊钮：图标+文字（锁车/空调/寻车等），状态色与经典款一致
     @ViewBuilder private func capsuleButton(_ key: String,
                                             baseHeight: CGFloat = 36) -> some View {
         let label: String = ["lock": snap.locked == true ? "已上锁" : "未上锁",
-                             "unlock": snap.locked == true ? "已上锁" : "未上锁", "lockonly": snap.locked == true ? "已上锁" : "未上锁",
+                             "unlock": "解锁", "lockonly": "上锁",
                              "ac": "空调", "trunk": "后备箱",
                              "find": "寻车", "window": "车窗"][key] ?? key
         let active: Bool = key == "lock"
@@ -1169,14 +1198,12 @@ struct WCarWidgetView: View {
                     .font(.system(size: 14 * btnScale, weight: .semibold))
             }
             Text(label).font(.system(size: 13 * btnScale, weight: .semibold))
+                .lineLimit(1).minimumScaleFactor(0.55)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity).frame(height: baseHeight * btnScale)
-        .background(["lock", "unlock", "lockonly"].contains(key)
-                    ? (snap.locked == true ? mint : orange).opacity(0.16)
-                    : active ? mint.opacity(0.16) : buttonBg)
-        .foregroundColor(["lock", "unlock", "lockonly"].contains(key)
-                         ? (snap.locked == true ? mint : orange)
-                         : active ? mint : ink)
+        .background(lockCapsuleBg(key, active: active))
+        .foregroundColor(lockCapsuleFg(key, active: active))
         .clipShape(Capsule())
         .contentShape(Capsule())
         .shadow(color: .black.opacity(darkBg ? 0 : 0.06), radius: 4, y: 2)
