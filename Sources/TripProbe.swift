@@ -2,25 +2,31 @@ import SwiftUI
 import Foundation
 import Security
 
-// MARK: - 行程接口探针 v3（v1.5.69 临时版，只交付作者自测）
-// v1.5.67 实测：getDefaultVehicle 字段清单里有 vehicleId，但旧查找逻辑
-// （deepFind 跳过 null/空字符串）报「没找到」——键在、值大概率为空。
-// 本版逐个候选字段显示类型/空非空/长度/后3位，vehicleId 非空就直接用，
-// 为空则拿 aid 兜底试；跳过 /vcam 车辆列表，直接打 VDAS。
-// TLS：探针专用 session + delegate，仅 hbt-app-rsa.bjev.com.cn 一台主机
-// 自定义信任处理并把诊断显示在屏幕上；其他域名系统默认校验。
-// 这是探针临时手段，正式版绝不默认放行证书，去留等作者拍板。
-// 只读 GET，不写官方数据，不落盘，不上传；完整 token/VIN/vehicleId/地点永不显示。
+// MARK: - 行程接口探针 v4（v1.5.70 临时版，只交付作者自测）
+// 探针3 已证：TLS 通（ATS 键名改对+探针证书放行）、privacy/status 路径存在、
+// 不强制客户端证书、mainToken 裸/Bearer 均 401 code100011、vehicleId null、
+// aid 有值、grantedType=FULL。本版验证鉴权链：
+// 0 零成本变体（补公共头+token_type）→ 1 apptoken（client_credentials）
+// → 2 手机号+短信验证码换 ACCESS_TOKEN → 3 新 token 打 privacy/vehicles/base
+// → 4 扫行程路径候选。
+// TLS：探针专用 session，仅 hbt-app-rsa.bjev.com.cn 一台主机证书放行并明示，
+// 正式版绝不默认放行，去留等作者拍板。验证码只用于本次请求、不落盘不回显；
+// token/ID 只显长度+后3位；不写官方数据、不上传。
 
 struct TripProbePage: View {
     @State private var lines: [String] = []
     @State private var running = false
     @State private var step = ""
+    @State private var phone = Prefs.phone
+    @State private var smsCode = ""
+    @State private var appToken = ""
+    @State private var needSms = false
+    @State private var exchanging = false
 
     var body: some View {
         DetailPage(title: "行程接口探针") {
             VStack(alignment: .leading, spacing: 14) {
-                Text("探针第3版。点一次跑完，整屏截图发回即可。只显示长度、后几位和字段名，不显示完整令牌和位置。")
+                Text("探针第4版。先点「运行探针」；若走到发验证码一步，会多收一条短信，在下方输入验证码点「换令牌」。整屏截图发回即可。只显示长度、后几位和字段名，不显示完整令牌、手机号和位置。证书放行仅对网关一台主机、探针临时。")
                     .font(.system(size: 17)).foregroundColor(Theme.ink2)
                 Button {
                     Task { await run() }
@@ -29,8 +35,36 @@ struct TripProbePage: View {
                         .font(.system(size: 20, weight: .semibold))
                         .frame(maxWidth: .infinity).padding(.vertical, 16)
                 }
-                .disabled(running)
+                .disabled(running || exchanging)
                 .liquidGlass(cornerRadius: 16, tint: Theme.mint.opacity(0.35), interactive: true)
+                if needSms {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("手机号（预填登录账号，可改）").font(.system(size: 15)).foregroundColor(Theme.ink2)
+                        TextField("手机号", text: $phone)
+                            .keyboardType(.phonePad)
+                            .font(.system(size: 19, design: .monospaced))
+                            .padding(12).liquidGlass(cornerRadius: 12)
+                        HStack(spacing: 10) {
+                            Button { Task { await sendSms() } } label: {
+                                Text("发验证码").font(.system(size: 18, weight: .semibold))
+                                    .frame(maxWidth: .infinity).padding(.vertical, 13)
+                            }
+                            .disabled(exchanging)
+                            .liquidGlass(cornerRadius: 12, tint: Theme.mint.opacity(0.35), interactive: true)
+                        }
+                        TextField("短信验证码", text: $smsCode)
+                            .keyboardType(.numberPad)
+                            .font(.system(size: 19, design: .monospaced))
+                            .padding(12).liquidGlass(cornerRadius: 12)
+                        Button { Task { await exchange() } } label: {
+                            Text(exchanging ? "换令牌中…" : "换令牌")
+                                .font(.system(size: 18, weight: .semibold))
+                                .frame(maxWidth: .infinity).padding(.vertical, 13)
+                        }
+                        .disabled(exchanging || smsCode.count < 4)
+                        .liquidGlass(cornerRadius: 12, tint: Theme.mint.opacity(0.35), interactive: true)
+                    }
+                }
                 if !lines.isEmpty {
                     VStack(alignment: .leading, spacing: 10) {
                         ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
@@ -51,165 +85,267 @@ struct TripProbePage: View {
     @MainActor
     private func add(_ s: String) { lines.append(s) }
 
+    // MARK: 主流程 0→1（2 在按钮里，3/4 在 finish 里）
+
     private func run() async {
-        await MainActor.run { lines = []; running = true }
+        await MainActor.run { lines = []; running = true; needSms = false }
         defer { Task { @MainActor in running = false; step = "" } }
 
         let mainToken = Keychain.get("mainToken")
         let tspToken = Keychain.get("tspToken")
-        let vin = Prefs.vin
-        await add("① 凭据")
-        await add("mainToken：\(mainToken.isEmpty ? "无" : "有，长度 \(mainToken.count)")")
-        await add("tspToken：\(tspToken.isEmpty ? "无" : "有，长度 \(tspToken.count)")")
-        await add("VIN 后4位：\(vin.isEmpty ? "无" : String(vin.suffix(4)))")
-        guard !mainToken.isEmpty else {
-            await add("没登录主账号，探针停在这里。")
-            return
-        }
+        await add("凭据 mainToken \(mainToken.isEmpty ? "无" : "长度 \(mainToken.count)")，tspToken \(tspToken.isEmpty ? "无" : "长度 \(tspToken.count)")，VIN 后4位 \(Prefs.vin.isEmpty ? "无" : String(Prefs.vin.suffix(4)))")
+        guard !mainToken.isEmpty else { await add("没登录主账号，探针停在这里。"); return }
 
-        // ② getDefaultVehicle：逐个候选字段看类型/空非空
-        await MainActor.run { step = "查默认车辆字段…" }
-        await add("② getDefaultVehicle 候选字段")
+        // 默认车辆：取 aid 作 X-Vehicle-Id，顺带看授权字段
+        await MainActor.run { step = "查默认车辆…" }
         var vehicleId = ""
-        var vehicleIdSource = ""
         do {
             let r = try await ArcApi.defaultVehicle()
-            await add("HTTP \(r.httpCode)，业务 code \(codeText(r))")
-            let candidates = ["vehicleId", "aid", "grantedType", "rightType",
-                              "controlRights", "authExpired", "authenticationType",
-                              "defaultVehicle", "status"]
-            var found: [String: String] = [:]
-            for key in candidates {
-                let hits = findAll(r.json, key: key)
-                if hits.isEmpty {
-                    await add("\(key)：无此键")
-                } else {
-                    for (path, v) in hits {
-                        await add("\(key) @\(path)：\(describe(v))")
-                        let s = anyText(v)
-                        if found[key] == nil, !s.isEmpty { found[key] = s }
-                    }
-                }
-            }
-            if let vid = found["vehicleId"], !vid.isEmpty {
-                vehicleId = vid; vehicleIdSource = "vehicleId"
-            } else if let aid = found["aid"], !aid.isEmpty {
-                vehicleId = aid; vehicleIdSource = "aid（vehicleId 为空，兜底试）"
-            }
-            if vehicleId.isEmpty {
-                await add("vehicleId 与 aid 都为空/无值，后面跳过。")
-                await add("探针结束，整屏截图发回。")
+            let aid = anyText(findFirst(r.json, key: "aid"))
+            let vid = anyText(findFirst(r.json, key: "vehicleId"))
+            vehicleId = vid.isEmpty ? aid : vid
+            await add("默认车辆 HTTP \(r.httpCode)，vehicleId \(vid.isEmpty ? "空" : "后3位 \(String(vid.suffix(3)))")，aid \(aid.isEmpty ? "空" : "长度 \(aid.count) 后3位 \(String(aid.suffix(3)))")，grantedType \(anyText(findFirst(r.json, key: "grantedType")))")
+        } catch { await add("默认车辆失败：\(errText(error))") }
+        guard !vehicleId.isEmpty else { await add("拿不到车辆 ID，后面跳过。探针结束，整屏截图发回。"); return }
+        await MainActor.run { probeVehicleId = vehicleId }
+
+        // mg 登录返回字段核对：已存字段里没有原始返回，只能提示（不重登）
+        await add("mg 登录字段核对：原始登录返回未保存，无法回看有无独立 accessToken 被丢弃；如需核对要退出重登时记录，本版不重登。")
+
+        // 0 零成本变体
+        await add("⓪ 零成本变体打 privacy/status（补公共头+token_type）")
+        let variants: [(String, String, AuthStyle)] = [
+            ("mainToken 裸+token_type", mainToken, .bareType),
+            ("mainToken Bearer+token_type", mainToken, .bearerType),
+            ("tspToken Bearer+token_type", tspToken, .bearerType),
+        ]
+        for (label, tok, style) in variants where !tok.isEmpty {
+            await MainActor.run { step = "试 \(label)…" }
+            let res = await gateway(method: "GET", path: "/vdas/v1/report/privacy/status",
+                                    token: tok, style: style, vehicleId: vehicleId, body: nil)
+            await add("[\(label)] \(res.summary)")
+            if res.httpCode == 200 {
+                await add("✔ 免交换通了：\(label) 可用，跳过 apptoken/短信，直接验车辆与行程。")
+                await finish(token: tok, style: style, vehicleId: vehicleId)
                 return
             }
-            await add("用 \(vehicleIdSource) 作 X-Vehicle-Id，后3位 \(String(vehicleId.suffix(3)))，长度 \(vehicleId.count)")
-        } catch {
-            await add("失败：\(errText(error))")
-            await add("探针结束，整屏截图发回。")
+        }
+
+        // 1 apptoken 两组 secret
+        await add("① apptoken（client_credentials，两组 secret 各试）")
+        let secrets: [(String, String)] = [
+            ("C3", ApiConfig.ivcsSecretC3),
+            ("mg", ApiConfig.appSecret),
+        ]
+        for (tag, secret) in secrets {
+            await MainActor.run { step = "试 apptoken[\(tag)]…" }
+            let body = appTokenBody(secret: secret)
+            let res = await gateway(method: "POST", path: "/viam/v1/auth/apptoken",
+                                    token: "", style: .none, vehicleId: "", body: body)
+            let tok = anyText(findFirst(res.json, keys: ["accessToken", "access_token", "token"]))
+            await add("[\(tag)] \(res.summary)\(tok.isEmpty ? "" : "，app token 长度 \(tok.count)")")
+            if res.httpCode == 200, !tok.isEmpty {
+                await MainActor.run { appToken = tok }
+                await add("✔ apptoken 通了（\(tag)）。下一步：下方确认手机号，点「发验证码」，收到短信输入后点「换令牌」。")
+                await MainActor.run { needSms = true }
+                return
+            }
+        }
+        await add("apptoken 两组都没通，短信换令牌走不了。探针结束，整屏截图发回。")
+    }
+
+    // MARK: 2 发码 / 换令牌
+
+    private func sendSms() async {
+        await MainActor.run { exchanging = true }
+        defer { Task { @MainActor in exchanging = false } }
+        let p = await MainActor.run { phone.trimmingCharacters(in: .whitespaces) }
+        guard p.count >= 11 else { await add("手机号不完整，先填手机号。"); return }
+        let body = "{\"phone\":\"\(p)\",\"countryCode\":\"+86\",\"operType\":3}"
+        let tries: [(String, String, AuthStyle)] = [
+            ("/viam/v1/auth/session/verifycode", "", .none),
+            ("/viam/v1/auth/verifycode", "", .none),
+            ("/viam/v1/auth/verifycode", appToken, .bearer),
+        ]
+        for (path, tok, style) in tries {
+            let res = await gateway(method: "POST", path: path, token: tok, style: style,
+                                    vehicleId: "", body: body)
+            await add("发码 \(path) [\(tok.isEmpty ? "无token" : "带app token")] \(res.summary)")
+            if res.httpCode == 200 || res.httpCode == 204 {
+                await add("✔ 验证码已发，去收短信，输入后点「换令牌」。")
+                return
+            }
+        }
+        await add("发码三种形态都没成功，整屏截图发回。")
+    }
+
+    private func exchange() async {
+        await MainActor.run { exchanging = true }
+        defer { Task { @MainActor in exchanging = false } }
+        let (p, code) = await MainActor.run {
+            (phone.trimmingCharacters(in: .whitespaces),
+             smsCode.trimmingCharacters(in: .whitespaces))
+        }
+        guard p.count >= 11, code.count >= 4 else { await add("手机号或验证码不完整。"); return }
+        let deviceId = Prefs.deviceId
+        let body = "{\"method\":\"verifycode\",\"device\":{\"id\":\"\(deviceId)\",\"model\":\"iPhone\",\"type\":1},\"verifyCodeCredential\":{\"phone\":\"\(p)\",\"code\":\"\(code)\"}}"
+        await MainActor.run { smsCode = "" } // 验证码不回显、不留存
+        var res = await gateway(method: "POST", path: "/viam/v1/auth/login",
+                                token: "", style: .none, vehicleId: "", body: body)
+        await add("② 登录换令牌[无token] \(res.summary)")
+        if res.httpCode != 200, !appToken.isEmpty {
+            res = await gateway(method: "POST", path: "/viam/v1/auth/login",
+                                token: appToken, style: .bearer, vehicleId: "", body: body)
+            await add("② 登录换令牌[app token] \(res.summary)")
+        }
+        if let j = res.json {
+            await add("登录返回字段名：\(allKeys(j).joined(separator: ", "))")
+        }
+        let tok = anyText(findFirst(res.json, keys: ["accessToken", "ACCESS_TOKEN", "access_token", "token"]))
+        let refresh = anyText(findFirst(res.json, keys: ["refreshToken", "refresh_token"]))
+        let expires = anyText(findFirst(res.json, keys: ["expiresIn", "expires_in", "expireTime", "expiresAt"]))
+        guard res.httpCode == 200, !tok.isEmpty else {
+            await add("没换到 ACCESS_TOKEN，整屏截图发回。")
             return
         }
+        await add("✔ ACCESS_TOKEN 长度 \(tok.count)，refreshToken \(refresh.isEmpty ? "无" : "长度 \(refresh.count)")，有效期字段 \(expires.isEmpty ? "无" : expires)")
+        await MainActor.run { needSms = false }
+        let vid = await MainActor.run { probeVehicleId }
+        // ③ 先试 Bearer+token_type，不通再裸
+        await finish(token: tok, style: .bearerType, vehicleId: vid, fallbackStyle: .bare)
+    }
 
-        // ③ VDAS 隐私开关：裸 token 与 Bearer 各一次
-        await add("③ /vdas/v1/report/privacy/status")
-        var authUsed = ""
-        for (label, auth) in [("裸token", mainToken), ("Bearer", "Bearer " + mainToken)] {
-            await MainActor.run { step = "试隐私开关（\(label)）…" }
-            let res = await gatewayGet(path: "/vdas/v1/report/privacy/status",
-                                       auth: auth, vehicleId: vehicleId)
-            await add("[\(label)] \(res.summary)")
-            for d in res.diag { await add("  \(d)") }
-            if let keys = res.fieldKeys, !keys.isEmpty {
-                await add("[\(label)] 字段名：\(keys.joined(separator: ", "))")
+    @State private var probeVehicleId = ""
+
+    // MARK: 3/4 鉴权后验车辆与行程路径
+
+    private func finish(token: String, style: AuthStyle, vehicleId: String,
+                        fallbackStyle: AuthStyle? = nil) async {
+        await add("③ 新 token 打 privacy / vehicles / base")
+        var usedStyle = style
+        var priv = await gateway(method: "GET", path: "/vdas/v1/report/privacy/status",
+                                 token: token, style: style, vehicleId: vehicleId, body: nil)
+        await add("[privacy \(style.label)] \(priv.summary)\(fieldSuffix(priv))")
+        if priv.httpCode != 200, let fb = fallbackStyle {
+            priv = await gateway(method: "GET", path: "/vdas/v1/report/privacy/status",
+                                 token: token, style: fb, vehicleId: vehicleId, body: nil)
+            await add("[privacy \(fb.label)] \(priv.summary)\(fieldSuffix(priv))")
+            if priv.httpCode == 200 { usedStyle = fb }
+        }
+        var realVid = vehicleId
+        let veh = await gateway(method: "GET", path: "/vcam/v1/accounts/vehicles",
+                                token: token, style: usedStyle, vehicleId: vehicleId, body: nil)
+        await add("[vehicles] \(veh.summary)")
+        if let list = findArray(veh.json) {
+            await add("车辆条数 \(list.count)")
+            for item in list.prefix(3) {
+                let role = anyText(findFirst(item, key: "accountRole"))
+                let vid = anyText(findFirst(item, keys: ["vehicleId", "id"]))
+                await add("  accountRole \(role.isEmpty ? "无" : role)，vehicleId \(vid.isEmpty ? "无" : "后3位 \(String(vid.suffix(3)))")")
+                if !vid.isEmpty { realVid = vid }
             }
-            if authUsed.isEmpty, res.httpCode > 0 { authUsed = auth }
+        } else if let keys = veh.fieldKeys, !keys.isEmpty {
+            await add("[vehicles] 字段名：\(keys.joined(separator: ", "))")
         }
+        let base = await gateway(method: "GET", path: "/vcam/v1/accounts/base",
+                                 token: token, style: usedStyle, vehicleId: realVid, body: nil)
+        await add("[base] \(base.summary)\(fieldSuffix(base))")
 
-        // ④ 当日行程（路径为转发文本猜测形态，未核实；404 只代表路径不对）
-        await MainActor.run { step = "试当日行程…" }
-        let fmt = DateFormatter(); fmt.dateFormat = "yyyy-MM-dd"
-        let today = fmt.string(from: Date())
-        await add("④ 当日行程（路径未定，试探形态）")
-        let trip = await gatewayGet(
-            path: "/vdas/v1/report/trips?dayDate=\(today)",
-            auth: authUsed.isEmpty ? mainToken : authUsed, vehicleId: vehicleId)
-        await add(trip.summary)
-        for d in trip.diag { await add("  \(d)") }
-        if let n = trip.itemCount { await add("行程条数：\(n)") }
-        if let keys = trip.fieldKeys, !keys.isEmpty {
-            await add("首条字段名：\(keys.joined(separator: ", "))")
+        guard priv.httpCode == 200 || veh.httpCode == 200 || base.httpCode == 200 else {
+            await add("③ 三个接口都没通，行程路径先不扫。探针结束，整屏截图发回。")
+            return
         }
-        // ⑤ http 明文连通性（探针临时，不带任何令牌/车辆ID，只看网关是否应答）
-        await MainActor.run { step = "试 http 明文连通性…" }
-        await add("⑤ http 明文连通性（不带令牌，只测应答）")
-        if let url = URL(string: "http://hbt-app-rsa.bjev.com.cn/vdas/v1/report/privacy/status") {
-            var req = URLRequest(url: url); req.timeoutInterval = 10
-            do {
-                let (data, resp) = try await ProbeSession.shared.data(for: req)
-                await add("http 应答 HTTP \((resp as? HTTPURLResponse)?.statusCode ?? -1)，\(data.count) 字节")
-            } catch let e as URLError {
-                await add("http 也失败，错误码 \(e.code.rawValue)")
-            } catch { await add("http 失败：\(errText(error))") }
+        // ④ 扫行程路径候选（只读 GET，两种日期格式）
+        await add("④ 扫行程路径候选（X-Vehicle-Id 后3位 \(String(realVid.suffix(3)))）")
+        let f1 = DateFormatter(); f1.dateFormat = "yyyy-MM-dd"
+        let f2 = DateFormatter(); f2.dateFormat = "yyyyMMdd"
+        let d1 = f1.string(from: Date()), d2 = f2.string(from: Date())
+        let paths = [
+            "/vdas/v1/report/day?dayDate=\(d1)",
+            "/vdas/v1/report/daily?dayDate=\(d1)",
+            "/vdas/v1/report/trips/day?dayDate=\(d1)",
+            "/vdas/v1/report/list?dayDate=\(d1)",
+            "/vdas/v1/report/travel/list?dayDate=\(d1)",
+            "/vdas/v1/report/summary/day?dayDate=\(d1)",
+            "/vdas/v1/report/day?dayDate=\(d2)",
+            "/vdas/v1/report/trips?dayDate=\(d2)",
+        ]
+        var hit = false
+        for path in paths {
+            let res = await gateway(method: "GET", path: path, token: token,
+                                    style: usedStyle, vehicleId: realVid, body: nil)
+            await add("\(path) → \(res.summary)")
+            if res.httpCode == 200 {
+                hit = true
+                if let n = res.itemCount { await add("  行程条数 \(n)") }
+                if let keys = res.fieldKeys, !keys.isEmpty {
+                    await add("  首条/数据字段名：\(keys.joined(separator: ", "))")
+                }
+            }
         }
+        await add(hit ? "✔ 有行程路径命中，整屏截图发回。" : "行程候选路径都没命中（404 只代表路径不对），整屏截图发回。")
         await add("探针结束，整屏截图发回。")
     }
 
-    // MARK: 字段查找（保留空值，与旧 deepFind 不同）
-
-    /// 递归找某键的全部出现位置（含 null/空字符串），返回 (路径, 值)
-    private func findAll(_ obj: Any?, key: String, path: String = "$") -> [(String, Any)] {
-        var out: [(String, Any)] = []
-        if let dict = obj as? [String: Any] {
-            for (k, v) in dict {
-                if k == key { out.append((path + "." + k, v)) }
-                out += findAll(v, key: key, path: path + "." + k)
-            }
-        } else if let arr = obj as? [Any] {
-            for (i, v) in arr.enumerated() {
-                out += findAll(v, key: key, path: "\(path)[\(i)]")
-            }
-        }
-        return out
+    private func fieldSuffix(_ r: GwResult) -> String {
+        guard let keys = r.fieldKeys, !keys.isEmpty else { return "" }
+        return "，字段名：\(keys.joined(separator: ", "))"
     }
 
-    /// 值描述：类型 + 空/非空 + 长度 + 后3位（短枚举值原样显示）
-    private func describe(_ v: Any) -> String {
-        if v is NSNull { return "null（空）" }
-        if let s = v as? String {
-            if s.isEmpty { return "字符串，空" }
-            if s.allSatisfy({ $0.isNumber }) { return "数字字符串，长度 \(s.count)，后3位 \(String(s.suffix(3)))" }
-            if s.count <= 12 { return "字符串「\(s)」" }
-            return "字符串，长度 \(s.count)，后3位 \(String(s.suffix(3)))"
-        }
-        if let n = v as? NSNumber {
-            // JSON true/false 也桥接成 NSNumber，用 objCType 区分
-            if String(cString: n.objCType) == "c" { return "布尔 \(n.boolValue)" }
-            let s = n.stringValue
-            if s.count <= 3 { return "数字 \(s)" }
-            return "数字，长度 \(s.count)，后3位 \(String(s.suffix(3)))"
-        }
-        if let d = v as? [String: Any] { return "对象，键：\(d.keys.sorted().joined(separator: ", "))" }
-        if let a = v as? [Any] { return "数组，\(a.count) 项" }
-        return "其他类型 \(type(of: v))"
+    private func appTokenBody(secret: String) -> String {
+        let scopes = "\"viam_va_nologin_management\",\"vcbs_push_send\",\"viam_auth_token\",\"viam_va_base_query\",\"viam_auth_social\""
+        return "{\"grantType\":\"client_credentials\",\"clientId\":\(ApiConfig.appKey),\"clientSecret\":\"\(secret)\",\"scopes\":[\(scopes)]}"
     }
 
-    // MARK: 华为网关只读 GET（探针专用 session）
+    // MARK: 网关请求
+
+    enum AuthStyle {
+        case none, bare, bearer, bareType, bearerType
+        var label: String {
+            switch self {
+            case .none: return "无token"
+            case .bare: return "裸"
+            case .bearer: return "Bearer"
+            case .bareType: return "裸+token_type"
+            case .bearerType: return "Bearer+token_type"
+            }
+        }
+    }
 
     private struct GwResult {
         var summary: String
         var httpCode: Int = -1
+        var json: [String: Any]?
         var itemCount: Int?
         var fieldKeys: [String]?
-        var diag: [String] = []
     }
 
-    private func gatewayGet(path: String, auth: String, vehicleId: String) async -> GwResult {
-        let urlStr = "https://hbt-app-rsa.bjev.com.cn" + path
-        guard let url = URL(string: urlStr) else { return GwResult(summary: "地址非法") }
+    private func gateway(method: String, path: String, token: String, style: AuthStyle,
+                         vehicleId: String, body: String?) async -> GwResult {
+        guard let url = URL(string: "https://hbt-app-rsa.bjev.com.cn" + path) else {
+            return GwResult(summary: "地址非法")
+        }
         var req = URLRequest(url: url)
-        req.httpMethod = "GET"
+        req.httpMethod = method
         req.timeoutInterval = 15
-        req.setValue(auth, forHTTPHeaderField: "Authorization")
+        req.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
         req.setValue("application/json", forHTTPHeaderField: "Accept")
-        req.setValue(vehicleId, forHTTPHeaderField: "X-Vehicle-Id")
+        req.setValue(UUID().uuidString, forHTTPHeaderField: "X-Nonce")
+        req.setValue("3.4.36", forHTTPHeaderField: "X-Client-Version")
+        req.setValue(ApiConfig.ua, forHTTPHeaderField: "User-Agent")
+        switch style {
+        case .none: break
+        case .bare: req.setValue(token, forHTTPHeaderField: "Authorization")
+        case .bearer: req.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+        case .bareType:
+            req.setValue(token, forHTTPHeaderField: "Authorization")
+            req.setValue("user_token", forHTTPHeaderField: "token_type")
+        case .bearerType:
+            req.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+            req.setValue("user_token", forHTTPHeaderField: "token_type")
+        }
+        if !vehicleId.isEmpty { req.setValue(vehicleId, forHTTPHeaderField: "X-Vehicle-Id") }
+        if let b = body { req.httpBody = Data(b.utf8) }
         ProbeTLSDelegate.shared.resetDiag()
         do {
             let (data, resp) = try await ProbeSession.shared.data(for: req)
@@ -230,25 +366,56 @@ struct TripProbePage: View {
             var keys: [String]?
             if let list = findArray(json) {
                 count = list.count
-                s += "，条数 \(list.count)"
                 if let first = list.first as? [String: Any] { keys = first.keys.sorted() }
             } else if let d = json?["data"] as? [String: Any] {
                 keys = d.keys.sorted()
-                if let st = d["status"] { s += "，data.status \(st)" }
-                if let en = d["enabled"] { s += "，data.enabled \(en)" }
             }
-            return GwResult(summary: s, httpCode: http, itemCount: count,
-                            fieldKeys: keys, diag: ProbeTLSDelegate.shared.diagLines())
+            return GwResult(summary: s, httpCode: http, json: json,
+                            itemCount: count, fieldKeys: keys)
         } catch let e as URLError {
             let tls = [-1200, -1201, -1202, -1203, -1204, -1205, -1206].contains(e.code.rawValue)
-            return GwResult(summary: tls
-                ? "TLS 连不上（错误码 \(e.code.rawValue)）"
-                : "网络失败（错误码 \(e.code.rawValue)）",
-                diag: ProbeTLSDelegate.shared.diagLines())
+            let diag = ProbeTLSDelegate.shared.diagLines().last ?? ""
+            return GwResult(summary: (tls ? "TLS 连不上（错误码 \(e.code.rawValue)）"
+                                          : "网络失败（错误码 \(e.code.rawValue)）")
+                            + (diag.isEmpty ? "" : "；\(String(diag.prefix(80)))"))
         } catch {
-            return GwResult(summary: "失败：\(errText(error))",
-                            diag: ProbeTLSDelegate.shared.diagLines())
+            return GwResult(summary: "失败：\(errText(error))")
         }
+    }
+
+    // MARK: JSON 工具（只取字段名/长度/后3位）
+
+    private func findFirst(_ obj: Any?, key: String) -> Any? { findFirst(obj, keys: [key]) }
+
+    private func findFirst(_ obj: Any?, keys: [String]) -> Any? {
+        guard let obj else { return nil }
+        if let dict = obj as? [String: Any] {
+            for k in keys {
+                if let v = dict[k], !(v is NSNull) { return v }
+            }
+            for v in dict.values {
+                if let r = findFirst(v, keys: keys) { return r }
+            }
+        } else if let arr = obj as? [Any] {
+            for v in arr {
+                if let r = findFirst(v, keys: keys) { return r }
+            }
+        }
+        return nil
+    }
+
+    private func allKeys(_ obj: Any?, depth: Int = 0) -> [String] {
+        guard depth < 3 else { return [] }
+        var out = Set<String>()
+        if let dict = obj as? [String: Any] {
+            for (k, v) in dict {
+                out.insert(k)
+                out.formUnion(allKeys(v, depth: depth + 1))
+            }
+        } else if let arr = obj as? [Any], let first = arr.first {
+            out.formUnion(allKeys(first, depth: depth + 1))
+        }
+        return out.sorted()
     }
 
     private func findArray(_ json: [String: Any]?) -> [Any]? {
@@ -259,12 +426,10 @@ struct TripProbePage: View {
                 if let a = d[k] as? [Any] { return a }
             }
         }
+        for k in ["list", "vehicles", "records", "trips", "items"] {
+            if let a = j[k] as? [Any] { return a }
+        }
         return nil
-    }
-
-    private func codeText(_ r: ApiResult) -> String {
-        if let c = r.json?["code"] { return "\(c)" }
-        return "无"
     }
 
     private func errText(_ e: Error) -> String {
@@ -326,7 +491,6 @@ final class ProbeTLSDelegate: NSObject, URLSessionDelegate {
             }
             completionHandler(.useCredential, URLCredential(trust: trust))
         case NSURLAuthenticationMethodClientCertificate:
-            // 网关要求客户端证书（mTLS）：探针没有官方内置证书，如实记录不冒充
             log("TLS诊断：网关要求客户端证书（mTLS），探针无官方内置证书，无法继续")
             completionHandler(.performDefaultHandling, nil)
         default:
