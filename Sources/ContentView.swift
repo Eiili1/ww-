@@ -1192,7 +1192,7 @@ struct VehiclePage: View {
                     HStack(spacing: 8) {
                         classicChip(icon: car.locked == true
                                         ? "lock.fill" : "lock.open.fill",
-                                    text: (car.locked == true ? "已锁车" : "未锁车") + (state.lockStateStale ? "·待确认" : ""))
+                                    text: (car.locked == true ? "已上锁" : "未上锁") + (state.lockStateStale ? "·待确认" : ""))
                         classicChip(icon: "parkingsign",
                                     text: (car.speedKmh ?? 0) > 0
                                         ? "行驶中 \(intText(car.speedKmh)) km/h"
@@ -1250,10 +1250,11 @@ struct VehiclePage: View {
         classicCard {
             HStack(spacing: 12) {
                 classicBtn(title: state.lockStateStale ? "锁车"
-                               : (car.locked == true ? "已锁" : "未锁"),
+                               : (car.locked == true ? "已上锁" : "未上锁"),
                            icon: car.locked == true
                                ? "lock.fill" : "lock.open.fill",
-                           on: car.locked == true && !state.lockStateStale) {
+                           on: car.locked == true && !state.lockStateStale,
+                           warn: car.locked == false && !state.lockStateStale) {
                     tapLock(car)
                 }
                 .popover(isPresented: lockPopoverBinding, arrowEdge: .bottom) {
@@ -1280,16 +1281,16 @@ struct VehiclePage: View {
             }
         }
     }
-    private func classicBtn(title: String, icon: String, on: Bool,
+    private func classicBtn(title: String, icon: String, on: Bool, warn: Bool = false,
                             action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 8) {
                 Image(systemName: icon)
                     .font(.system(size: 26, weight: .medium))
-                    .foregroundColor(on ? .white : Theme.ink)
+                    .foregroundColor(on || warn ? .white : Theme.ink)
                     .frame(maxWidth: .infinity)
                     .frame(height: 72)
-                    .background(on ? Theme.mint
+                    .background(on ? Theme.mint : warn ? Color.orange
                                 : (scheme == .dark
                                    ? Color(red: 0.173, green: 0.173, blue: 0.180)
                                    : Color.white))
@@ -1509,9 +1510,10 @@ struct VehiclePage: View {
         HStack(spacing: 0) {
             roundBtn(title: "车锁",
                      sub: state.lockStateStale ? "待确认"
-                         : (car.locked == true ? "已锁" : "未锁"),
+                         : (car.locked == true ? "已上锁" : "未上锁"),
                      icon: car.locked == true ? "lock.fill" : "lock.open.fill",
-                     on: car.locked == true && !state.lockStateStale) {
+                     on: car.locked == true && !state.lockStateStale,
+                     warn: car.locked == false && !state.lockStateStale) {
                 tapLock(car)
             }
             .popover(isPresented: lockPopoverBinding, arrowEdge: .bottom) {
@@ -1541,14 +1543,14 @@ struct VehiclePage: View {
         }
         .padding(.top, 2)
     }
-    private func roundBtn(title: String, sub: String, icon: String, on: Bool,
+    private func roundBtn(title: String, sub: String, icon: String, on: Bool, warn: Bool = false,
                           action: @escaping () -> Void) -> some View {
-        roundBtn(title: title, sub: sub, on: on) {
+        roundBtn(title: title, sub: sub, on: on, warn: warn) {
             Image(systemName: icon).font(.system(size: 21))
-                .foregroundColor(on ? Theme.mint : Theme.ink)
+                .foregroundColor(on ? Theme.mint : warn ? Color.orange : Theme.ink)
         } action: { action() }
     }
-    private func roundBtn<Icon: View>(title: String, sub: String, on: Bool,
+    private func roundBtn<Icon: View>(title: String, sub: String, on: Bool, warn: Bool = false,
                                        @ViewBuilder icon: () -> Icon,
                                        action: @escaping () -> Void) -> some View {
         Button(action: action) {
@@ -1559,9 +1561,9 @@ struct VehiclePage: View {
                     .liquidGlassCircle(tint: on ? Theme.tile : nil)
                 VStack(spacing: 1) {
                     Text(title).font(.footnote)
-                        .foregroundColor(on ? Theme.mint : Theme.ink)
+                        .foregroundColor(on ? Theme.mint : warn ? Color.orange : Theme.ink)
                     Text(sub.isEmpty ? " " : sub).font(.caption2)
-                        .foregroundColor(on ? Theme.mint : Theme.ink3)
+                        .foregroundColor(on ? Theme.mint : warn ? Color.orange : Theme.ink3)
                 }
             }.frame(maxWidth: .infinity)
         }.disabled(state.busy)
@@ -4876,7 +4878,7 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
-        ("v1.5.74", "2026-12-26", "锁图标退回上锁绿色。v1.5.73 按车友建议把上锁改中性、解锁改绿，作者实测觉得不如原来的习惯：小组件上锁按钮绿色图标代表已经上锁，一眼确认放心。改法：退回上锁绿色、解锁中性色（深底白/浅底黑），小组件二合一/单独按钮/胶囊/状态字/反馈/印章/状态卡、软件内主页车锁钮与小组件预览全口径统一。探针已撤保持撤掉，行程维持手机 GPS，其他功能未动。待实机确认：上锁绿解锁中性、深浅都看得清、登录刷新正常。"),
+        ("v1.5.74", "2026-12-26", "锁图标兼顾方案。作者习惯上锁绿色代表已上锁，车友觉得只有锁是绿的看着像没锁。兼顾逻辑：绿色=安全/开启，白色=关闭，橙色=未上锁警告。上锁绿色+小字「已上锁」，未上锁橙色+小字「未上锁」；空调开/尾门开绿色、关白色（浅底黑）。小组件二合一/单独按钮/胶囊/状态字/反馈/状态卡、软件内主页与小组件预览全口径统一。探针保持撤掉，行程维持手机 GPS，其他功能未动。待实机确认：上锁绿+已上锁、未上锁橙+未上锁、深浅都看得清、登录刷新正常。"),
         ("v1.5.73", "2026-12-26", "锁图标颜色对调。问题：车友反馈小组件只有上锁是绿色，空调关、尾门关都是白色，看着总觉得车没锁。改法：上锁改中性色（深色背景白色、浅色背景黑色，与空调关/尾门关一致），解锁改绿色提醒；小组件快捷按钮（二合一/单独解锁/单独上锁）、状态字、软件内主页车锁钮与小组件预览统一同一口径。原理：绿色只标需要留意的状态。另撤掉行程接口探针入口与代码、网关 ATS 例外，行程维持手机 GPS 记录不变。其他功能未动。待实机确认：上锁白/解锁绿深浅都看得清、探针入口已消失、登录刷新正常。"),
         ("v1.5.72", "2026-12-26", "行程探针第6版（自测版，不推车友）。探针5：apptoken 7变体全没通，但发码时网关报 token not base64 encoded，说明网关要 base64 编码的令牌；且服务端读驼峰 grantType、Basic 头里的 secret 读不到。这版先零成本试 mainToken/tspToken base64 编码打 privacy/status，再试 grantType 驼峰+client_secret 蛇形等混合变体，msg 全文显示；任一通了接续发短信换令牌、打 privacy/vehicles/base、扫行程路径。证书放行仅网关一台主机、探针临时，正式版绝不默认放行。待实机确认：探针整屏截图。"),
         ("v1.5.71", "2026-12-26", "行程探针第5版（自测版，不推车友）。探针4 已排除带法问题：现有令牌补齐公共头仍被网关拒；apptoken 两组 secret 都没通（C3 参数无效、mg 凭证错误）。这版依次试 7 种 apptoken 参数变体（clientId 字符串/数字、有无 scopes、蛇形字段、表单编码、Basic 头），msg 全文显示；任一通了接续发短信换令牌、打 privacy/vehicles/base、扫行程路径；全不通也可无 app token 试 viam 发码登录。另加可选 mg 重登字段核对（多收一条验证码、只列字段名不保存新令牌，重登可能让当前登录失效，慎点）。证书放行仅网关一台主机、探针临时，正式版绝不默认放行。待实机确认：探针整屏截图。"),
@@ -5937,11 +5939,11 @@ struct WidgetPreview: View {
                     Text(snap.locked == true ? "已锁车" : "未锁车")
                         .font(.system(size: 11, weight: .bold))
                         .foregroundColor(snap.locked == true
-                                         ? Theme.mint : ink)
+                                         ? Theme.mint : Color.orange)
                         .padding(.horizontal, 4).padding(.vertical, 1)
                         .overlay(RoundedRectangle(cornerRadius: 4)
                             .stroke(snap.locked == true
-                                    ? Theme.mint : ink, lineWidth: 1.2))
+                                    ? Theme.mint : Color.orange, lineWidth: 1.2))
                         .rotationEffect(.degrees(-10))
                 }
             }
@@ -6002,9 +6004,9 @@ struct WidgetPreview: View {
                     .font(.system(size: 12 * k, weight: .bold))
                     .lineLimit(1).minimumScaleFactor(0.5)
             }
-            .foregroundColor(snap.locked == true ? Theme.mint : ink)
+            .foregroundColor(snap.locked == true ? Theme.mint : Color.orange)
             .padding(.horizontal, 10).padding(.vertical, 4)
-            .background((snap.locked == true ? Theme.mint : ink)
+            .background((snap.locked == true ? Theme.mint : Color.orange)
                 .opacity(0.16))
             .clipShape(Capsule())
             .rotationEffect(.degrees(-3))
@@ -6131,8 +6133,8 @@ struct WidgetPreview: View {
                     .font(.system(size: 15 * k, weight: .semibold))
             }
             if ["capsule", "ticket", "tire"].contains(layout) {
-                Text(["lock": snap.locked == true ? "解锁" : "锁车",
-                      "unlock": "解锁", "lockonly": "上锁",
+                Text(["lock": snap.locked == true ? "已上锁" : "未上锁",
+                      "unlock": snap.locked == true ? "已上锁" : "未上锁", "lockonly": snap.locked == true ? "已上锁" : "未上锁",
                       "ac": "空调", "trunk": "后备箱",
                       "find": "寻车", "window": "车窗"][key] ?? key)
                     .font(.system(size: 13 * k, weight: .semibold))
@@ -6140,8 +6142,12 @@ struct WidgetPreview: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(active ? Theme.mint.opacity(0.16) : ink.opacity(0.08))
-        .foregroundColor(active ? Theme.mint : ink)
+        .background(["lock", "unlock", "lockonly"].contains(key)
+                    ? (snap.locked == true ? Theme.mint : Color.orange).opacity(0.16)
+                    : active ? Theme.mint.opacity(0.16) : ink.opacity(0.08))
+        .foregroundColor(["lock", "unlock", "lockonly"].contains(key)
+                         ? (snap.locked == true ? Theme.mint : Color.orange)
+                         : active ? Theme.mint : ink)
         .clipShape(["classic", "sticker"].contains(layout)
                    ? AnyShape(RoundedRectangle(cornerRadius: 12,
                                                style: .continuous))
