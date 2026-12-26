@@ -24,8 +24,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.wcard.arcfox
         PRODUCT_NAME: WCar
-        MARKETING_VERSION: "1.5.68"
-        CURRENT_PROJECT_VERSION: "202"
+        MARKETING_VERSION: "1.5.69"
+        CURRENT_PROJECT_VERSION: "203"
         TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: ""
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
@@ -59,8 +59,9 @@ targets:
         NSAppTransportSecurity:
           NSExceptionDomains:
             hbt-app-rsa.bjev.com.cn:
-              NSExceptionMinimumTLSVersion: TLSv1.0
-              NSExceptionRequiresForwardSecrecy: false
+              NSTemporaryExceptionMinimumTLSVersion: TLSv1.0
+              NSTemporaryExceptionRequiresForwardSecrecy: false
+              NSTemporaryExceptionAllowsInsecureHTTPLoads: true
               NSIncludesSubdomains: false
         UILaunchScreen: {}
         CFBundleURLTypes:
@@ -92,8 +93,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.wcard.arcfox.widget
         PRODUCT_NAME: WCarWidget
-        MARKETING_VERSION: "1.5.68"
-        CURRENT_PROJECT_VERSION: "202"
+        MARKETING_VERSION: "1.5.69"
+        CURRENT_PROJECT_VERSION: "203"
         TARGETED_DEVICE_FAMILY: "1"
     entitlements:
       path: Widget/WCarWidget.entitlements

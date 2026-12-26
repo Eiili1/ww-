@@ -2,7 +2,7 @@ import SwiftUI
 import Foundation
 import Security
 
-// MARK: - 行程接口探针 v2（v1.5.68 临时版，只交付作者自测）
+// MARK: - 行程接口探针 v3（v1.5.69 临时版，只交付作者自测）
 // v1.5.67 实测：getDefaultVehicle 字段清单里有 vehicleId，但旧查找逻辑
 // （deepFind 跳过 null/空字符串）报「没找到」——键在、值大概率为空。
 // 本版逐个候选字段显示类型/空非空/长度/后3位，vehicleId 非空就直接用，
@@ -20,7 +20,7 @@ struct TripProbePage: View {
     var body: some View {
         DetailPage(title: "行程接口探针") {
             VStack(alignment: .leading, spacing: 14) {
-                Text("探针第2版。点一次跑完，整屏截图发回即可。只显示长度、后几位和字段名，不显示完整令牌和位置。")
+                Text("探针第3版。点一次跑完，整屏截图发回即可。只显示长度、后几位和字段名，不显示完整令牌和位置。")
                     .font(.system(size: 17)).foregroundColor(Theme.ink2)
                 Button {
                     Task { await run() }
@@ -137,6 +137,18 @@ struct TripProbePage: View {
         if let keys = trip.fieldKeys, !keys.isEmpty {
             await add("首条字段名：\(keys.joined(separator: ", "))")
         }
+        // ⑤ http 明文连通性（探针临时，不带任何令牌/车辆ID，只看网关是否应答）
+        await MainActor.run { step = "试 http 明文连通性…" }
+        await add("⑤ http 明文连通性（不带令牌，只测应答）")
+        if let url = URL(string: "http://hbt-app-rsa.bjev.com.cn/vdas/v1/report/privacy/status") {
+            var req = URLRequest(url: url); req.timeoutInterval = 10
+            do {
+                let (data, resp) = try await ProbeSession.shared.data(for: req)
+                await add("http 应答 HTTP \((resp as? HTTPURLResponse)?.statusCode ?? -1)，\(data.count) 字节")
+            } catch let e as URLError {
+                await add("http 也失败，错误码 \(e.code.rawValue)")
+            } catch { await add("http 失败：\(errText(error))") }
+        }
         await add("探针结束，整屏截图发回。")
     }
 
@@ -163,6 +175,7 @@ struct TripProbePage: View {
         if v is NSNull { return "null（空）" }
         if let s = v as? String {
             if s.isEmpty { return "字符串，空" }
+            if s.allSatisfy({ $0.isNumber }) { return "数字字符串，长度 \(s.count)，后3位 \(String(s.suffix(3)))" }
             if s.count <= 12 { return "字符串「\(s)」" }
             return "字符串，长度 \(s.count)，后3位 \(String(s.suffix(3)))"
         }
@@ -170,7 +183,7 @@ struct TripProbePage: View {
             // JSON true/false 也桥接成 NSNumber，用 objCType 区分
             if String(cString: n.objCType) == "c" { return "布尔 \(n.boolValue)" }
             let s = n.stringValue
-            if s.count <= 12 { return "数字 \(s)" }
+            if s.count <= 3 { return "数字 \(s)" }
             return "数字，长度 \(s.count)，后3位 \(String(s.suffix(3)))"
         }
         if let d = v as? [String: Any] { return "对象，键：\(d.keys.sorted().joined(separator: ", "))" }
@@ -284,6 +297,7 @@ final class ProbeTLSDelegate: NSObject, URLSessionDelegate {
     func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
                     completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
         let space = challenge.protectionSpace
+        log("TLS诊断：收到认证挑战 \(space.authenticationMethod) @\(space.host)")
         guard space.host == "hbt-app-rsa.bjev.com.cn" else {
             completionHandler(.performDefaultHandling, nil)
             return
