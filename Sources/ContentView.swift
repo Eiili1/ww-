@@ -3665,6 +3665,12 @@ struct AcCabinPage: View {
         .navigationTitle("空调")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                NavigationLink { PrepGuidePage() } label: {
+                    Label("预约备车", systemImage: "calendar.badge.clock")
+                        .font(.system(size: 13, weight: .semibold))
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) { AcStyleToggle() }
             ToolbarItem(placement: .topBarTrailing) {
                 Button { Task { await state.refresh() } } label: {
@@ -4221,6 +4227,99 @@ struct AcCabinPage: View {
 /// 经典版为 v1.5.45 前旧样式原样恢复（温度/座椅/方向盘/按钮全功能），
 /// 「更多→设置」切换并记住选择。
 /// 空调样式切换钮（右上角，座舱/经典两版共用，点一下互切并记住）
+/// 预约备车入口（v1.5.82，空调页右上角，双样式共用）：
+/// 在本页选好温度/座椅/方向盘档位（0=不调整，与快捷指令
+/// 「预约备车」动作参数一致），一键复制参数，再按步骤去
+/// 快捷指令 App 建自动化。软件不能替用户建自动化，定时
+/// 靠快捷指令触发——页面明说，不冒充软件内预约。
+struct PrepGuidePage: View {
+    @State private var temp = 26
+    @State private var driverHeat = 0
+    @State private var driverVent = 0
+    @State private var passengerHeat = 0
+    @State private var passengerVent = 0
+    @State private var wheelHeat = 0
+    @State private var copied = false
+
+    private var paramText: String {
+        "预约备车参数：空调温度 \(temp)℃，主驾座椅加热 \(driverHeat)，主驾座椅通风 \(driverVent)，副驾座椅加热 \(passengerHeat)，副驾座椅通风 \(passengerVent)，方向盘加热 \(wheelHeat)（0=不调整）"
+    }
+
+    var body: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("先在这里选好备车参数，再去快捷指令 App 建一个定时自动化，到点自动开空调、座椅和方向盘加热。软件不能替你建自动化，定时是靠快捷指令触发的。")
+                    .font(.system(size: 14)).foregroundColor(Theme.ink2)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                VStack(spacing: 0) {
+                    Stepper("空调温度 \(temp)℃", value: $temp, in: 16...32)
+                    Divider()
+                    Stepper("主驾座椅加热 \(driverHeat) 档", value: $driverHeat, in: 0...3)
+                    Divider()
+                    Stepper("主驾座椅通风 \(driverVent) 档", value: $driverVent, in: 0...3)
+                    Divider()
+                    Stepper("副驾座椅加热 \(passengerHeat) 档", value: $passengerHeat, in: 0...3)
+                    Divider()
+                    Stepper("副驾座椅通风 \(passengerVent) 档", value: $passengerVent, in: 0...3)
+                    Divider()
+                    Stepper("方向盘加热 \(wheelHeat) 档", value: $wheelHeat, in: 0...3)
+                }
+                .font(.system(size: 15))
+                .padding(14)
+                .background(Theme.cardSolid, in: RoundedRectangle(cornerRadius: 16))
+
+                Text("档位填 0 表示不调整该项，不会把车上手动开的关掉。同一个座椅加热和通风不能同时开，只填一项。")
+                    .font(.system(size: 13)).foregroundColor(Theme.ink3)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Button {
+                    UIPasteboard.general.string = paramText
+                    copied = true
+                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                } label: {
+                    Label(copied ? "已复制，去快捷指令填" : "一键复制所选参数",
+                          systemImage: copied ? "checkmark.circle.fill" : "doc.on.doc")
+                        .font(.system(size: 15, weight: .semibold))
+                        .frame(maxWidth: .infinity).padding(.vertical, 13)
+                }
+                .background(Theme.mint, in: RoundedRectangle(cornerRadius: 14))
+                .foregroundColor(.white)
+
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("去快捷指令建自动化（只建一次）")
+                        .font(.system(size: 16, weight: .bold)).foregroundColor(Theme.ink)
+                    step(1, "打开「快捷指令」App，点底部「自动化」→右上角「+」")
+                    step(2, "选「特定时间」，设好每天几点备车")
+                    step(3, "添加动作，搜索并选 W控车 的「预约备车」")
+                    step(4, "把上面选好的温度和档位填进动作参数（刚复制的参数可对照着填）")
+                    step(5, "选「立即运行」，并打开「锁定时允许」")
+                    step(6, "建好后先手动跑一次，确认空调和座椅都按参数开了")
+                }
+                Text("到点手机会自己触发备车，车休眠时唤醒要慢几秒，提前几分钟设定更稳。")
+                    .font(.system(size: 13)).foregroundColor(Theme.ink3)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 40)
+        }
+        .background(Theme.bg.ignoresSafeArea())
+        .navigationTitle("预约备车")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func step(_ n: Int, _ text: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Text("\(n)")
+                .font(.system(size: 13, weight: .bold)).foregroundColor(.white)
+                .frame(width: 22, height: 22)
+                .background(Theme.mint, in: Circle())
+            Text(text).font(.system(size: 14)).foregroundColor(Theme.ink)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+    }
+}
+
 struct AcStyleToggle: View {
     @AppStorage("acStyle") private var acStyle = 0
     var body: some View {
@@ -4297,6 +4396,12 @@ struct AcClassicPage: View {
         .navigationTitle("空调")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                NavigationLink { PrepGuidePage() } label: {
+                    Label("预约备车", systemImage: "calendar.badge.clock")
+                        .font(.system(size: 13, weight: .semibold))
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) { AcStyleToggle() }
             ToolbarItem(placement: .topBarTrailing) {
                 Button { Task { await state.refresh() } } label: {
@@ -4948,7 +5053,7 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
-        ("v1.5.82", "2026-12-27", "优化操作按钮锁车切换的休眠等待。问题：车休眠时长按操作按钮要等几秒才有动静，不知道按上没有；连按还会反向执行。改法：按下立刻震动加提示音；查锁状态失败自动重试一次，查不到仍不发指令；指令下发后短等没确认先提示已下发，后台继续等回执，车确认了补发成功通知，等不到明确说没确认请看车实际状态；上次还没确认时再按不重复执行，提示等一下。车休眠唤醒本身的几秒是车机的，软件消不掉。其他功能未动。待实机确认：休眠时长按有反馈、不连按出错、成功通知能收到。"),
+        ("v1.5.82", "2026-12-27", "优化操作按钮锁车切换的休眠等待。问题：车休眠时长按操作按钮要等几秒才有动静，不知道按上没有；连按还会反向执行。改法：按下立刻震动加提示音；查锁状态失败自动重试一次，查不到仍不发指令；指令下发后短等没确认先提示已下发，后台继续等回执，车确认了补发成功通知，等不到明确说没确认请看车实际状态；上次还没确认时再按不重复执行，提示等一下。车休眠唤醒本身的几秒是车机的，软件消不掉。其他功能未动。待实机确认：休眠时长按有反馈、不连按出错、成功通知能收到。空调页右上角新增「预约备车」入口（座舱版/经典版都有）：选好温度和座椅/方向盘档位一键复制参数，页面一步步教去快捷指令建定时自动化；软件不能替你建自动化，定时靠快捷指令触发。"),
         ("v1.5.81", "2026-12-27", "修误报控车登录过期。问题：车明明能上锁解锁，软件却弹「锁车失败：控车登录过期」。原因：上一版查凭证失效时扫了云端回执全文，回执里带 TOKEN 字段名就被误判。改法：只看云端明确的拒绝文案和状态码，不再扫全文；回执查询真失败时如实说指令已下发、请看车实际状态，不直接断言失败。其他功能未动。待实机确认：锁车解锁不再误报过期。"),
         ("v1.5.80", "2026-12-27", "修登录页键盘收不了、登录按钮点不动。问题：验证码填好后数字键盘收不下去，点登录没反应。原因：登录和授权页没有收键盘的方法，键盘挡着按钮点按。改法：键盘上方加「完成」按钮，点页面空白处收键盘，下滑也能收；点登录、发送验证码、完成授权时先收键盘再执行；按钮整块都可点。其他功能未动。待实机确认：键盘能收、登录按钮能点、能正常登录。"),
         ("v1.5.79", "2026-12-27", "修登录没反应和控车假唤醒。问题：退出重登录点登录像没反应；锁车空调后备箱全控不了，一直显示唤醒车辆中 30 秒无回执，官方却秒锁。原因：登录错误只在顶部闪 5 秒就消失、按钮没转圈；控车回执查询被云端拒绝时软件不检查，伪装成唤醒中；控车登录凭证过期也没有明确提示。改法：登录和授权按钮加转圈和分步状态，错误常显在卡里不消失，手机号验证码自动去空格；回执查询连续被拒立即如实报错，下发被拒报明原因，凭证过期明确提示退出重新登录；预唤醒连续失败 3 次自动关闭并提示。其他功能未动。待实机确认：重新登录能进、控车恢复或报错说清原因。"),
