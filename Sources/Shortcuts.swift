@@ -5,7 +5,13 @@ import Foundation
 /// 快捷指令 App 只能发现主 App 的意图）。无参数、不用打开 App，
 /// 走同一条 ArcApi.operate 真指令；未登录明确报错不假成功。
 enum ShortcutControl {
-    static func run(_ control: ArcApi.Control) async throws -> String {
+    /// maxPollSeconds 默认 30 与原来一致，其他意图行为不变；锁车类
+    /// 意图传 8 秒短等——快捷指令 AppIntent 有系统超时上限，车休眠
+    /// 唤醒慢时等满 30 秒会被系统杀掉报 timeout 失灵。短等内没拿到
+    /// 终态回执不抛错，返回 unconfirmedMessage 如实说已下发确认中，
+    /// 不冒充成功；CR=257/259/异常仍由 operate 抛错。
+    static func run(_ control: ArcApi.Control, maxPollSeconds: Int = 30,
+                    unconfirmedMessage: String? = nil) async throws -> String {
         // 分享授权同查：未激活/过期/错车/被停用，快捷指令也控不了车
         guard LicenseCore.isAuthorized else {
             throw ApiError("还没激活：\(LicenseCore.unauthorizedMessage)")
@@ -15,8 +21,18 @@ enum ShortcutControl {
             throw ApiError("还没登录：先打开 W控车登录并刷新一次车况")
         }
         let msg = try await ArcApi.operate(control, vin: vin,
+                                           maxPollSeconds: maxPollSeconds,
                                            waitReceipt: true) { _ in }
+        if !msg.confirmed, let unconfirmedMessage { return unconfirmedMessage }
         return msg.message
+    }
+
+    /// 锁车/解锁/切换共用：短等 8 秒回执，未确认如实文案
+    static func runLock(locked: Bool) async throws -> String {
+        try await run(.lock(locked), maxPollSeconds: 8,
+                      unconfirmedMessage: locked
+                        ? "上锁已下发，车辆确认中，请看小组件/车上实际状态"
+                        : "解锁已下发，车辆确认中，请看小组件/车上实际状态")
     }
 }
 
@@ -25,7 +41,7 @@ struct ShortcutLockIntent: AppIntent {
     static var openAppWhenRun = false
     func perform() async throws -> some IntentResult & ProvidesDialog {
         .result(dialog: IntentDialog(stringLiteral:
-            try await ShortcutControl.run(.lock(true))))
+            try await ShortcutControl.runLock(locked: true)))
     }
 }
 
@@ -34,13 +50,15 @@ struct ShortcutUnlockIntent: AppIntent {
     static var openAppWhenRun = false
     func perform() async throws -> some IntentResult & ProvidesDialog {
         .result(dialog: IntentDialog(stringLiteral:
-            try await ShortcutControl.run(.lock(false))))
+            try await ShortcutControl.runLock(locked: false)))
     }
 }
 
 /// 操作按钮切换锁车：绑 iPhone 操作按钮长按触发。先拉云端真实
 /// 锁状态（S4/S3）再反向执行，不用本地文件/快照记状态冒充真值；
-/// 云端拉不到或状态不明绝不猜方向、不发指令。
+/// 云端拉不到或状态不明绝不猜方向、不发指令。提速防系统超时：
+/// 查锁状态只请求 status.S3,S4 最小键，下发后只短等 8 秒回执，
+/// 没终态如实报已下发确认中（见 ShortcutControl.runLock）。
 struct ShortcutToggleLockIntent: AppIntent {
     static var title: LocalizedStringResource = "锁车/解锁切换"
     static var description = IntentDescription(
@@ -54,7 +72,8 @@ struct ShortcutToggleLockIntent: AppIntent {
         guard !Keychain.get("mainToken").isEmpty, !vin.isEmpty else {
             throw ApiError("还没登录：先打开 W控车登录并刷新一次车况")
         }
-        var r = try await ArcApi.carState(vin: vin, token: Keychain.get("tspToken"))
+        var r = try await ArcApi.carState(vin: vin, token: Keychain.get("tspToken"),
+                                          keys: "status.S3,status.S4", timeout: 6)
         if !r.ok {
             // tspToken 可能过期：续期后重试一次（同软件内刷新口径）
             let rt = Keychain.get("refreshToken")
@@ -65,7 +84,8 @@ struct ShortcutToggleLockIntent: AppIntent {
                 if !tsp.isEmpty { Keychain.set(tsp, for: "tspToken") }
                 let nrt = anyText(deepFind(rr.json, keys: ["refreshToken"]))
                 if !nrt.isEmpty { Keychain.set(nrt, for: "refreshToken") }
-                r = try await ArcApi.carState(vin: vin, token: Keychain.get("tspToken"))
+                r = try await ArcApi.carState(vin: vin, token: Keychain.get("tspToken"),
+                                              keys: "status.S3,status.S4", timeout: 6)
             }
         }
         guard r.ok else {
@@ -74,7 +94,7 @@ struct ShortcutToggleLockIntent: AppIntent {
         guard let locked = CarState.parse(r.json).locked else {
             throw ApiError("云端锁状态不明，这次没执行。先打开 W控车刷新确认锁状态后再试")
         }
-        let msg = try await ShortcutControl.run(.lock(!locked))
+        let msg = try await ShortcutControl.runLock(locked: !locked)
         return .result(dialog: IntentDialog(stringLiteral: msg))
     }
 }

@@ -268,7 +268,11 @@ enum ArcApi {
     /// 拒绝时退到这套，至少电量/续航/锁车/位置能刷出来。
     static let coreStateKeys = "gps,kmTotal,limitedDriving,current,chargingleft,soc,insideTemperature,outsideTemperature,chrgDchaPwrDisp,chrgDmPwr,vehSpd,status.S3,status.S4,status.S47,status.S48,status.S49,status.S50,status.S51,status.S52,status.S67,status.S80,status.S84,status.S89,status.S105,status.S109,status.S112,status.S116,status.S128,status.statusDataSendTime"
 
-    static func carState(vin: String, token: String) async throws -> ApiResult {
+    /// keys 非空时只请求指定键（操作按钮切换锁车只查 status.S3,S4，
+    /// 轻量快查、不走全量键与核心键兜底，控制快捷指令总时长防系统
+    /// 超时杀掉）；keys 为空保持日常全量行为不变。
+    static func carState(vin: String, token: String, keys: String? = nil,
+                         timeout: TimeInterval = 10) async throws -> ApiResult {
         var tk = token
         if tk.lowercased().hasPrefix("bearer ") { tk = String(tk.dropFirst(7)) }
         func fetch(_ keys: String) async throws -> ApiResult {
@@ -278,8 +282,10 @@ enum ArcApi {
                                      method: "GET", body: nil,
                                      headers: ["User-Agent": ApiConfig.ua,
                                                "Accept": "application/json",
-                                               "Authorization": "Bearer " + tk])
+                                               "Authorization": "Bearer " + tk],
+                                     timeout: timeout)
         }
+        if let keys { return try await fetch(keys) }
         let r = try await fetch(stateKeys)
         if r.ok { return r }
         // 完整键被服务端拒绝（数据库异常）时用核心键再试一次，别整包失败；
@@ -610,8 +616,12 @@ enum ArcApi {
         while true {
             let elapsed = Date().timeIntervalSince(start)
             if elapsed >= Double(maxPollSeconds) { break }
+            // 单次轮询请求超时不超过剩余预算，防短等（如快捷指令 8 秒）
+            // 被一次慢请求拖过系统超时上限
+            let remain = Double(maxPollSeconds) - elapsed
             let r = try await mainGet("tdata-sync/public/tsp/getRemoteOperateResult",
-                                      token: token, extra: ["remoteToken": rt], timeout: 4)
+                                      token: token, extra: ["remoteToken": rt],
+                                      timeout: max(1, min(4, remain)))
             let body = deepFind(r.json, keys: ["body"]) as? [String: Any]
             let cr = anyText(body?["CR"]).trimmingCharacters(in: .whitespaces)
             lastCR = cr
