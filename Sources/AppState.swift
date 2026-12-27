@@ -14,6 +14,11 @@ final class AppState: ObservableObject {
     @Published var busy = false
     @Published var statusText = ""       // 当前步骤，界面常显
     @Published var errorText = ""        // 错误原文，界面常显，不吞
+    /// 登录/授权卡内错误：常显不自动消失，下次操作才清（v1.5.79）。
+    /// 以前登录错误只在顶部横幅闪 5 秒，点登录像没反应。
+    @Published var loginErrorText = ""
+    /// 登录/授权分步状态（正在登录/取车辆信息…），显示在卡内按钮下方
+    @Published var loginStepText = ""
     @Published var car: CarState?
     @Published var phone = Prefs.phone
     @Published var acTemp = Prefs.acTemp {
@@ -231,9 +236,23 @@ final class AppState: ObservableObject {
             // 现在手动一来排队中的预唤醒直接放弃、手动插队；
             // 预唤醒下发 2.5 秒超时放弃。唤醒靠指令本身走短信
             // 通道，下发即生效，不需要等终态回执。
-            _ = try? await ArcApi.operate(.lock(true), vin: Prefs.vin,
-                                          waitReceipt: false,
-                                          isPreWake: true) { _ in }
+            do {
+                _ = try await ArcApi.operate(.lock(true), vin: Prefs.vin,
+                                              waitReceipt: false,
+                                              isPreWake: true) { _ in }
+                UserDefaults.standard.set(0, forKey: "preWakeFailCount")
+            } catch {
+                // 手动抑制/插队取消不算失败；真失败计数，连续 3 次
+                // 自动关预唤醒并提示一次，不再全吞装作没事（v1.5.79）。
+                if Self.isCancellation(error) { return }
+                let n = UserDefaults.standard.integer(forKey: "preWakeFailCount") + 1
+                UserDefaults.standard.set(n, forKey: "preWakeFailCount")
+                if n >= 3 {
+                    UserDefaults.standard.set(false, forKey: "preWakeOnOpen")
+                    UserDefaults.standard.set(0, forKey: "preWakeFailCount")
+                    showTransientStatus("预唤醒连续失败，已自动关闭。控车登录可能过期了，控不了车请退出重新登录")
+                }
+            }
         }
     }
 
@@ -555,8 +574,15 @@ final class AppState: ObservableObject {
             return
         }
         let msg = (e as? ApiError)?.message ?? e.localizedDescription
-        errorText = msg
         statusText = ""
+        if phase != .ready {
+            // 登录/授权错误常显在卡内，下次操作才清，不闪 5 秒消失
+            loginErrorText = msg
+            loginStepText = ""
+            errorText = ""
+            return
+        }
+        errorText = msg
         // 错误提示同样几秒自动消失，不常显占顶部
         statusHideTask?.cancel()
         statusHideTask = Task { [weak self] in
@@ -568,20 +594,29 @@ final class AppState: ObservableObject {
 
     // MARK: 第一段：滑块票据 -> 短信 -> 主登录
     func sendLoginCode(captchaTicket: String) async {
-        busy = true; errorText = ""
-        statusText = "正在发送登录验证码…"
+        busy = true; errorText = ""; loginErrorText = ""
+        phone = phone.trimmingCharacters(in: .whitespacesAndNewlines)
+        loginStepText = "正在发送登录验证码…"
+        statusText = loginStepText
         do {
             let r = try await ArcApi.sendCode(phone: phone, captchaTicket: captchaTicket)
             guard r.ok else { throw ApiError("验证码发送失败：\(r.errorMessage)") }
             Prefs.phone = phone
-            statusText = "验证码已发送，查收短信后填入"
+            loginStepText = "验证码已发送，查收短信后填入"
+            statusText = loginStepText
             busy = false
         } catch { fail(error) }
     }
 
     func login(code: String) async {
-        busy = true; errorText = ""
-        statusText = "正在登录…"
+        busy = true; errorText = ""; loginErrorText = ""
+        phone = phone.trimmingCharacters(in: .whitespacesAndNewlines)
+        let code = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !code.isEmpty else {
+            busy = false; loginErrorText = "先填短信验证码"; return
+        }
+        loginStepText = "正在登录…"
+        statusText = loginStepText
         do {
             let r = try await ArcApi.login(phone: phone, code: code)
             guard r.ok else { throw ApiError("登录失败：\(r.errorMessage)") }
@@ -592,7 +627,8 @@ final class AppState: ObservableObject {
                 .map { anyText(deepFind(r.json, keys: [$0])) }
                 .filter { !$0.isEmpty }
 
-            statusText = "登录成功，正在取车辆信息…"
+            loginStepText = "登录成功，正在取车辆信息…"
+            statusText = loginStepText
             let v = try await ArcApi.defaultVehicle()
             guard v.ok else { throw ApiError("取车辆失败：\(v.errorMessage)") }
             let vin = anyText(deepFind(v.json, keys: ["vin", "VIN"]))
@@ -609,22 +645,25 @@ final class AppState: ObservableObject {
                 }
             }
             phase = .needAuthSms
-            statusText = "主登录完成。下一步发车况授权短信（第二条）"
+            loginStepText = "主登录完成。下一步发车况授权短信（第二条）"
+            statusText = loginStepText
             busy = false
         } catch { fail(error) }
     }
 
     // MARK: 第二段：车况授权短信 -> tspToken
     func sendAuthCode() async {
-        busy = true; errorText = ""
-        statusText = "正在发送车况授权短信…"
+        busy = true; errorText = ""; loginErrorText = ""
+        loginStepText = "正在发送车况授权短信…"
+        statusText = loginStepText
         var lastError = ""
         for uid in candidateUserIds() {
             do {
                 let r = try await ArcApi.signinSms(vin: Prefs.vin, userId: uid)
                 if r.ok {
                     Prefs.userId = uid
-                    statusText = "授权短信已发送，填入验证码完成授权"
+                    loginStepText = "授权短信已发送，填入验证码完成授权"
+                    statusText = loginStepText
                     busy = false
                     return
                 }
@@ -635,8 +674,13 @@ final class AppState: ObservableObject {
     }
 
     func authLogin(code: String) async {
-        busy = true; errorText = ""
-        statusText = "正在完成车况授权…"
+        busy = true; errorText = ""; loginErrorText = ""
+        let code = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !code.isEmpty else {
+            busy = false; loginErrorText = "先填授权验证码"; return
+        }
+        loginStepText = "正在完成车况授权…"
+        statusText = loginStepText
         var lastError = ""
         for uid in candidateUserIds() {
             do {
@@ -648,6 +692,7 @@ final class AppState: ObservableObject {
                 Keychain.set(anyText(deepFind(r.json, keys: ["refreshToken"])), for: "refreshToken")
                 Prefs.userId = uid
                 phase = .ready
+                loginStepText = ""
                 statusText = "授权完成，正在刷新车况…"
                 busy = false
                 await refresh()

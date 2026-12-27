@@ -44,6 +44,58 @@ struct ApiResult {
 
     /// data 字段（字典形态）
     var dataDict: [String: Any]? { json?["data"] as? [String: Any] }
+
+    /// 控车凭证失效形态：HTTP 401/403，或文案含 token/未授权/登录失效/过期。
+    /// 只判形态不回显原文，避免把服务端技术话术（或敏感值）甩给用户。
+    var isAuthReject: Bool {
+        if httpCode == 401 || httpCode == 403 { return true }
+        let t = text.lowercased()
+        return t.contains("token") || text.contains("未授权")
+            || text.contains("登录失效") || text.contains("登录过期")
+            || text.contains("凭证过期") || text.contains("授权过期")
+    }
+
+    /// 内层拒绝：顶层 code 成功、但 data/result/body 里嵌了非成功
+    /// code/statusCode/resultCode 或 success=false。以前只看顶层，
+    /// 云端拒绝会被当成已下发、再伪装成「唤醒车辆中」等满 30 秒。
+    /// 返回内层 msg（无 msg 给 code），没有内层拒绝返回 nil。
+    var innerRejectMessage: String? {
+        func scan(_ obj: Any?, depth: Int) -> String? {
+            guard depth <= 4 else { return nil }
+            if let dict = obj as? [String: Any] {
+                if depth > 0 {
+                    if let success = dict["success"] as? Bool, !success {
+                        for k in ["msg", "message", "errorMsg", "error"] {
+                            if let m = dict[k] as? String, !m.isEmpty { return m }
+                        }
+                        return "服务端拒绝（success=false）"
+                    }
+                    for k in ["code", "statusCode", "resultCode", "retCode"] {
+                        if let raw = dict[k] {
+                            let c = "\(raw)".trimmingCharacters(in: .whitespaces)
+                            if !c.isEmpty && c != "0" && c != "200" && c != "success" {
+                                for mk in ["msg", "message", "errorMsg", "error"] {
+                                    if let m = dict[mk] as? String, !m.isEmpty {
+                                        return "\(m)（code=\(c)）"
+                                    }
+                                }
+                                return "服务端拒绝（code=\(c)）"
+                            }
+                        }
+                    }
+                }
+                for v in dict.values {
+                    if let hit = scan(v, depth: depth + 1) { return hit }
+                }
+            } else if let arr = obj as? [Any] {
+                for v in arr {
+                    if let hit = scan(v, depth: depth + 1) { return hit }
+                }
+            }
+            return nil
+        }
+        return scan(json, depth: 0)
+    }
 }
 
 /// 在嵌套 JSON 里按 key 名递归找第一个非空值
@@ -599,7 +651,17 @@ enum ArcApi {
             let res = try await mainPost("tdata-sync/public/tsp/remoteOperate",
                                          body: outer, token: token,
                                          timeout: isPreWake ? 2.5 : 10)
+            if res.isAuthReject {
+                throw ApiError("\(control.name)失败：控车登录过期了，请退出重新登录")
+            }
             guard res.ok else { throw ApiError("\(control.name)下发失败：\(res.errorMessage)") }
+            if let inner = res.innerRejectMessage {
+                if inner.lowercased().contains("token") || inner.contains("未授权")
+                    || inner.contains("过期") {
+                    throw ApiError("\(control.name)失败：控车登录过期了，请退出重新登录")
+                }
+                throw ApiError("\(control.name)下发失败：\(inner)")
+            }
         } catch {
             await dispatchGate.release()
             throw error
@@ -610,6 +672,7 @@ enum ArcApi {
         // 回执快速轮询：先密后疏（0.25/0.35/0.5/0.7 秒，之后每 1 秒），
         // 车一回执立刻检出，不再固定等满 1 秒粒度。状态文案每秒才更新一次防 UI 抖动。
         var lastCR = ""
+        var consecutiveReceiptFailures = 0
         let start = Date()
         var intervals: [Double] = [0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.8, 0.8]
         var lastStatusSecond = -1
@@ -622,6 +685,23 @@ enum ArcApi {
             let r = try await mainGet("tdata-sync/public/tsp/getRemoteOperateResult",
                                       token: token, extra: ["remoteToken": rt],
                                       timeout: max(1, min(4, remain)))
+            // 回执查询本身被云端拒绝时不能再伪装成「唤醒车辆中」：
+            // 凭证失效立即明说；其他拒绝连续 2 次就停并如实报错。
+            if r.isAuthReject {
+                throw ApiError("\(control.name)失败：控车登录过期了，请退出重新登录")
+            }
+            if !r.ok || r.innerRejectMessage != nil {
+                consecutiveReceiptFailures += 1
+                if consecutiveReceiptFailures >= 2 {
+                    let reason = r.ok ? (r.innerRejectMessage ?? "未知原因")
+                                      : r.errorMessage
+                    throw ApiError("\(control.name)回执查询失败：\(reason)")
+                }
+                let wait = intervals.isEmpty ? 0.8 : intervals.removeFirst()
+                try await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+                continue
+            }
+            consecutiveReceiptFailures = 0
             let body = deepFind(r.json, keys: ["body"]) as? [String: Any]
             let cr = anyText(body?["CR"]).trimmingCharacters(in: .whitespaces)
             lastCR = cr

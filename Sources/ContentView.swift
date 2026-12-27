@@ -290,7 +290,7 @@ struct ContentView: View {
                             .font(.subheadline)
                             .foregroundColor(state.busy ? Theme.ink2 : Theme.ok)
                     }
-                    if !state.errorText.isEmpty {
+                    if !state.errorText.isEmpty && state.phase == .ready {
                         Text(state.errorText).font(.subheadline)
                             .foregroundColor(Theme.socLow)
                             .fixedSize(horizontal: false, vertical: true)
@@ -335,17 +335,33 @@ struct LoginView: View {
                 CaptchaView(onTicket: { ticket in
                     showCaptcha = false; codeSent = true
                     Task { await state.sendLoginCode(captchaTicket: ticket) }
-                }, onError: { state.errorText = $0 })
+                }, onError: { state.loginErrorText = $0 })
                 .frame(height: 320).background(Color.white).cornerRadius(12)
             }
             Button(codeSent ? "重新发送验证码（再过滑块）" : "过滑块并发送验证码") { showCaptcha = true }
                 .buttonStyle(PrimaryButton()).disabled(state.busy || state.phone.count < 11)
             field("短信验证码", text: $code, keyboard: .numberPad)
-            Button("登录") {
+            Button {
                 Prefs.carModelChoice = modelChoice
                 Task { await state.login(code: code) }
+            } label: {
+                HStack(spacing: 8) {
+                    if state.busy { ProgressView().tint(.white) }
+                    Text(state.busy ? "登录中…" : "登录")
+                }
             }
-            .buttonStyle(PrimaryButton()).disabled(state.busy || code.isEmpty)
+            .buttonStyle(PrimaryButton())
+            .disabled(state.busy || code.trimmingCharacters(in: .whitespaces).isEmpty)
+            if !state.loginStepText.isEmpty {
+                Text(state.loginStepText).font(.subheadline)
+                    .foregroundColor(Theme.ink2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if !state.loginErrorText.isEmpty {
+                Text(state.loginErrorText).font(.subheadline)
+                    .foregroundColor(Theme.socLow)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Button {
                 UIPasteboard.general.string = "794278625"
                 copiedQQ = true
@@ -373,12 +389,34 @@ struct AuthView: View {
             Text("车况授权").font(.headline)
             Text("主登录已完成。查车况还要第二条授权短信，这是官方接口的要求。")
                 .font(.subheadline).foregroundColor(Theme.ink3)
-            Button(sent ? "重新发送授权短信" : "发送授权短信") {
+            Button {
                 sent = true; Task { await state.sendAuthCode() }
+            } label: {
+                HStack(spacing: 8) {
+                    if state.busy { ProgressView().tint(.white) }
+                    Text(state.busy ? "处理中…"
+                         : (sent ? "重新发送授权短信" : "发送授权短信"))
+                }
             }.buttonStyle(PrimaryButton()).disabled(state.busy)
             field("授权验证码", text: $code, keyboard: .numberPad)
-            Button("完成授权") { Task { await state.authLogin(code: code) } }
-                .buttonStyle(PrimaryButton()).disabled(state.busy || code.isEmpty)
+            Button { Task { await state.authLogin(code: code) } } label: {
+                HStack(spacing: 8) {
+                    if state.busy { ProgressView().tint(.white) }
+                    Text(state.busy ? "授权中…" : "完成授权")
+                }
+            }
+            .buttonStyle(PrimaryButton())
+            .disabled(state.busy || code.trimmingCharacters(in: .whitespaces).isEmpty)
+            if !state.loginStepText.isEmpty {
+                Text(state.loginStepText).font(.subheadline)
+                    .foregroundColor(Theme.ink2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if !state.loginErrorText.isEmpty {
+                Text(state.loginErrorText).font(.subheadline)
+                    .foregroundColor(Theme.socLow)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }.card()
     }
 }
@@ -4888,6 +4926,7 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.5.79", "2026-12-27", "修登录没反应和控车假唤醒。问题：退出重登录点登录像没反应；锁车空调后备箱全控不了，一直显示唤醒车辆中 30 秒无回执，官方却秒锁。原因：登录错误只在顶部闪 5 秒就消失、按钮没转圈；控车回执查询被云端拒绝时软件不检查，伪装成唤醒中；控车登录凭证过期也没有明确提示。改法：登录和授权按钮加转圈和分步状态，错误常显在卡里不消失，手机号验证码自动去空格；回执查询连续被拒立即如实报错，下发被拒报明原因，凭证过期明确提示退出重新登录；预唤醒连续失败 3 次自动关闭并提示。其他功能未动。待实机确认：重新登录能进、控车恢复或报错说清原因。"),
         ("v1.5.78", "2026-12-27", "操作按钮切换锁车提速，修超时失灵。问题：长按操作按钮反应慢，车休眠时还会报 timeout 失灵。原因：快捷指令有系统超时上限，原来先全量查车况、再等车辆回执最长 30 秒，车唤醒慢就超上限被系统杀掉。改法：查锁状态只查最小键快速判断，下发后只短等 8 秒回执；拿到回执报成功，8 秒内车还没确认就如实提示「已下发，车辆确认中，请看小组件/车上实际状态」，不再报 timeout。单独的快捷指令锁车/解锁同样提速。其他功能未动。待实机确认：息屏长按切换反应、休眠时不失灵、提示如实。"),
         ("v1.5.77", "2026-12-27", "新增操作按钮切换锁车，锁图标用兼顾方案。新增：快捷指令多一个「锁车/解锁切换」动作，可绑 iPhone 操作按钮长按触发（绑定方法在「更多→设置→操作按钮切换锁车」）；长按后先查云端真实锁状态，已上锁就解锁、未上锁就上锁，等车辆回执确认才报结果，状态不明或云端拉不到就不执行、绝不猜方向。绑了操作按钮就不再是静音键，车休眠时慢几秒。锁图标按兼顾方案：上锁绿色加「已上锁」、未上锁橙色加「未上锁」，单独按钮写动作名「解锁/上锁」，胶囊单行。待实机确认：绑操作按钮后息屏长按能切换、回执提示如实、锁图标深浅都看得清。"),
         ("v1.5.75", "2026-12-26", "修锁按钮显示。问题：小组件单独解锁钮和单独上锁钮都写绿色「已上锁」，解锁钮图标是开锁却写已上锁自相矛盾，胶囊钮文字还换行挤成两行。改法：单独按钮是动作钮，文字改回动作名「解锁/上锁」，颜色表状态——已上锁时上锁钮绿色、解锁钮中性，未上锁时解锁钮橙色、上锁钮中性；二合一钮保持状态字「已上锁/未上锁」+绿/橙；胶囊钮文字单行自适应不换行。软件内预览同口径。原理：动作钮写动作、状态靠颜色，二合一写状态，不再矛盾。待实机确认：单独两钮文字颜色、胶囊不换行、深浅都看得清。"),
