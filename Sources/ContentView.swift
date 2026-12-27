@@ -204,6 +204,7 @@ struct ContentView: View {
                             .font(.footnote).foregroundColor(Theme.ink3)
                     }.padding(.horizontal, 16).padding(.vertical, 12)
                 }
+                .scrollDismissesKeyboard(.interactively)
             case .ready:
                 // 分享授权门禁：登录拿到 VIN 后，未激活/过期/错车/被停用
                 // 都进不了主界面（控车入口另在小组件/快捷指令同查）
@@ -307,6 +308,8 @@ struct ContentView: View {
 
 struct LoginView: View {
     @EnvironmentObject var state: AppState
+    private enum Field { case phone, code }
+    @FocusState private var focus: Field?
     @State private var code = ""
     @State private var showCaptcha = false
     @State private var codeSent = false
@@ -330,7 +333,7 @@ struct LoginView: View {
                     state.syncWidgetSnapshot(car: state.car, reloadNow: true)
                 }
             }
-            field("手机号", text: $state.phone, keyboard: .phonePad)
+            field("手机号", text: $state.phone, keyboard: .phonePad).focused($focus, equals: .phone)
             if showCaptcha {
                 CaptchaView(onTicket: { ticket in
                     showCaptcha = false; codeSent = true
@@ -338,10 +341,11 @@ struct LoginView: View {
                 }, onError: { state.loginErrorText = $0 })
                 .frame(height: 320).background(Color.white).cornerRadius(12)
             }
-            Button(codeSent ? "重新发送验证码（再过滑块）" : "过滑块并发送验证码") { showCaptcha = true }
+            Button(codeSent ? "重新发送验证码（再过滑块）" : "过滑块并发送验证码") { focus = nil; showCaptcha = true }
                 .buttonStyle(PrimaryButton()).disabled(state.busy || state.phone.count < 11)
-            field("短信验证码", text: $code, keyboard: .numberPad)
+            field("短信验证码", text: $code, keyboard: .numberPad).focused($focus, equals: .code)
             Button {
+                focus = nil
                 Prefs.carModelChoice = modelChoice
                 Task { await state.login(code: code) }
             } label: {
@@ -376,12 +380,21 @@ struct LoginView: View {
             }
             .padding(.top, 2)
         }.card()
+        .contentShape(Rectangle())
+        .simultaneousGesture(TapGesture().onEnded { focus = nil })
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("完成") { focus = nil }
+            }
+        }
         .onAppear { modelChoice = Prefs.isT5 ? "t5" : "s5" }
     }
 }
 
 struct AuthView: View {
     @EnvironmentObject var state: AppState
+    @FocusState private var codeFocused: Bool
     @State private var code = ""
     @State private var sent = false
     var body: some View {
@@ -390,6 +403,7 @@ struct AuthView: View {
             Text("主登录已完成。查车况还要第二条授权短信，这是官方接口的要求。")
                 .font(.subheadline).foregroundColor(Theme.ink3)
             Button {
+                codeFocused = false
                 sent = true; Task { await state.sendAuthCode() }
             } label: {
                 HStack(spacing: 8) {
@@ -398,8 +412,8 @@ struct AuthView: View {
                          : (sent ? "重新发送授权短信" : "发送授权短信"))
                 }
             }.buttonStyle(PrimaryButton()).disabled(state.busy)
-            field("授权验证码", text: $code, keyboard: .numberPad)
-            Button { Task { await state.authLogin(code: code) } } label: {
+            field("授权验证码", text: $code, keyboard: .numberPad).focused($codeFocused)
+            Button { codeFocused = false; Task { await state.authLogin(code: code) } } label: {
                 HStack(spacing: 8) {
                     if state.busy { ProgressView().tint(.white) }
                     Text(state.busy ? "授权中…" : "完成授权")
@@ -418,6 +432,14 @@ struct AuthView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }.card()
+        .contentShape(Rectangle())
+        .simultaneousGesture(TapGesture().onEnded { codeFocused = false })
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("完成") { codeFocused = false }
+            }
+        }
     }
 }
 
@@ -4926,6 +4948,7 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.5.80", "2026-12-27", "修登录页键盘收不了、登录按钮点不动。问题：验证码填好后数字键盘收不下去，点登录没反应。原因：登录和授权页没有收键盘的方法，键盘挡着按钮点按。改法：键盘上方加「完成」按钮，点页面空白处收键盘，下滑也能收；点登录、发送验证码、完成授权时先收键盘再执行；按钮整块都可点。其他功能未动。待实机确认：键盘能收、登录按钮能点、能正常登录。"),
         ("v1.5.79", "2026-12-27", "修登录没反应和控车假唤醒。问题：退出重登录点登录像没反应；锁车空调后备箱全控不了，一直显示唤醒车辆中 30 秒无回执，官方却秒锁。原因：登录错误只在顶部闪 5 秒就消失、按钮没转圈；控车回执查询被云端拒绝时软件不检查，伪装成唤醒中；控车登录凭证过期也没有明确提示。改法：登录和授权按钮加转圈和分步状态，错误常显在卡里不消失，手机号验证码自动去空格；回执查询连续被拒立即如实报错，下发被拒报明原因，凭证过期明确提示退出重新登录；预唤醒连续失败 3 次自动关闭并提示。其他功能未动。待实机确认：重新登录能进、控车恢复或报错说清原因。"),
         ("v1.5.78", "2026-12-27", "操作按钮切换锁车提速，修超时失灵。问题：长按操作按钮反应慢，车休眠时还会报 timeout 失灵。原因：快捷指令有系统超时上限，原来先全量查车况、再等车辆回执最长 30 秒，车唤醒慢就超上限被系统杀掉。改法：查锁状态只查最小键快速判断，下发后只短等 8 秒回执；拿到回执报成功，8 秒内车还没确认就如实提示「已下发，车辆确认中，请看小组件/车上实际状态」，不再报 timeout。单独的快捷指令锁车/解锁同样提速。其他功能未动。待实机确认：息屏长按切换反应、休眠时不失灵、提示如实。"),
         ("v1.5.77", "2026-12-27", "新增操作按钮切换锁车，锁图标用兼顾方案。新增：快捷指令多一个「锁车/解锁切换」动作，可绑 iPhone 操作按钮长按触发（绑定方法在「更多→设置→操作按钮切换锁车」）；长按后先查云端真实锁状态，已上锁就解锁、未上锁就上锁，等车辆回执确认才报结果，状态不明或云端拉不到就不执行、绝不猜方向。绑了操作按钮就不再是静音键，车休眠时慢几秒。锁图标按兼顾方案：上锁绿色加「已上锁」、未上锁橙色加「未上锁」，单独按钮写动作名「解锁/上锁」，胶囊单行。待实机确认：绑操作按钮后息屏长按能切换、回执提示如实、锁图标深浅都看得清。"),
@@ -6557,6 +6580,7 @@ struct PrimaryButton: ButtonStyle {
             .frame(maxWidth: .infinity).padding(.vertical, 13)
             .foregroundColor(.white)
             .liquidGlass(cornerRadius: 12, tint: Theme.mint, interactive: true)
+            .contentShape(Rectangle())
             .opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.35)
     }
 }
