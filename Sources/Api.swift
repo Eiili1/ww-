@@ -45,56 +45,56 @@ struct ApiResult {
     /// data 字段（字典形态）
     var dataDict: [String: Any]? { json?["data"] as? [String: Any] }
 
-    /// 控车凭证失效形态：HTTP 401/403，或文案含 token/未授权/登录失效/过期。
-    /// 只判形态不回显原文，避免把服务端技术话术（或敏感值）甩给用户。
+    /// 控车凭证失效形态：HTTP 401/403，或顶层 msg/message/errorMsg/error
+    /// 文案含 token/未授权/登录失效/过期。绝不扫响应全文——回执响应里
+    /// 带 TOKEN/remoteToken 等字段名，扫全文会把指令已执行成功误判成
+    /// 登录过期（1.5.80 实测：车能上锁解锁，软件却弹登录过期）。
     var isAuthReject: Bool {
         if httpCode == 401 || httpCode == 403 { return true }
-        let t = text.lowercased()
-        return t.contains("token") || text.contains("未授权")
-            || text.contains("登录失效") || text.contains("登录过期")
-            || text.contains("凭证过期") || text.contains("授权过期")
-    }
-
-    /// 内层拒绝：顶层 code 成功、但 data/result/body 里嵌了非成功
-    /// code/statusCode/resultCode 或 success=false。以前只看顶层，
-    /// 云端拒绝会被当成已下发、再伪装成「唤醒车辆中」等满 30 秒。
-    /// 返回内层 msg（无 msg 给 code），没有内层拒绝返回 nil。
-    var innerRejectMessage: String? {
-        func scan(_ obj: Any?, depth: Int) -> String? {
-            guard depth <= 4 else { return nil }
-            if let dict = obj as? [String: Any] {
-                if depth > 0 {
-                    if let success = dict["success"] as? Bool, !success {
-                        for k in ["msg", "message", "errorMsg", "error"] {
-                            if let m = dict[k] as? String, !m.isEmpty { return m }
-                        }
-                        return "服务端拒绝（success=false）"
-                    }
-                    for k in ["code", "statusCode", "resultCode", "retCode"] {
-                        if let raw = dict[k] {
-                            let c = "\(raw)".trimmingCharacters(in: .whitespaces)
-                            if !c.isEmpty && c != "0" && c != "200" && c != "success" {
-                                for mk in ["msg", "message", "errorMsg", "error"] {
-                                    if let m = dict[mk] as? String, !m.isEmpty {
-                                        return "\(m)（code=\(c)）"
-                                    }
-                                }
-                                return "服务端拒绝（code=\(c)）"
-                            }
-                        }
-                    }
-                }
-                for v in dict.values {
-                    if let hit = scan(v, depth: depth + 1) { return hit }
-                }
-            } else if let arr = obj as? [Any] {
-                for v in arr {
-                    if let hit = scan(v, depth: depth + 1) { return hit }
+        guard let j = json else { return false }
+        for k in ["msg", "message", "errorMsg", "error"] {
+            if let m = j[k] as? String, !m.isEmpty {
+                let t = m.lowercased()
+                if t.contains("token") || m.contains("未授权")
+                    || m.contains("登录失效") || m.contains("过期") {
+                    return true
                 }
             }
-            return nil
         }
-        return scan(json, depth: 0)
+        return false
+    }
+
+    /// 内层拒绝：顶层 code 成功、但 data/result 层嵌了非成功
+    /// code/statusCode/resultCode/retCode 或 success=false。只判
+    /// data/result 这一层，不深扫 body——回执 body 里的 CR 等字段
+    /// 是车辆回执语义（CR=1 执行中、256/285 成功），深扫会把
+    /// 正常回执误判成服务端拒绝。内层 code=1 同样按执行中放行。
+    /// 返回内层 msg（无 msg 给 code），没有内层拒绝返回 nil。
+    var innerRejectMessage: String? {
+        guard let j = json else { return nil }
+        for key in ["data", "result"] {
+            guard let dict = j[key] as? [String: Any] else { continue }
+            if let success = dict["success"] as? Bool, !success {
+                for k in ["msg", "message", "errorMsg", "error"] {
+                    if let m = dict[k] as? String, !m.isEmpty { return m }
+                }
+                return "服务端拒绝（success=false）"
+            }
+            for k in ["code", "statusCode", "resultCode", "retCode"] {
+                if let raw = dict[k] {
+                    let c = "\(raw)".trimmingCharacters(in: .whitespaces)
+                    if !c.isEmpty && c != "0" && c != "1" && c != "200" && c != "success" {
+                        for mk in ["msg", "message", "errorMsg", "error"] {
+                            if let m = dict[mk] as? String, !m.isEmpty {
+                                return "\(m)（code=\(c)）"
+                            }
+                        }
+                        return "服务端拒绝（code=\(c)）"
+                    }
+                }
+            }
+        }
+        return nil
     }
 }
 
@@ -688,14 +688,14 @@ enum ArcApi {
             // 回执查询本身被云端拒绝时不能再伪装成「唤醒车辆中」：
             // 凭证失效立即明说；其他拒绝连续 2 次就停并如实报错。
             if r.isAuthReject {
-                throw ApiError("\(control.name)失败：控车登录过期了，请退出重新登录")
+                throw ApiError("\(control.name)已下发，但回执查询失败（控车登录可能过期），请看车上实际状态；控不了车再退出重新登录")
             }
             if !r.ok || r.innerRejectMessage != nil {
                 consecutiveReceiptFailures += 1
                 if consecutiveReceiptFailures >= 2 {
                     let reason = r.ok ? (r.innerRejectMessage ?? "未知原因")
                                       : r.errorMessage
-                    throw ApiError("\(control.name)回执查询失败：\(reason)")
+                    throw ApiError("\(control.name)已下发，但回执查询失败：\(reason)，请看车上实际状态")
                 }
                 let wait = intervals.isEmpty ? 0.8 : intervals.removeFirst()
                 try await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
