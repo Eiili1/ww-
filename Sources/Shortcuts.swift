@@ -1,10 +1,80 @@
 import AppIntents
+import AudioToolbox
 import Foundation
+import UIKit
+import UserNotifications
 
 /// 快捷指令 / Siri：App 侧 AppIntent（小组件那套在扩展里，
 /// 快捷指令 App 只能发现主 App 的意图）。无参数、不用打开 App，
 /// 走同一条 ArcApi.operate 真指令；未登录明确报错不假成功。
 enum ShortcutControl {
+    // MARK: 按下反馈 / 防连按 / 后台续等回执（v1.5.82）
+    // AppIntent 后台运行：震动用系统声音服务 peek 触感（1519，
+    // 小组件同款）+ 提示音，静音开关下可能只震不响，如实降级。
+    static func pressFeedback() {
+        AudioServicesPlaySystemSound(1519)
+        AudioServicesPlaySystemSound(1104)
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+    }
+
+    /// 防连按：锁车类指令下发后未终态期间再次触发不重复反向
+    /// 执行。状态存 UserDefaults 带过期时间（40 秒），进程被杀
+    /// 也不会永久锁死，到期自动失效。
+    private static let guardKey = "shortcutLockPendingUntil"
+    static var lockPending: Bool {
+        Date().timeIntervalSince1970
+            < UserDefaults.standard.double(forKey: guardKey)
+    }
+    private static func setLockPending(_ seconds: TimeInterval) {
+        UserDefaults.standard.set(Date().timeIntervalSince1970 + seconds,
+                                  forKey: guardKey)
+    }
+    private static func clearLockPending() {
+        UserDefaults.standard.removeObject(forKey: guardKey)
+    }
+
+    private static func notify(title: String, body: String) {
+        let c = UNMutableNotificationContent()
+        c.title = title; c.body = body; c.sound = .default
+        UNUserNotificationCenter.current().add(UNNotificationRequest(
+            identifier: "shortcut-lock-\(Int(Date().timeIntervalSince1970))",
+            content: c, trigger: nil))
+    }
+
+    /// 短等未确认后后台续等终态回执（只轮询不重发指令）：
+    /// beginBackgroundTask 争取约 30 秒后台时间，确认成功补成功
+    /// 通知，明确失败/等不到也如实通知，不误报。系统若提前
+    /// 回收进程则通知可能发不出——这是系统限制，防连按锁靠
+    /// 过期时间自动失效，不会卡死。
+    private static func continueWaitingReceipt(locked: Bool) {
+        let name = locked ? "上锁" : "解锁"
+        var bg: UIBackgroundTaskIdentifier = .invalid
+        bg = UIApplication.shared.beginBackgroundTask(withName: "wcar-lock-receipt") {
+            if bg != .invalid { UIApplication.shared.endBackgroundTask(bg); bg = .invalid }
+        }
+        Task {
+            defer {
+                clearLockPending()
+                if bg != .invalid { UIApplication.shared.endBackgroundTask(bg); bg = .invalid }
+            }
+            do {
+                let r = try await ArcApi.pollReceipt(
+                    .lock(locked), token: Keychain.get("mainToken"),
+                    maxPollSeconds: 25) { _ in }
+                if r.confirmed {
+                    AudioServicesPlaySystemSound(1519)
+                    notify(title: "\(name)成功", body: "车辆已确认\(name)")
+                } else {
+                    notify(title: "\(name)还没确认",
+                           body: "指令已下发但车辆没回终态，请看车上实际状态")
+                }
+            } catch {
+                notify(title: "\(name)没确认",
+                       body: "\(error.localizedDescription)")
+            }
+        }
+    }
+
     /// maxPollSeconds 默认 30 与原来一致，其他意图行为不变；锁车类
     /// 意图传 8 秒短等——快捷指令 AppIntent 有系统超时上限，车休眠
     /// 唤醒慢时等满 30 秒会被系统杀掉报 timeout 失灵。短等内没拿到
@@ -27,12 +97,33 @@ enum ShortcutControl {
         return msg.message
     }
 
-    /// 锁车/解锁/切换共用：短等 8 秒回执，未确认如实文案
-    static func runLock(locked: Bool) async throws -> String {
-        try await run(.lock(locked), maxPollSeconds: 8,
-                      unconfirmedMessage: locked
-                        ? "上锁已下发，车辆确认中，请看小组件/车上实际状态"
-                        : "解锁已下发，车辆确认中，请看小组件/车上实际状态")
+    /// 锁车/解锁/切换共用：按下先反馈，防连按，短等 8 秒回执；
+    /// 未确认先如实提示已下发，后台续等终态补通知。
+    /// feedback=false 给切换意图用（它在查状态前已反馈过）。
+    static func runLock(locked: Bool, feedback: Bool = true) async throws -> String {
+        if feedback { pressFeedback() }
+        guard !lockPending else {
+            throw ApiError("上次锁车指令还在确认中，等一下再按，避免反向执行")
+        }
+        setLockPending(40)
+        do {
+            let msg = try await run(.lock(locked), maxPollSeconds: 8,
+                          unconfirmedMessage: locked
+                            ? "上锁已下发，车辆确认中，确认后会通知你"
+                            : "解锁已下发，车辆确认中，确认后会通知你")
+            if msg.contains("确认中") {
+                // 补通知需要通知权限：没授权过就在此申请一次
+                UNUserNotificationCenter.current()
+                    .requestAuthorization(options: [.alert, .sound]) { _, _ in }
+                continueWaitingReceipt(locked: locked)
+            } else {
+                clearLockPending()
+            }
+            return msg
+        } catch {
+            clearLockPending()
+            throw error
+        }
     }
 }
 
@@ -65,6 +156,11 @@ struct ShortcutToggleLockIntent: AppIntent {
         "按云端真实锁状态自动切换：已上锁就解锁，未上锁就上锁。可绑到 iPhone 操作按钮长按触发（设置→操作按钮→快捷指令→选本动作），息屏盲按当车钥匙用。")
     static var openAppWhenRun = false
     func perform() async throws -> some IntentResult & ProvidesDialog {
+        // 按下立刻反馈，先知道按上了，再查状态
+        ShortcutControl.pressFeedback()
+        guard !ShortcutControl.lockPending else {
+            throw ApiError("上次锁车指令还在确认中，等一下再按，避免反向执行")
+        }
         guard LicenseCore.isAuthorized else {
             throw ApiError("还没激活：\(LicenseCore.unauthorizedMessage)")
         }
@@ -72,10 +168,14 @@ struct ShortcutToggleLockIntent: AppIntent {
         guard !Keychain.get("mainToken").isEmpty, !vin.isEmpty else {
             throw ApiError("还没登录：先打开 W控车登录并刷新一次车况")
         }
-        var r = try await ArcApi.carState(vin: vin, token: Keychain.get("tspToken"),
-                                          keys: "status.S3,status.S4", timeout: 6)
-        if !r.ok {
-            // tspToken 可能过期：续期后重试一次（同软件内刷新口径）
+        // 只查 S3/S4 最小键；失败（抛错/被拒）续期后自动重试一次，
+        // 仍失败不猜状态、不发指令，明确报错。
+        func query() async throws -> ApiResult {
+            try await ArcApi.carState(vin: vin, token: Keychain.get("tspToken"),
+                                      keys: "status.S3,status.S4", timeout: 5)
+        }
+        var r: ApiResult? = try? await query()
+        if r?.ok != true {
             let rt = Keychain.get("refreshToken")
             if !rt.isEmpty,
                let rr = try? await ArcApi.refreshTsp(vin: vin, refreshToken: rt),
@@ -84,17 +184,16 @@ struct ShortcutToggleLockIntent: AppIntent {
                 if !tsp.isEmpty { Keychain.set(tsp, for: "tspToken") }
                 let nrt = anyText(deepFind(rr.json, keys: ["refreshToken"]))
                 if !nrt.isEmpty { Keychain.set(nrt, for: "refreshToken") }
-                r = try await ArcApi.carState(vin: vin, token: Keychain.get("tspToken"),
-                                              keys: "status.S3,status.S4", timeout: 6)
             }
+            r = try? await query()
         }
-        guard r.ok else {
-            throw ApiError("云端车况没拉到（\(r.errorMessage)），这次没执行。打开 W控车刷新确认后再试")
+        guard let r, r.ok else {
+            throw ApiError("云端车况没拉到，这次没执行。打开 W控车刷新确认后再试")
         }
         guard let locked = CarState.parse(r.json).locked else {
             throw ApiError("云端锁状态不明，这次没执行。先打开 W控车刷新确认锁状态后再试")
         }
-        let msg = try await ShortcutControl.runLock(locked: !locked)
+        let msg = try await ShortcutControl.runLock(locked: !locked, feedback: false)
         return .result(dialog: IntentDialog(stringLiteral: msg))
     }
 }

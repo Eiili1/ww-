@@ -668,6 +668,16 @@ enum ArcApi {
         }
         await dispatchGate.release()
         if !waitReceipt { return OperateResult(message: "\(control.name)已下发", confirmed: false) }
+        return try await pollReceipt(control, token: token,
+                                     maxPollSeconds: maxPollSeconds,
+                                     onStatus: onStatus)
+    }
+
+    /// 只轮询回执不重新下发：快捷指令短等未确认后后台续等用，
+    /// 避免为了等终态把指令再发一遍。CR 口径与 operate 完全一致。
+    static func pollReceipt(_ control: Control, token: String,
+                            maxPollSeconds: Int,
+                            onStatus: @escaping (String) -> Void) async throws -> OperateResult {
 
         // 回执快速轮询：先密后疏（0.25/0.35/0.5/0.7 秒，之后每 1 秒），
         // 车一回执立刻检出，不再固定等满 1 秒粒度。状态文案每秒才更新一次防 UI 抖动。
