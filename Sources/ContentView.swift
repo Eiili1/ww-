@@ -3628,6 +3628,25 @@ struct AcCabinPage: View {
         // 一屏布局禁用滚动：内容按屏高自适应，车图/温度不被挤到顶部
         GeometryReader { geo in
             let k = min(0.94, max(0.76, geo.size.height / 840))
+            ZStack(alignment: .topLeading) {
+            // 车模层（v1.5.83 预览 v5）：透明座舱放大到可见车宽约屏宽
+            // 47% 右贴边，纵向拉满上半区、车尾伸进卡片后方；
+            // 素材可见车身占图宽 69%、右缘在图宽 84.5% 处，据此换算。
+            // 车头车尾纵向渐暗（头约52%/尾约55%亮度），座舱中间原亮。
+            if let car = state.car {
+                let imgW = geo.size.width * 0.68
+                let imgH = imgW * 4 / 3
+                cabinView(car)
+                    .frame(width: imgW, height: imgH)
+                    .mask(LinearGradient(stops: [
+                        .init(color: .white.opacity(0.52), location: 0),
+                        .init(color: .white, location: 0.30),
+                        .init(color: .white, location: 0.70),
+                        .init(color: .white.opacity(0.55), location: 1)],
+                        startPoint: .top, endPoint: .bottom))
+                    .position(x: geo.size.width - imgW * 0.845 + imgW / 2,
+                              y: imgH / 2 + 14 * k)
+            }
             VStack(alignment: .leading, spacing: 0) {
                 if let car = state.car {
                     cabinHeader(car, scale: k)
@@ -3641,13 +3660,33 @@ struct AcCabinPage: View {
                     Spacer(minLength: 0)
                 }
             }
-            .padding(.bottom, 104)
+            }
+            // 卡片下移贴近 Dock 导航（Yard：下面还有距离利用起来），
+            // 底部预留 104→82，不挡导航、一屏不滚动
+            .padding(.bottom, 82)
             .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
         }
         .background {
-            // 冷暖光晕：只认云端空调真开切色，未开中性底
+            // 深蓝青氛围底（v1.5.83）：上部蓝青渐暗到下部，
+            // 右上/左上柔光；浅色用浅蓝青对应氛围。
+            // 空调真开再叠冷暖光晕切色，只认云端真开。
             ZStack {
-                Theme.bg
+                LinearGradient(colors: scheme == .dark
+                    ? [Color(red: 0.03, green: 0.13, blue: 0.17),
+                       Color(red: 0.02, green: 0.07, blue: 0.10),
+                       Color(red: 0.01, green: 0.03, blue: 0.05)]
+                    : [Color(red: 0.86, green: 0.93, blue: 0.95),
+                       Color(red: 0.93, green: 0.97, blue: 0.98),
+                       Color(red: 0.97, green: 0.99, blue: 0.99)],
+                    startPoint: .top, endPoint: .bottom)
+                Ellipse().fill(Color(red: 0.10, green: 0.45, blue: 0.55)
+                    .opacity(scheme == .dark ? 0.35 : 0.20))
+                    .frame(width: 460, height: 420).blur(radius: 90)
+                    .offset(x: 170, y: -320)
+                Ellipse().fill(Color(red: 0.08, green: 0.38, blue: 0.48)
+                    .opacity(scheme == .dark ? 0.22 : 0.14))
+                    .frame(width: 420, height: 380).blur(radius: 90)
+                    .offset(x: -180, y: -300)
                 if state.car?.acOn == true {
                     Ellipse().fill(acFlowColor.opacity(
                         (scheme == .dark ? 0.20 : 0.16) * (acWindMode == .vent ? 0.55 : 1)))
@@ -3756,18 +3795,16 @@ struct AcCabinPage: View {
                 }
                 .frame(width: col)
                 .padding(.top, 14 * k)
-                // 中 1/3：圆盘滚轮
+                // 中：圆盘滚轮左移避让放大后的车模（v1.5.83），
+                // 数字列不被车身挡；右半边留给车模层
                 VStack(spacing: 8 * k) {
-                    tempWheel(scale: k, width: col)
+                    tempWheel(scale: k, width: col * 0.78)
                     Text("上下滚动滚轮调温").font(.caption2).foregroundColor(Theme.ink3)
+                        .fixedSize()
                 }
-                .frame(width: col)
+                .frame(width: col * 0.78)
                 .padding(.top, 10 * k)
-                // 右 1/3：座舱
-                cabinView(car)
-                    .frame(width: col - 12, height: (col - 12) * 4 / 3)
-                    .frame(width: col)
-                    .padding(.top, 6 * k)
+                Spacer(minLength: 0)
             }
         }
         .frame(height: 256 * k)
@@ -3984,14 +4021,12 @@ struct AcCabinPage: View {
             comfortCard()
         }
         .padding(10)
-        // 透明毛玻璃同充电页功率卡：无色液态玻璃透出背景光晕与座舱尾部反射
-        .liquidGlass(cornerRadius: 26)
-        .overlay(RoundedRectangle(cornerRadius: 26)
-            .strokeBorder(LinearGradient(
-                colors: [.white.opacity(scheme == .dark ? 0.35 : 0.7),
-                         .white.opacity(0.08)],
-                startPoint: .top, endPoint: .bottom), lineWidth: 1)
-            .allowsHitTesting(false))
+        // 蓝灰半透明毛玻璃（v1.5.83）：卡片更透，车尾轮廓透过
+        // 卡片可见，按钮在卡片内容层完整显示不被车模盖。
+        // 只留玻璃自带单线高光边，不再叠描边（叠了就是双线）。
+        .liquidGlass(cornerRadius: 26, tint: scheme == .dark
+            ? Color(red: 0.10, green: 0.18, blue: 0.24).opacity(0.38)
+            : Color(red: 0.75, green: 0.86, blue: 0.90).opacity(0.38))
     }
 
     /// 圆形按键同主页：玻璃圆钮+SF图标+下方标签，激活发光描边
@@ -5053,6 +5088,7 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.5.83", "2026-12-28", "空调座舱页换新样子。问题：空调页纯黑底、车模太小，看着不好看。改法：背景换深蓝青氛围色带柔光（浅色是浅蓝青），透明座舱车模放大占右半边、车头车尾压暗、座舱中间保持亮，卡片更透能透出车尾轮廓，卡片往下挪贴近底部导航；滚轮左移不被车模挡。温度大数字倒影、滚轮调温、全部按钮功能、经典版样式都不变。待实机确认：深浅两版车模大小位置、车尾透卡效果、按钮完整不被挡、卡片不挡导航。"),
         ("v1.5.82", "2026-12-27", "优化操作按钮锁车切换的休眠等待。问题：车休眠时长按操作按钮要等几秒才有动静，不知道按上没有；连按还会反向执行。改法：按下立刻震动加提示音；查锁状态失败自动重试一次，查不到仍不发指令；指令下发后短等没确认先提示已下发，后台继续等回执，车确认了补发成功通知，等不到明确说没确认请看车实际状态；上次还没确认时再按不重复执行，提示等一下。车休眠唤醒本身的几秒是车机的，软件消不掉。其他功能未动。待实机确认：休眠时长按有反馈、不连按出错、成功通知能收到。空调页右上角新增「预约备车」入口（座舱版/经典版都有）：选好温度和座椅/方向盘档位一键复制参数，页面一步步教去快捷指令建定时自动化；软件不能替你建自动化，定时靠快捷指令触发。"),
         ("v1.5.81", "2026-12-27", "修误报控车登录过期。问题：车明明能上锁解锁，软件却弹「锁车失败：控车登录过期」。原因：上一版查凭证失效时扫了云端回执全文，回执里带 TOKEN 字段名就被误判。改法：只看云端明确的拒绝文案和状态码，不再扫全文；回执查询真失败时如实说指令已下发、请看车实际状态，不直接断言失败。其他功能未动。待实机确认：锁车解锁不再误报过期。"),
         ("v1.5.80", "2026-12-27", "修登录页键盘收不了、登录按钮点不动。问题：验证码填好后数字键盘收不下去，点登录没反应。原因：登录和授权页没有收键盘的方法，键盘挡着按钮点按。改法：键盘上方加「完成」按钮，点页面空白处收键盘，下滑也能收；点登录、发送验证码、完成授权时先收键盘再执行；按钮整块都可点。其他功能未动。待实机确认：键盘能收、登录按钮能点、能正常登录。"),
