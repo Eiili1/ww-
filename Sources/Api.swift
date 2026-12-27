@@ -667,17 +667,25 @@ enum ArcApi {
             throw error
         }
         await dispatchGate.release()
+        // 存下本次下发的 remoteToken：快捷指令短等未确认后后台续等
+        // 回执时要用同一个值查询（rt 是 operate 局部变量，跨函数传参）
+        UserDefaults.standard.set(rt, forKey: "lastRemoteToken")
         if !waitReceipt { return OperateResult(message: "\(control.name)已下发", confirmed: false) }
-        return try await pollReceipt(control, token: token,
+        return try await pollReceipt(control, token: token, remoteToken: rt,
                                      maxPollSeconds: maxPollSeconds,
                                      onStatus: onStatus)
     }
 
     /// 只轮询回执不重新下发：快捷指令短等未确认后后台续等用，
     /// 避免为了等终态把指令再发一遍。CR 口径与 operate 完全一致。
+    /// remoteToken 不传时取 operate 下发时存的 lastRemoteToken。
     static func pollReceipt(_ control: Control, token: String,
+                            remoteToken: String? = nil,
                             maxPollSeconds: Int,
                             onStatus: @escaping (String) -> Void) async throws -> OperateResult {
+        let rt = remoteToken
+            ?? UserDefaults.standard.string(forKey: "lastRemoteToken")
+            ?? Self.remoteToken()
 
         // 回执快速轮询：先密后疏（0.25/0.35/0.5/0.7 秒，之后每 1 秒），
         // 车一回执立刻检出，不再固定等满 1 秒粒度。状态文案每秒才更新一次防 UI 抖动。
