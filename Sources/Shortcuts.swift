@@ -38,6 +38,47 @@ struct ShortcutUnlockIntent: AppIntent {
     }
 }
 
+/// 操作按钮切换锁车：绑 iPhone 操作按钮长按触发。先拉云端真实
+/// 锁状态（S4/S3）再反向执行，不用本地文件/快照记状态冒充真值；
+/// 云端拉不到或状态不明绝不猜方向、不发指令。
+struct ShortcutToggleLockIntent: AppIntent {
+    static var title: LocalizedStringResource = "锁车/解锁切换"
+    static var description = IntentDescription(
+        "按云端真实锁状态自动切换：已上锁就解锁，未上锁就上锁。可绑到 iPhone 操作按钮长按触发（设置→操作按钮→快捷指令→选本动作），息屏盲按当车钥匙用。")
+    static var openAppWhenRun = false
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        guard LicenseCore.isAuthorized else {
+            throw ApiError("还没激活：\(LicenseCore.unauthorizedMessage)")
+        }
+        let vin = Prefs.vin
+        guard !Keychain.get("mainToken").isEmpty, !vin.isEmpty else {
+            throw ApiError("还没登录：先打开 W控车登录并刷新一次车况")
+        }
+        var r = try await ArcApi.carState(vin: vin, token: Keychain.get("tspToken"))
+        if !r.ok {
+            // tspToken 可能过期：续期后重试一次（同软件内刷新口径）
+            let rt = Keychain.get("refreshToken")
+            if !rt.isEmpty,
+               let rr = try? await ArcApi.refreshTsp(vin: vin, refreshToken: rt),
+               rr.ok {
+                let tsp = anyText(deepFind(rr.json, keys: ["tspToken", "token", "accessToken"]))
+                if !tsp.isEmpty { Keychain.set(tsp, for: "tspToken") }
+                let nrt = anyText(deepFind(rr.json, keys: ["refreshToken"]))
+                if !nrt.isEmpty { Keychain.set(nrt, for: "refreshToken") }
+                r = try await ArcApi.carState(vin: vin, token: Keychain.get("tspToken"))
+            }
+        }
+        guard r.ok else {
+            throw ApiError("云端车况没拉到（\(r.errorMessage)），这次没执行。打开 W控车刷新确认后再试")
+        }
+        guard let locked = CarState.parse(r.json).locked else {
+            throw ApiError("云端锁状态不明，这次没执行。先打开 W控车刷新确认锁状态后再试")
+        }
+        let msg = try await ShortcutControl.run(.lock(!locked))
+        return .result(dialog: IntentDialog(stringLiteral: msg))
+    }
+}
+
 struct ShortcutAcOnIntent: AppIntent {
     static var title: LocalizedStringResource = "开空调"
     static var openAppWhenRun = false
@@ -172,6 +213,9 @@ struct WCarShortcuts: AppShortcutsProvider {
         AppShortcut(intent: ShortcutUnlockIntent(),
                     phrases: ["用 \(.applicationName) 解锁"],
                     shortTitle: "解锁", systemImageName: "lock.open.fill")
+        AppShortcut(intent: ShortcutToggleLockIntent(),
+                    phrases: ["用 \(.applicationName) 切换锁车"],
+                    shortTitle: "锁车/解锁切换", systemImageName: "lock.rotation")
         AppShortcut(intent: ShortcutAcOnIntent(),
                     phrases: ["用 \(.applicationName) 开空调"],
                     shortTitle: "开空调", systemImageName: "fan.fill")
