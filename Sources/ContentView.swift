@@ -184,11 +184,23 @@ struct ContentView: View {
     @StateObject private var updater = UpdateChecker()
     @StateObject private var license = LicenseManager()
     @AppStorage("disclaimerAcceptedV1") private var disclaimerAccepted = false
+    /// 新手引导（v1.5.87）：全新安装首次登录进主界面后弹一次。
+    /// guidePending 在全新安装首启时置位（还没同意过免责声明 =
+    /// 新装；老用户升级时免责声明早已同意，直接标记已看不弹）。
+    /// 看完/跳过后 guideSeen 置位，以后不再弹；「更多」里可重看。
+    @AppStorage("onboardingGuideSeenV1") private var guideSeen = false
+    @AppStorage("onboardingGuidePendingV1") private var guidePending = false
+    private var showGuide: Bool {
+        guidePending && !guideSeen && disclaimerAccepted
+            && state.phase == .ready && license.isAuthorized
+    }
     /// 更新弹窗只在已登录+已激活+已同意免责声明时展示，
     /// 未激活/激活页/登录页不弹、不遮挡流程；激活后同次启动内正常弹出。
+    /// 新手引导在场时更新弹窗让路，引导看完再弹。
     private var showUpdatePrompt: Bool {
         updater.available != nil && disclaimerAccepted
             && state.phase == .ready && license.isAuthorized
+            && !showGuide
     }
     var body: some View {
         ZStack {
@@ -238,6 +250,23 @@ struct ContentView: View {
         .sheet(isPresented: .constant(!disclaimerAccepted)) {
             DisclaimerPage(accepting: true) { disclaimerAccepted = true }
                 .interactiveDismissDisabled()
+        }
+        .sheet(isPresented: Binding(
+            get: { showGuide },
+            set: { if !$0 { guideSeen = true; guidePending = false } })) {
+            OnboardingGuideView {
+                guideSeen = true; guidePending = false
+            }
+            .interactiveDismissDisabled()
+        }
+        .onAppear {
+            // 新手引导资格判定只在首启做一次：
+            // 还没同意过免责声明 = 全新安装，记待引导，首次登录
+            // 进主界面后弹；已同意过 = 老用户升级，直接标记已看不弹。
+            if !guideSeen && !guidePending {
+                if disclaimerAccepted { guideSeen = true }
+                else { guidePending = true }
+            }
         }
         .task {
             // 启动查停用名单（拉不到用缓存，不因断网锁人）
@@ -4936,6 +4965,7 @@ struct MorePage: View {
     @AppStorage("preWakeOnOpen") private var preWake = false  // 打开软件提前唤醒（v1.5.54，默认关）
     @State private var showPreWakeInfo = false
     @State private var showActionButtonInfo = false
+    @State private var showGuide = false
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 16) {
@@ -5072,6 +5102,10 @@ struct MorePage: View {
                         RawStatusPage()
                     }
                     menuDivider()
+                    Button { showGuide = true } label: {
+                        menuRow(icon: "hand.wave.fill", title: "新手引导", note: "功能介绍")
+                    }
+                    menuDivider()
                     MenuLink(icon: "megaphone.fill", title: "使用提示", note: "") {
                         NoticePage()
                     }
@@ -5110,6 +5144,9 @@ struct MorePage: View {
             }
             Button("取消", role: .cancel) {}
         }
+        .sheet(isPresented: $showGuide) {
+            OnboardingGuideView { showGuide = false }
+        }
     }
 }
 
@@ -5117,6 +5154,7 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.5.87", "2026-12-28", "新增首次登录新手引导。新车友第一次登录进来不知道有哪些功能、入口在哪。改法：全新安装第一次登录进主界面后弹四页引导，左右滑翻页、可跳过，看完不再弹；内容是主页看车况（点电量进充电页、点空调行进空调页）、远程控车、小组件和操作按钮怎么加、预约备车入口和注意事项（非官方、仅 S5/T5、休眠后首次控车慢别连点）。老用户升级不弹，「更多→新手引导」随时能重看。原理：全新安装首启记一个待引导标记，登录激活进主界面才弹；老用户免责声明早已同意，升级首启直接标记已看。待实机确认：新装首次登录弹出、老用户升级不弹、更多里能重看、深浅色看得清。"),
         ("v1.5.86", "2026-12-28", "空调座舱页左侧排版整理。问题：底部卡片和右侧车模位置都定版了，左侧温度、滚轮和状态信息居中对齐、每行长短不一样，看着歪歪扭扭，和下方卡片之间空白也大。改法：左侧整块往下挪靠近卡片（半度温度下移约 44pt、整数温度下移约 24pt，两种底边齐平不压卡片），全部改左对齐一条线；车内、车外、状态拆成三行，标签和数值分两列对齐，刷新状态单独一行；滚轮数字右对齐成一列、刻度线对齐，去掉「上下滚动滚轮调温」提示句。温度大数字倒影、滚轮调温手感、全部按钮功能、卡片和车模位置、经典版样式都不变。待实机确认：左侧对齐整齐、与卡片间距合适不重合、滚轮数字成列。"),
         ("v1.5.85", "2026-12-28", "空调座舱页卡片再下移。问题：1.5.84 实机看，车模前排座椅下沿还是被卡片切住。改法：车模大小位置不动，卡片上沿再往下挪约 28pt，座椅完整露出并留明显间距；卡内行距和上下内边距再收紧 8pt，卡底往下约 36pt，与底部导航不重合、还是一屏不用滑。温度、滚轮、全部按钮功能、经典版样式都不变。待实机确认：前排座椅完整露出、卡片不挡导航。"),
         ("v1.5.84", "2026-12-28", "空调座舱页卡片下移。问题：新样子实机看，卡片上沿切在车模前排座椅下半部，前排座椅露不全。改法：车模大小位置不动，卡片整体往下挪 24pt，卡内行距和上下内边距共收紧 8pt，卡底只往下约 16pt，不挡底部导航、还是一屏不用滑。温度、滚轮、全部按钮功能、经典版样式都不变。待实机确认：前排座椅完整露出、卡片不挡导航。"),
