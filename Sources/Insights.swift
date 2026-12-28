@@ -106,6 +106,8 @@ struct ChargeReminderPage: View {
 struct TripHistoryPage: View {
     @ObservedObject private var recorder = TripRecorder.shared
     @State private var showExplain = false
+    /// 长说明默认收起，只留开关行+一行状态，免得占地方
+    @State private var showDetail = false
     /// 日历当前显示的月份（该月 1 日零点）；selectedDay=nil 表示看全部
     @State private var displayedMonth: Date = {
         let cal = Calendar.current
@@ -174,8 +176,20 @@ struct TripHistoryPage: View {
                             .foregroundColor(Theme.ink2)
                     }
                 }
-                Text("开启后平时不开 GPS，只用系统低功耗位置哨兵守着；识别到车辆产生速度才打开 GPS 记录轨迹，车速为 0 且锁车后自动收段并关闭 GPS，回到哨兵省电。定位只用于行程记录，轨迹只存手机本地、不上传；步行、坐别人的车不会记。记录时状态栏有蓝色提示，可随时在这里关闭。不开启则只有靠打开 App 刷新推算的估算行程，轨迹点稀疏。")
-                    .font(.footnote).foregroundColor(Theme.ink3)
+                Button {
+                    withAnimation { showDetail.toggle() }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text("说明").font(.caption)
+                        Image(systemName: showDetail
+                              ? "chevron.up" : "chevron.down")
+                            .font(.caption2.weight(.semibold))
+                    }.foregroundColor(Theme.ink3)
+                }
+                if showDetail {
+                    Text("开启后平时不开 GPS，只用系统低功耗位置哨兵守着；识别到车辆产生速度才打开 GPS 记录轨迹，车速为 0 且锁车后自动收段并关闭 GPS，回到哨兵省电。定位只用于行程记录，轨迹只存手机本地、不上传；步行、坐别人的车不会记。记录时状态栏有蓝色提示，可随时在这里关闭。不开启则只有靠打开 App 刷新推算的估算行程，轨迹点稀疏。")
+                        .font(.footnote).foregroundColor(Theme.ink3)
+                }
                 if recorder.enabled,
                    recorder.authStatus == .denied
                     || recorder.authStatus == .authorizedWhenInUse {
