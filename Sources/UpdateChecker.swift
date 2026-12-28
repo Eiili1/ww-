@@ -151,6 +151,9 @@ struct UpdatePromptView: View {
     let onUpdate: () -> Void
     let onIgnore: () -> Void
     let onClose: () -> Void
+    /// 说明文字实测高度：ScrollView 会撑满 maxHeight，短说明留大块空白
+    /// （Yard 实机截图），按实测高度给 ScrollView 定高、封顶 220 滚动。
+    @State private var notesHeight: CGFloat = 44
 
     var body: some View {
         ZStack {
@@ -176,8 +179,14 @@ struct UpdatePromptView: View {
                             .font(.subheadline).foregroundColor(Theme.ink2)
                             .lineSpacing(3)
                             .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(GeometryReader { geo in
+                                Color.clear.preference(
+                                    key: NotesHeightKey.self,
+                                    value: geo.size.height)
+                            })
                     }
-                    .frame(maxHeight: 220)
+                    .frame(height: min(max(notesHeight, 1), 220))
+                    .onPreferenceChange(NotesHeightKey.self) { notesHeight = $0 }
                 }
                 HStack(spacing: 10) {
                     Button(action: onIgnore) {
@@ -205,6 +214,7 @@ struct UpdatePromptView: View {
             }
             .padding(18)
             .frame(maxWidth: 340)
+            .fixedSize(horizontal: false, vertical: true)
             .background(Theme.surface)
             .cornerRadius(20)
             .overlay(RoundedRectangle(cornerRadius: 20)
@@ -213,5 +223,12 @@ struct UpdatePromptView: View {
             .padding(.horizontal, 28)
         }
         .transition(.opacity.combined(with: .scale(scale: 0.96)))
+    }
+}
+
+private struct NotesHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 44
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
     }
 }
