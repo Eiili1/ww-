@@ -17,6 +17,9 @@ import UIKit
 /// 可随时在行程页关闭。后台定位会耗电，记录时状态栏有蓝色提示。
 struct GPSPoint: Codable {
     var t: Date; var lat: Double; var lon: Double; var speedKmh: Double
+    /// 记录时最近一次云端电量（%），供行程电量曲线；旧数据无此
+    /// 字段解码为 nil，旧行程不编造电量曲线
+    var soc: Double?
 }
 
 struct GPSTrip: Codable {
@@ -46,7 +49,8 @@ enum GPSTripStore {
             TripRecord(start: $0.start, end: $0.end,
                        distanceKm: $0.distanceKm, socDrop: 0,
                        points: $0.points.map {
-                           TripTrackPoint(t: $0.t, lat: $0.lat, lon: $0.lon)
+                           TripTrackPoint(t: $0.t, lat: $0.lat, lon: $0.lon,
+                                          speedKmh: $0.speedKmh, soc: $0.soc)
                        },
                        gps: true, maxSpeedKmh: $0.maxSpeedKmh)
         }
@@ -83,6 +87,8 @@ final class TripRecorder: NSObject, ObservableObject,
     private var vehicleZeroSince: Date?      // 车速连续 ≤1 的起点
     private var suppressUntil: Date?         // 车速为 0 被否后暂不开段
     private var lastSpeedCheckAt: Date?      // 后台查车速节流
+    private var lastSoc: Double?             // 最近一次云端电量 %
+    private var lastSocAt: Date?
     private var checkingVehicleSpeed = false
     private var gpsOn = false            // 精确 GPS 是否开着（省电开关）
     private var gpsStartedAt: Date?      // 本次开 GPS 时刻（防空转）
@@ -162,7 +168,9 @@ final class TripRecorder: NSObject, ObservableObject,
                           distanceKm: km, socDrop: 0,
                           points: pts.map {
                               TripTrackPoint(t: $0.t, lat: $0.lat,
-                                             lon: $0.lon)
+                                             lon: $0.lon,
+                                             speedKmh: $0.speedKmh,
+                                             soc: $0.soc)
                           },
                           gps: true,
                           maxSpeedKmh: pts.map(\.speedKmh).max(),
@@ -194,7 +202,10 @@ final class TripRecorder: NSObject, ObservableObject,
 
     /// AppState 每次刷新车况、或后台自查拿到车速时调用
     func noteVehicleSpeed(_ speed: Double?, locked: Bool? = nil,
-                          at: Date = Date()) {
+                          soc: Double? = nil, at: Date = Date()) {
+        if let soc, soc >= 0, soc <= 100 {
+            lastSoc = soc; lastSocAt = at
+        }
         guard enabled, let speed else { return }
         vehicleSpeedKmh = speed
         lastVehicleSpeedAt = at
@@ -308,6 +319,7 @@ final class TripRecorder: NSObject, ObservableObject,
         Task { [weak self] in
             var speed: Double?
             var locked: Bool?
+            var soc: Double?
             if var r = try? await ArcApi.carState(
                 vin: vin, token: Keychain.get("tspToken")) {
                 if !r.ok {
@@ -330,13 +342,13 @@ final class TripRecorder: NSObject, ObservableObject,
                 }
                 if r.ok {
                     let st = CarState.parse(r.json)
-                    speed = st.speedKmh; locked = st.locked
+                    speed = st.speedKmh; locked = st.locked; soc = st.soc
                 }
             }
             await MainActor.run {
                 guard let self else { return }
                 self.checkingVehicleSpeed = false
-                self.noteVehicleSpeed(speed, locked: locked)
+                self.noteVehicleSpeed(speed, locked: locked, soc: soc)
             }
         }
     }
@@ -465,10 +477,14 @@ final class TripRecorder: NSObject, ObservableObject,
             }
         }
         if speed > 200 { return }        // 漂移点
+        // 电量只认 10 分钟内的云端值，太旧宁可留空不冒充
+        let freshSoc = lastSocAt.map {
+            loc.timestamp.timeIntervalSince($0) <= 600
+        } == true ? lastSoc : nil
         let pt = GPSPoint(t: loc.timestamp,
                           lat: loc.coordinate.latitude,
                           lon: loc.coordinate.longitude,
-                          speedKmh: speed)
+                          speedKmh: speed, soc: freshSoc)
         if let prev = lastFix {
             if pt.t <= prev.t { return }
             if pt.t.timeIntervalSince(prev.t) > 600 {

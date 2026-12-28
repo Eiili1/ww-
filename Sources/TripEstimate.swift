@@ -181,6 +181,9 @@ enum TripStore {
 /// 行程轨迹点（车端原始 WGS-84，显示时转 GCJ-02）
 struct TripTrackPoint {
     var t: Date; var lat: Double; var lon: Double
+    /// 该点速度/电量（行程曲线用）；无记录为 nil 不编造
+    var speedKmh: Double?
+    var soc: Double?
 }
 
 struct TripRecord {
@@ -242,12 +245,14 @@ extension TripStore {
                     * cos(lat * .pi / 180)
                 if dx * dx + dy * dy < 30 * 30 { continue }
             }
-            pts.append(TripTrackPoint(t: s.t, lat: lat, lon: lon))
+            pts.append(TripTrackPoint(t: s.t, lat: lat, lon: lon,
+                                  speedKmh: s.speedKmh, soc: s.soc))
         }
         // 终点被去重吃掉时补回，保证路线到停车点
         if let s = segment.last, let lat = s.lat, let lon = s.lon,
            let last = pts.last, last.lat != lat || last.lon != lon {
-            pts.append(TripTrackPoint(t: s.t, lat: lat, lon: lon))
+            pts.append(TripTrackPoint(t: s.t, lat: lat, lon: lon,
+                                  speedKmh: s.speedKmh, soc: s.soc))
         }
         return pts
     }

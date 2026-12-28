@@ -200,6 +200,7 @@ struct TripHistoryPage: View {
             TripCalendarCard(trips: all,
                              displayedMonth: $displayedMonth,
                              selectedDay: $selectedDay)
+            TripStatsCard(trips: all)
             HStack(spacing: 8) {
                 Text(listTitle(shown: shown))
                     .font(.headline).foregroundColor(Theme.ink)
@@ -419,10 +420,12 @@ struct TripRoutePage: View {
     var body: some View {
         Group {
             if trip.hasRoute {
-                ZStack(alignment: .bottom) {
+                ScrollView {
+                  VStack(spacing: 12) {
                     TripRouteMapView(coords: coords,
                                      dark: scheme == .dark)
-                        .ignoresSafeArea(edges: .bottom)
+                        .frame(height: 380)
+                        .cornerRadius(16)
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
                             Text(trip.startText).font(.headline)
@@ -442,7 +445,8 @@ struct TripRoutePage: View {
                     }
                     .padding(14)
                     .liquidGlass(cornerRadius: 16)
-                    .padding(.horizontal, 16).padding(.bottom, 18)
+                    TripCurveCard(trip: trip)
+                  }.padding(.horizontal, 16).padding(.bottom, 18)
                 }
             } else {
                 DetailPage(title: "行程路线") {
@@ -459,6 +463,7 @@ struct TripRoutePage: View {
                         Text("这段行程没有轨迹记录：更新前老行程没存坐标，补不回来。在行程记录页开启「后台记录行程」，之后开车时手机放车上，就会自动记下真实路线。")
                             .font(.subheadline).foregroundColor(Theme.ink2)
                     }.card()
+                    TripCurveCard(trip: trip)
                 }
             }
         }
@@ -695,5 +700,211 @@ struct UsageStatsPage: View {
             Text("全部由本地刷新快照推算（估算）：没打开 App 的时段会漏，电耗按 65kWh 电池与电量变化估算，不冒充车机真值。")
                 .font(.footnote).foregroundColor(Theme.ink3)
         }
+    }
+}
+
+// MARK: - 行程曲线（速度/电量，自绘 Path，无第三方）
+/// 速度 km/h 与电量 % 随时间两条曲线，面积填充，拖动看该点
+/// 时间/速度/电量。旧行程无电量点如实提示不编造。
+struct TripCurveCard: View {
+    var trip: TripRecord
+    @State private var sel: Int?
+
+    private var speedPts: [(Date, Double)] {
+        trip.points.compactMap { p in p.speedKmh.map { (p.t, $0) } }
+    }
+    private var socPts: [(Date, Double)] {
+        trip.points.compactMap { p in p.soc.map { (p.t, $0) } }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("行程曲线").font(.headline).foregroundColor(Theme.ink)
+            if speedPts.count < 2 {
+                Text("轨迹点太少，画不出曲线。")
+                    .font(.subheadline).foregroundColor(Theme.ink2)
+            } else {
+                curve(title: "速度", unit: "km/h", pts: speedPts,
+                      color: Theme.mint, minZero: true)
+                if socPts.count < 2 {
+                    Text("旧行程未记录电量曲线（新行程会自动记录）。")
+                        .font(.footnote).foregroundColor(Theme.ink3)
+                } else {
+                    curve(title: "电量", unit: "%", pts: socPts,
+                          color: .orange, minZero: false)
+                }
+                if let sel, sel < trip.points.count {
+                    let p = trip.points[sel]
+                    Text(selText(p)).font(.caption)
+                        .foregroundColor(Theme.ink2)
+                } else {
+                    Text("按住曲线拖动可看某一时刻的速度和电量。")
+                        .font(.footnote).foregroundColor(Theme.ink3)
+                }
+            }
+        }.card()
+    }
+
+    private func selText(_ p: TripTrackPoint) -> String {
+        let f = DateFormatter(); f.dateFormat = "HH:mm:ss"
+        var s = f.string(from: p.t)
+        if let v = p.speedKmh { s += " · \(Int(v.rounded())) km/h" }
+        if let v = p.soc { s += " · 电量 \(Int(v.rounded()))%" }
+        return s
+    }
+
+    private func curve(title: String, unit: String,
+                       pts: [(Date, Double)], color: Color,
+                       minZero: Bool) -> some View {
+        let vals = pts.map(\.1)
+        let lo = minZero ? 0 : max(0, (vals.min() ?? 0) - 2)
+        let hi = max((vals.max() ?? 1), lo + 1)
+        let t0 = pts.first!.0, t1 = pts.last!.0
+        let span = max(t1.timeIntervalSince(t0), 1)
+        let tf = DateFormatter(); tf.dateFormat = "HH:mm"
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(title).font(.subheadline.weight(.medium))
+                    .foregroundColor(Theme.ink)
+                Spacer()
+                Text("最高 \(Int((vals.max() ?? 0).rounded()))\(unit)"
+                     + " · 最低 \(Int((vals.min() ?? 0).rounded()))\(unit)")
+                    .font(.caption).foregroundColor(Theme.ink2)
+            }
+            GeometryReader { geo in
+                let w = geo.size.width, h = geo.size.height
+                let xy: (Int) -> CGPoint = { i in
+                    CGPoint(
+                        x: w * CGFloat(pts[i].0.timeIntervalSince(t0) / span),
+                        y: h * CGFloat(1 - (pts[i].1 - lo) / (hi - lo)))
+                }
+                ZStack {
+                    Path { path in
+                        path.move(to: CGPoint(x: 0, y: h))
+                        for i in pts.indices { path.addLine(to: xy(i)) }
+                        path.addLine(to: CGPoint(x: w, y: h))
+                        path.closeSubpath()
+                    }.fill(color.opacity(0.18))
+                    Path { path in
+                        path.move(to: xy(0))
+                        for i in pts.indices.dropFirst() {
+                            path.addLine(to: xy(i))
+                        }
+                    }.stroke(color, lineWidth: 2)
+                    if let sel {
+                        // 选中点按时间映射到本曲线最近点
+                        let target = trip.points.indices.contains(sel)
+                            ? trip.points[sel].t : t0
+                        let idx = pts.indices.min {
+                            abs(pts[$0].0.timeIntervalSince(target))
+                                < abs(pts[$1].0.timeIntervalSince(target))
+                        } ?? 0
+                        Circle().fill(color).frame(width: 8, height: 8)
+                            .position(xy(idx))
+                    }
+                }
+                .contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 0).onChanged { g in
+                    let ratio = min(max(g.location.x / max(w, 1), 0), 1)
+                    let target = t0.addingTimeInterval(span * Double(ratio))
+                    sel = trip.points.indices.min {
+                        abs(trip.points[$0].t.timeIntervalSince(target))
+                            < abs(trip.points[$1].t.timeIntervalSince(target))
+                    }
+                })
+            }.frame(height: 90)
+            HStack {
+                Text(tf.string(from: t0)).font(.caption2)
+                    .foregroundColor(Theme.ink3)
+                Spacer()
+                Text(tf.string(from: t1)).font(.caption2)
+                    .foregroundColor(Theme.ink3)
+            }
+        }
+    }
+}
+
+// MARK: - 里程统计（今日/本周/本月/总 + 按天柱状图）
+struct TripStatsCard: View {
+    var trips: [TripRecord]
+    @State private var days = 7
+
+    private func sum(since: Date) -> Double {
+        trips.filter { $0.start >= since }.reduce(0) { $0 + $1.distanceKm }
+    }
+
+    var body: some View {
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: Date())
+        let week = cal.date(from: cal.dateComponents(
+            [.yearForWeekOfYear, .weekOfYear], from: Date())) ?? today
+        let month = cal.date(from: cal.dateComponents(
+            [.year, .month], from: Date())) ?? today
+        let total = trips.reduce(0) { $0 + $1.distanceKm }
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("里程统计").font(.headline).foregroundColor(Theme.ink)
+            HStack(spacing: 8) {
+                stat("今日", sum(since: today))
+                stat("本周", sum(since: week))
+                stat("本月", sum(since: month))
+                stat("总里程", total)
+            }
+            HStack(spacing: 8) {
+                Text("按天里程").font(.subheadline)
+                    .foregroundColor(Theme.ink2)
+                Spacer()
+                ForEach([7, 30], id: \.self) { d in
+                    Button("近\(d)天") { days = d }
+                        .font(.caption.weight(days == d ? .bold : .regular))
+                        .foregroundColor(days == d ? Theme.mint : Theme.ink3)
+                }
+            }
+            bars(cal: cal, today: today)
+            Text("按行程出发日汇总，无记录的日子为 0。")
+                .font(.footnote).foregroundColor(Theme.ink3)
+        }.card()
+    }
+
+    private func stat(_ label: String, _ km: Double) -> some View {
+        VStack(spacing: 2) {
+            Text(String(format: "%.1f", km))
+                .font(.headline).foregroundColor(Theme.ink)
+            Text("\(label) km").font(.caption2)
+                .foregroundColor(Theme.ink3)
+        }.frame(maxWidth: .infinity)
+    }
+
+    private func bars(cal: Calendar, today: Date) -> some View {
+        let dayList: [(Date, Double)] = (0..<days).reversed().map { back in
+            let day = cal.date(byAdding: .day, value: -back, to: today)!
+            let km = trips.filter {
+                cal.isDate($0.start, inSameDayAs: day)
+            }.reduce(0) { $0 + $1.distanceKm }
+            return (day, km)
+        }
+        let maxKm = max(dayList.map(\.1).max() ?? 1, 1)
+        let f = DateFormatter(); f.dateFormat = "M/d"
+        return HStack(alignment: .bottom, spacing: days == 7 ? 10 : 3) {
+            ForEach(Array(dayList.enumerated()), id: \.offset) { _, item in
+                VStack(spacing: 3) {
+                    if days == 7 {
+                        Text(item.1 > 0
+                             ? String(format: "%.0f", item.1) : "0")
+                            .font(.caption2).foregroundColor(Theme.ink2)
+                    }
+                    RoundedRectangle(cornerRadius: 3)
+                        .fill(item.1 > 0 ? Theme.mint : Theme.tile)
+                        .frame(height: max(3, 80 * item.1 / maxKm))
+                    if days == 7 || cal.component(.day, from: item.0) % 5 == 0 {
+                        Text(f.string(from: item.0))
+                            .font(.system(size: 9))
+                            .foregroundColor(Theme.ink3)
+                            .lineLimit(1).fixedSize()
+                    } else {
+                        Text(" ").font(.system(size: 9))
+                    }
+                }.frame(maxWidth: .infinity)
+            }
+        }.frame(height: days == 7 ? 118 : 100, alignment: .bottom)
     }
 }

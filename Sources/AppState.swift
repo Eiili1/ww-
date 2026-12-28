@@ -859,7 +859,7 @@ final class AppState: ObservableObject {
             // 车速喂给行程记录做开/收段确认：只看手机 GPS 会把
             // 坐别人的车、停车未满 5 分钟都误判成还在记录
             TripRecorder.shared.noteVehicleSpeed(
-                state.speedKmh, locked: state.locked)
+                state.speedKmh, locked: state.locked, soc: state.soc)
             // 后备箱：2026-12-20 实车探针确认云端 S39=1 为开，
             // 有上报就以云端为准（手动开关也能跟上）；无上报
             // （如 T5 未验证）退回共享快照下发值。刚下发指令的
