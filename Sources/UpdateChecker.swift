@@ -4,8 +4,8 @@ import UIKit
 
 // MARK: - 云端更新检查
 // 冷启动拉取版本文件 JSON，有新版弹紧凑更新卡（根视图 overlay，非系统
-// alert）：「马上更新」跳下载链接覆盖安装（侧载签名限制，无法静默自动
-// 更新）；「本版本不再提示」记住该 build，以后冷启动不再弹，直到有更
+// alert）：「马上更新」打开心动签安装页面，用原证书重新签名覆盖安装
+// （车友走心动签安装，直接下 IPA 不知道怎么装；侧载无法静默自动更新）；「本版本不再提示」记住该 build，以后冷启动不再弹，直到有更
 // 新的 build 发布才再弹；点卡外空白只关本次，下次冷启动还会弹。
 // 手动检查（更多 → 检查更新）不受「不再提示」影响，照样能看到新版更新。
 // 已是最新/查不到/解析失败/断网一律静默，不弹窗不报错打扰。
@@ -95,8 +95,11 @@ final class UpdateChecker: ObservableObject {
         available = nil
     }
 
+    /// 心动签 W控车安装页：更新走这里用原证书重新签名，不再下载 IPA。
+    static let installPageURLString = "https://sign.iosyuan.cn/apps/app-8a7df7"
+
     func openDownload() {
-        guard let info = available, let url = URL(string: info.url) else { return }
+        guard available != nil, let url = URL(string: Self.installPageURLString) else { return }
         available = nil
         UIApplication.shared.open(url)
     }
@@ -134,8 +137,8 @@ final class UpdateChecker: ObservableObject {
 }
 
 // MARK: - 冷启动更新弹窗（紧凑卡片，不用系统大 alert）
-// 根视图 overlay 展示：半透明遮罩点空白只关本次；卡内「马上更新」跳
-// 下载地址，「本版本不再提示」记住该 build。更新说明过长时卡内滚动，
+// 根视图 overlay 展示：半透明遮罩点空白只关本次；卡内「马上更新」打开
+// 心动签安装页重新签名，「本版本不再提示」记住该 build。更新说明过长时卡内滚动，
 // 按钮区固定不被顶走。深浅色走 Theme 动态色。
 struct UpdatePromptView: View {
     let info: UpdateChecker.UpdateInfo
@@ -157,7 +160,7 @@ struct UpdatePromptView: View {
                     VStack(alignment: .leading, spacing: 1) {
                         Text("发现新版本 v\(info.version)")
                             .font(.headline).foregroundColor(Theme.ink)
-                        Text("当前 \(currentVersionText)，点马上更新下载安装包覆盖安装")
+                        Text("当前 \(currentVersionText)，点马上更新会打开安装页面，用你原来的证书重新签名安装，覆盖安装保留数据，不要卸载旧版")
                             .font(.caption).foregroundColor(Theme.ink3)
                     }
                     Spacer(minLength: 0)
