@@ -54,6 +54,64 @@ enum DualChannelFetch {
         }
         return (nil, reasons)
     }
+
+    /// 两通道都拉（并行），返回全部成功数据。版本文件专用：
+    /// jsDelivr @latest 有 CDN 缓存，成功返回的可能是旧版，
+    /// 只取首成功会把新版挡住（1.5.86 测试包手动检查误报已是最新）。
+    /// 调用方从全部结果里取 build 最大者。URL 加时间戳防缓存。
+    /// 停用名单仍走 data() 首成功口径，不受影响。
+    static func allData(urlStrings: [String],
+                        validate: @escaping @Sendable (Data) -> Bool) async -> ([Data], [String]) {
+        let stamp = Int(Date().timeIntervalSince1970)
+        return await withTaskGroup(of: (Int, Data?, String?).self) { group in
+            for (index, string) in urlStrings.enumerated() {
+                group.addTask {
+                    let channel = index == 0 ? "镜像通道" : "备用通道"
+                    let sep = string.contains("?") ? "&" : "?"
+                    guard let url = URL(string: "\(string)\(sep)t=\(stamp)") else {
+                        return (index, nil, "\(channel)地址无效")
+                    }
+                    var lastReason = "\(channel)连不上"
+                    for _ in 0..<2 {
+                        var request = URLRequest(url: url)
+                        request.timeoutInterval = 10
+                        request.cachePolicy = .reloadIgnoringLocalCacheData
+                        do {
+                            let (data, response) = try await URLSession.shared.data(for: request)
+                            let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+                            if code != 200 {
+                                lastReason = "\(channel)服务器返回 \(code)"
+                            } else if validate(data) {
+                                return (index, data, nil)
+                            } else {
+                                lastReason = "\(channel)数据格式不对"
+                            }
+                        } catch let error as URLError {
+                            switch error.code {
+                            case .timedOut: lastReason = "\(channel)超时"
+                            case .notConnectedToInternet: lastReason = "手机没有网络"
+                            case .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed:
+                                lastReason = "\(channel)连不上服务器"
+                            case .secureConnectionFailed, .serverCertificateUntrusted:
+                                lastReason = "\(channel)安全连接失败"
+                            default: lastReason = "\(channel)\(error.localizedDescription)"
+                            }
+                        } catch {
+                            lastReason = "\(channel)\(error.localizedDescription)"
+                        }
+                    }
+                    return (index, nil, lastReason)
+                }
+            }
+            var datas: [Data] = []
+            var reasons: [String] = []
+            for await (_, data, reason) in group {
+                if let data { datas.append(data) }
+                if let reason { reasons.append(reason) }
+            }
+            return (datas, reasons)
+        }
+    }
 }
 
 /// W控车分享授权：离线签名激活码。

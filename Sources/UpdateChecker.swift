@@ -104,19 +104,24 @@ final class UpdateChecker: ObservableObject {
         UIApplication.shared.open(url)
     }
 
-    /// 双通道拉版本文件：镜像优先、raw 备用，每通道 10 秒超时重试一次。
-    /// 全失败返回每通道具体原因，供手动检查提示；冷启动仍静默。
+    /// 双通道都拉版本文件取 build 最大者：jsDelivr @latest 有 CDN 缓存，
+    /// 成功返回的可能是旧版，只取首成功会误报已是最新（Yard 实测）。
+    /// URL 由 allData 加时间戳防缓存。全失败返回每通道原因。
     private func fetch() async -> (UpdateInfo?, [String]) {
-        let (data, reasons) = await DualChannelFetch.data(
-            urlStrings: Self.versionFileURLStrings) {
-            guard let info = try? JSONDecoder().decode(UpdateInfo.self, from: $0)
+        let (datas, reasons) = await DualChannelFetch.allData(
+            urlStrings: Self.versionFileURLStrings) { data in
+            guard let info = try? JSONDecoder().decode(UpdateInfo.self, from: data)
             else { return false }
             return URL(string: info.url) != nil
         }
-        guard let data,
-              let info = try? JSONDecoder().decode(UpdateInfo.self, from: data)
-        else { return (nil, reasons) }
-        return (info, [])
+        let infos = datas.compactMap {
+            try? JSONDecoder().decode(UpdateInfo.self, from: $0)
+        }
+        guard let best = infos.max(by: {
+            if $0.build != $1.build { return $0.build < $1.build }
+            return Self.compareVersion($0.version, $1.version) == .orderedAscending
+        }) else { return (nil, reasons) }
+        return (best, [])
     }
 
     private func isNewer(_ info: UpdateInfo) -> Bool {
