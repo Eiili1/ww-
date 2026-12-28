@@ -3745,10 +3745,14 @@ struct AcCabinPage: View {
         GeometryReader { geo in
             let w = geo.size.width, col = w / 3
             HStack(alignment: .top, spacing: 0) {
-                // 左 1/3：温度
-                VStack(alignment: .center, spacing: 6 * k) {
+                // 左 1/3：温度。整块下移靠近下方卡片（Yard 1.5.85
+                // 实机：左侧与卡片之间空白太大、居中对齐每行长短
+                // 不一看着歪扭），全部左对齐一条线。半度下移 44、
+                // 整数下移 24（整数巨号框高多 20，两种底边齐平，
+                // 都不与卡片重合）
+                VStack(alignment: .leading, spacing: 6 * k) {
                     Text("设定温度").font(.subheadline).foregroundColor(Theme.ink3)
-                    ZStack(alignment: .top) {
+                    ZStack(alignment: .topLeading) {
                         HStack(alignment: .firstTextBaseline, spacing: 1) {
                             Text(state.acTempHalf ? "\(state.acTemp).5" : "\(state.acTemp)")
                                 .font(.system(size: (state.acTempHalf ? 54 : 70) * k, weight: .bold))
@@ -3774,43 +3778,56 @@ struct AcCabinPage: View {
                             .offset(y: 2 * k)
                             .allowsHitTesting(false)
                     }
-                    .frame(height: (state.acTempHalf ? 88 : 108) * k, alignment: .top)
-                    Text("车内 \(tempText(car.insideTemp))")
-                        .font(.subheadline).foregroundColor(Theme.ink3)
-                    Text("车外 \(tempText(car.outsideTemp))")
-                        .font(.subheadline).foregroundColor(Theme.ink3)
+                    .frame(height: (state.acTempHalf ? 88 : 108) * k, alignment: .topLeading)
+                    .fixedSize(horizontal: true, vertical: false)
+                    // 车内/车外/状态三行：标签列+数值列对齐
+                    infoRow("车内", tempText(car.insideTemp), scale: k)
+                    infoRow("车外", tempText(car.outsideTemp), scale: k)
+                    infoRow("状态", car.acOn == true ? acWindMode.label
+                            : (car.acOn == false ? "已关" : "--"), scale: k)
                     HStack(spacing: 5) {
                         Circle().fill(state.acLiveError.isEmpty
                                       ? Color(red: 0.16, green: 0.78, blue: 0.45)
                                       : Color.orange)
                             .frame(width: 6, height: 6)
                         Text(state.acLiveError.isEmpty
-                             ? "\(car.acOn == true ? acWindMode.label + " · " : "")实时刷新中\(liveUpdatedText)"
+                             ? "实时刷新中\(liveUpdatedText)"
                              : state.acLiveError)
                             .font(.caption2).foregroundColor(Theme.ink3)
-                            .multilineTextAlignment(.center)
+                            .multilineTextAlignment(.leading)
                     }
+                    .fixedSize(horizontal: true, vertical: false)
                     if !state.acReadbackText.isEmpty {
                         Text(state.acReadbackText)
                             .font(.caption).foregroundColor(Color.orange)
-                            .multilineTextAlignment(.center)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: true, vertical: false)
                     }
                 }
-                .frame(width: col)
-                .padding(.top, 14 * k)
+                .padding(.leading, 16)
+                .frame(width: col, alignment: .leading)
+                .padding(.top, (state.acTempHalf ? 58 : 38) * k)
                 // 中：圆盘滚轮左移避让放大后的车模（v1.5.83），
-                // 数字列不被车身挡；右半边留给车模层
-                VStack(spacing: 8 * k) {
-                    tempWheel(scale: k, width: col * 0.78)
-                    Text("上下滚动滚轮调温").font(.caption2).foregroundColor(Theme.ink3)
-                        .fixedSize()
-                }
-                .frame(width: col * 0.78)
-                .padding(.top, 10 * k)
+                // 数字列不被车身挡；右半边留给车模层。
+                // 与左侧整块同步下移 44，提示句去掉（Yard 定版）
+                tempWheel(scale: k, width: col * 0.78)
+                    .frame(width: col * 0.78)
+                    .padding(.top, 54 * k)
                 Spacer(minLength: 0)
             }
         }
         .frame(height: 256 * k)
+    }
+
+    /// 左侧信息行：标签固定列宽、数值列左对齐，三行成一条线
+    private func infoRow(_ label: String, _ value: String, scale k: CGFloat) -> some View {
+        HStack(spacing: 0) {
+            Text(label).foregroundColor(Theme.ink3)
+                .frame(width: 46 * k, alignment: .leading)
+            Text(value).foregroundColor(Theme.ink)
+        }
+        .font(.subheadline)
+        .fixedSize(horizontal: true, vertical: false)
     }
 
     /// 竖向圆盘滚轮：五个数，中心最深、±1 浅一层、±2 淡淡一层，
@@ -3844,10 +3861,14 @@ struct AcCabinPage: View {
                 // 连续缩放，颜色按接近程度连续混橙。
                 let scale = max(0.55, 1 - a * 0.18)
                 let hot = max(0, 1 - a)  // 1=正中心
+                // 数字右对齐成一列、刻度线右端对齐（v1.5.86）：
+                // 刻度占固定列宽靠右、数字占固定列宽靠右，
+                // 缩放锚点在右缘，边缘数变小也不往中间缩
                 HStack(spacing: 6 * k) {
                     Rectangle()
                         .fill(Theme.ink3.opacity(opacity * 0.7))
                         .frame(width: (7 + 6 * hot) * k, height: 1.8)
+                        .frame(width: 14 * k, alignment: .trailing)
                     Text("\(temp)")
                         .font(.system(size: 28 * k, weight: .semibold,
                                       design: .rounded))
@@ -3856,8 +3877,10 @@ struct AcCabinPage: View {
                             green: 0.55 - 0.07 * hot,
                             blue: 0.58 - 0.48 * hot))
                         .opacity(opacity)
+                        .frame(width: 40 * k, alignment: .trailing)
                 }
-                .scaleEffect(scale)
+                .frame(width: 60 * k, alignment: .trailing)
+                .scaleEffect(scale, anchor: .trailing)
                 .offset(y: -y)
                 .opacity(opacity > 0 ? 1 : 0)
                 .allowsHitTesting(false)
@@ -5094,6 +5117,7 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.5.86", "2026-12-28", "空调座舱页左侧排版整理。问题：底部卡片和右侧车模位置都定版了，左侧温度、滚轮和状态信息居中对齐、每行长短不一样，看着歪歪扭扭，和下方卡片之间空白也大。改法：左侧整块往下挪靠近卡片（半度温度下移约 44pt、整数温度下移约 24pt，两种底边齐平不压卡片），全部改左对齐一条线；车内、车外、状态拆成三行，标签和数值分两列对齐，刷新状态单独一行；滚轮数字右对齐成一列、刻度线对齐，去掉「上下滚动滚轮调温」提示句。温度大数字倒影、滚轮调温手感、全部按钮功能、卡片和车模位置、经典版样式都不变。待实机确认：左侧对齐整齐、与卡片间距合适不重合、滚轮数字成列。"),
         ("v1.5.85", "2026-12-28", "空调座舱页卡片再下移。问题：1.5.84 实机看，车模前排座椅下沿还是被卡片切住。改法：车模大小位置不动，卡片上沿再往下挪约 28pt，座椅完整露出并留明显间距；卡内行距和上下内边距再收紧 8pt，卡底往下约 36pt，与底部导航不重合、还是一屏不用滑。温度、滚轮、全部按钮功能、经典版样式都不变。待实机确认：前排座椅完整露出、卡片不挡导航。"),
         ("v1.5.84", "2026-12-28", "空调座舱页卡片下移。问题：新样子实机看，卡片上沿切在车模前排座椅下半部，前排座椅露不全。改法：车模大小位置不动，卡片整体往下挪 24pt，卡内行距和上下内边距共收紧 8pt，卡底只往下约 16pt，不挡底部导航、还是一屏不用滑。温度、滚轮、全部按钮功能、经典版样式都不变。待实机确认：前排座椅完整露出、卡片不挡导航。"),
         ("v1.5.83", "2026-12-28", "空调座舱页换新样子。问题：空调页纯黑底、车模太小，看着不好看。改法：背景换深蓝青氛围色带柔光（浅色是浅蓝青），透明座舱车模放大占右半边、车头车尾压暗、座舱中间保持亮，卡片更透能透出车尾轮廓，卡片往下挪贴近底部导航；滚轮左移不被车模挡。温度大数字倒影、滚轮调温、全部按钮功能、经典版样式都不变。待实机确认：深浅两版车模大小位置、车尾透卡效果、按钮完整不被挡、卡片不挡导航。"),
