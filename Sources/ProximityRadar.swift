@@ -4,7 +4,7 @@ import CoreLocation
 import UIKit
 import UserNotifications
 
-// MARK: - 靠近雷达（v1.5.97 试运行）
+// MARK: - 靠近雷达（v1.5.99 试运行）
 // 原理借鉴公开讨论的 BLE 广播测距思路，代码全部自写：
 // 用信号强度 RSSI 粗估距离，中位数去野值 + EMA 平滑，
 // 迟滞 + 连续帧去抖判定靠近/远离。
@@ -25,6 +25,12 @@ import UserNotifications
 // 样本间隔超 5 秒清窗口/平滑重新攒；超 10 秒没扫到平滑作废、
 // 判定远离；解锁只认新鲜靠近事件（触发时最近扫到在 5 秒内且
 // 平滑仍过 -65），残留状态不触发。
+// v1.5.99 实机：站车尾充电口信号只有 -81、判定远，解锁后超时
+// 重锁没补解锁（旧逻辑要求判定已靠近，车尾永远不满足）；左后门
+// -61、车内 -54。改法：补解锁不看靠近判定，3 分钟内还新鲜扫到
+// 车辆广播（-88 内）且云端重锁就补；靠近灵敏度三档可选默认中
+// （-72，1.5.97 的 -65 在车尾太严，靠新鲜帧防残留误触发）；
+// 距离档位文案按实测改，不再写「8 米外」误导（车尾就 -81）。
 // 这不是蓝牙钥匙鉴权：不连车、不读钥匙材料，解锁仍走云端指令；
 // iOS 后台扫描会被系统节流，触发可能延迟几秒到几十秒，如实降级。
 
@@ -66,6 +72,14 @@ enum ProximityPrefs {
         set { UserDefaults.standard.set(newValue, forKey: "proximityVehicleName") }
     }
     /// 已选车辆广播的 Service UUID，后台过滤扫描要用
+    /// 靠近灵敏度：0 近 -65 / 1 中 -72（默认）/ 2 远 -78，标定页可选记住
+    static var sensitivity: Int {
+        get {
+            let v = UserDefaults.standard.object(forKey: "proximitySensitivity") as? Int
+            return v ?? 1
+        }
+        set { UserDefaults.standard.set(newValue, forKey: "proximitySensitivity") }
+    }
     static var vehicleServiceUUIDs: [String] {
         get { UserDefaults.standard.stringArray(forKey: "proximityVehicleServices") ?? [] }
         set { UserDefaults.standard.set(newValue, forKey: "proximityVehicleServices") }
@@ -78,10 +92,18 @@ final class ProximityRadar: NSObject, ObservableObject,
 
     /// 车辆广播 Service UUID（公开嗅探确认的数字钥匙广播特征）
     static let serviceUUID = CBUUID(string: "0D0C0B0A-0908-0706-0504-030201001000")
-    // 迟滞门限：靠近要强于 -65（v1.5.97 收紧，原 -72 隔 4 台车
-    // 就误触发），远离弱于 -75 或 10 秒扫不到，中间地带保持原状态。
-    private let nearThreshold = -65.0
-    private let farThreshold = -75.0
+    // 靠近门限三档（v1.5.99）：近 -65 / 中 -72（默认）/ 远 -78。
+    // 1.5.97 的 -65 在车尾（实测 -81）永远判定不了靠近；隔 4 台车
+    // 误触发的真根源是残留平滑值，已靠新鲜帧+过期作废防住，
+    // 默认回到 -72，嫌灵敏/迟钝标定页自己切档。
+    var nearThreshold: Double {
+        switch ProximityPrefs.sensitivity {
+        case 0: return -65
+        case 2: return -78
+        default: return -72
+        }
+    }
+    private var farThreshold: Double { nearThreshold - 10 }
     private let staleAfter: TimeInterval = 10   // 超 10 秒没扫到 = 过期/远离
     private let freshGap: TimeInterval = 5      // 样本间隔超 5 秒不算连续帧
     private let framesNeeded = 3          // 连续 3 帧过门限才判定
@@ -419,11 +441,12 @@ final class ProximityRadar: NSObject, ObservableObject,
 
     /// 自动解锁后监测车辆超时重锁：解锁后盯 3 分钟，每 10 秒
     /// 查一次云端锁状态（前台定时查 + 后台靠车辆广播唤醒时查）。
-    /// 必须先亲眼看到「已解锁」，之后再看到「又上锁」且人仍
-    /// 靠近（判定已靠近、最近 15 秒扫到广播），才再次解锁——
+    /// 必须先亲眼看到「已解锁」，之后再看到「又上锁」才再次解锁，
     /// 没看到解锁过不补发，避免首发还在执行时重复下发。
-    /// 最多补解锁 3 次，之后发通知让人手动处理；人走远
-    /// （判定远离）或关开关立即停盯。
+    /// v1.5.99：不看靠近判定——车尾信号 -81 判定永远是远，
+    /// 只要 3 分钟内还新鲜扫得到车辆广播（-88 内、15 秒内扫到）
+    /// 就说明人还在车边，云端重锁就补解锁；广播扫不到（真走远）
+    /// 不补，盯到 3 分钟自动停。最多补 3 次，关开关立即停盯。
     func startRelockWatch() {
         relockUntil = Date().addingTimeInterval(180)
         relockSawUnlocked = false
@@ -447,11 +470,9 @@ final class ProximityRadar: NSObject, ObservableObject,
     private func checkRelock() async {
         guard let until = relockUntil, Date() < until,
               ProximityPrefs.on, ProximityPrefs.autoUnlock,
-              isNear, let seen = lastSeen,
-              Date().timeIntervalSince(seen) < 15 else {
-            if relockUntil != nil, !isNear { stopRelockWatch() }
-            return
-        }
+              let seen = lastSeen,
+              Date().timeIntervalSince(seen) < 15,
+              (rawRSSI ?? -999) >= -88 else { return }
         if let last = relockLastCheck,
            Date().timeIntervalSince(last) < 10 { return }
         guard !relockChecking else { return }
@@ -484,7 +505,7 @@ final class ProximityRadar: NSObject, ObservableObject,
     }
 
     private func onBecameFar() {
-        stopRelockWatch()
+        // 不停盯重锁：车尾信号弱判定远≠人走远，补解锁靠广播新鲜度把关
         guard ProximityPrefs.on, ProximityPrefs.farNotify, cooldownOK() else { return }
         if CarSnapshot.load().locked == true { return }   // 已上锁不打扰
         notify(title: "已远离车辆",
@@ -524,10 +545,12 @@ final class ProximityRadar: NSObject, ObservableObject,
         guard let r = smoothRSSI, let seen = lastSeen,
               Date().timeIntervalSince(seen) <= staleAfter
         else { return "未扫到车辆广播" }
-        if r >= -60.0 { return "很近（约 1–2 米）" }
-        else if r >= -70.0 { return "近（约 2–4 米）" }
-        else if r >= -80.0 { return "中（约 4–8 米）" }
-        else { return "远（约 8 米外）" }
+        // 按实测：车内 -54、左后门 -61、车尾充电口 -81，
+        // 信号强弱和实际距离不是一条线，别再标米数误导
+        if r >= -60.0 { return "很强（车内/贴车）" }
+        else if r >= -70.0 { return "强（车门旁）" }
+        else if r >= -82.0 { return "弱（车尾或隔一台车）" }
+        else { return "很弱（车尾或隔几台车）" }
     }
 }
 
@@ -577,6 +600,7 @@ struct ProximityRadarPage: View {
     @AppStorage("proximityRadarOn") private var radarOn = false
     @AppStorage("proximityAutoUnlock") private var autoUnlock = false
     @AppStorage("proximityFarNotify") private var farNotify = false
+    @AppStorage("proximitySensitivity") private var sensitivity = 1
     @State private var showEnableConfirm = false
     @State private var showAutoConfirm = false
 
@@ -615,6 +639,17 @@ struct ProximityRadarPage: View {
                         .opacity(radarOn ? 1 : 0.5)
                 }.card()
 
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("靠近灵敏度").font(.body).foregroundColor(Theme.ink)
+                    Picker("靠近灵敏度", selection: $sensitivity) {
+                        Text("近").tag(0)
+                        Text("中").tag(1)
+                        Text("远").tag(2)
+                    }.pickerStyle(.segmented)
+                    Text("近：贴车才算靠近（-65），最防误触发；中：默认（-72）；远：隔一台车也算靠近（-78），车尾信号弱选这个。改完立刻生效并记住。")
+                        .font(.caption2).foregroundColor(Theme.ink3)
+                }.card()
+
                 Text("标定（站到车旁看信号）").font(.headline).foregroundColor(Theme.ink)
                 VStack(alignment: .leading, spacing: 10) {
                     infoRow("蓝牙", radar.bluetoothText)
@@ -630,7 +665,7 @@ struct ProximityRadarPage: View {
                                 let f = DateFormatter(); f.dateFormat = "HH:mm:ss"
                                 return f.string(from: $0)
                             } ?? "—")
-                    Text("判定口径：信号强于 -65 dBm 连续 3 帧新鲜信号算靠近，弱于 -75 dBm 连续 3 帧或 10 秒扫不到算远离，平滑值超 10 秒没更新自动作废。RSSI 受手机放口袋、人体遮挡影响很大，档位只是粗估。")
+                    Text("判定口径：信号强于 \(Int(radar.nearThreshold)) dBm 连续 3 帧新鲜信号算靠近，弱于 \(Int(radar.nearThreshold) - 10) dBm 连续 3 帧或 10 秒扫不到算远离，平滑值超 10 秒没更新自动作废。实测参考：车内约 -54、左后门约 -61、车尾充电口约 -81，车尾信号天生弱，档位只是粗估。")
                         .font(.caption).foregroundColor(Theme.ink3)
                     Divider()
                     Text("附近全部蓝牙设备（\(radar.devices.count)）")
@@ -739,7 +774,7 @@ struct ProximityRadarPage: View {
                 VStack(spacing: 1) {
                     Text("\(device.rssi)")
                         .font(.system(size: 17, weight: .semibold, design: .rounded))
-                        .foregroundColor(device.rssi >= -65 ? Theme.mint : Theme.ink2)
+                        .foregroundColor(Double(device.rssi) >= radar.nearThreshold ? Theme.mint : Theme.ink2)
                     Text("dBm").font(.caption2).foregroundColor(Theme.ink3)
                 }
             }
