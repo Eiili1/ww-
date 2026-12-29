@@ -167,7 +167,7 @@ struct ShortcutUnlockIntent: AppIntent {
 struct ShortcutToggleLockIntent: AppIntent {
     static var title: LocalizedStringResource = "锁车/解锁切换"
     static var description = IntentDescription(
-        "按记住的最新锁状态自动切换：已上锁就解锁，未上锁就上锁，状态太旧会自动查云端确认。可绑到 iPhone 操作按钮长按触发（设置→操作按钮→快捷指令→选本动作），息屏盲按当车钥匙用。")
+        "按记住的最新锁状态自动切换：已上锁就解锁，未上锁就上锁，状态太旧会自动查云端确认。可绑到 iPhone 操作按钮长按触发（设置→操作按钮→快捷指令→选本动作），息屏盲按当车钥匙用。操作按钮需 iPhone 15 Pro、15 Pro Max 及以后带操作按钮的机型，系统 iOS 17 以上；旧机型可用小组件或快捷指令。")
     static var openAppWhenRun = false
     func perform() async throws -> some IntentResult & ProvidesDialog {
         // 按下立刻反馈，先知道按上了，再查状态

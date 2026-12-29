@@ -48,7 +48,7 @@ struct OnboardingGuideView: View {
                 Item(icon: "rectangle.on.rectangle", title: "桌面小组件",
                      text: "长按桌面空白处，点左上角「+」，搜 W控车添加。提醒：个人 ID 签名用不了小组件，要证书签名才有。"),
                 Item(icon: "button.programmable", title: "iPhone 操作按钮",
-                     text: "打开 iPhone「设置→操作按钮→快捷指令」，选 W控车的「锁车/解锁切换」，之后长按操作按钮就能锁车解锁。绑了就不再是静音键。"),
+                     text: "需 iPhone 15 Pro、15 Pro Max 及以后带操作按钮的机型，系统 iOS 17 以上；旧机型用小组件或快捷指令。打开 iPhone「设置→操作按钮→快捷指令」，选 W控车的「锁车/解锁切换」，之后长按操作按钮就能锁车解锁。绑了就不再是静音键。"),
              ]),
         Page(icon: "calendar.badge.clock", title: "预约备车和提醒",
              subtitle: "提前把车准备好，出门直接开。",
