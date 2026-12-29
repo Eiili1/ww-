@@ -1215,31 +1215,9 @@ struct VehiclePage: View {
     // 快捷控车四方钮、车况概览 2x2。数据/指令与现行主页同一套，
     // 只换排版；位置/胎压入口保留在概览下方，不丢功能。
     private var classicPage: some View {
-        ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 16) {
-                PageHeader(title: "车辆",
-                           onToggleHomeStyle: { homeStyle = 0 },
-                           liveRefresh: true)
-                liveRefreshLine(showStatus: false)
-                if let car = state.car {
-                    classicHero(car)
-                    sectionTitle("快捷控车")
-                    classicControls(car)
-                    sectionTitle("车况概览")
-                    classicOverview(car)
-                    classicLocationCard(car)
-                    // 控车反馈在位置信息下面（与大数字主页同口径）
-                    homeFeedbackLine
-                } else {
-                    emptyCard
-                    homeFeedbackLine
-                }
-            }.padding(.horizontal, 16).padding(.vertical, 12)
-        }
-        .refreshable { await state.refresh(silent: true, quietFail: true, manual: true) }
-        .background((scheme == .dark ? Color.black
-                     : Color(red: 0.949, green: 0.949, blue: 0.969))
-            .ignoresSafeArea())
+        // v1.5.101 经典模式改版：场景主页（ClassicHome.swift）
+        ClassicSceneHome(address: address,
+                         onToggleStyle: { homeStyle = 0 })
     }
     private func classicCard<Content: View>(
         @ViewBuilder _ content: () -> Content) -> some View {
@@ -5290,6 +5268,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.5.101", "2026-12-30", "经典模式主页大改版。顶部换成整片场景：沙漠/海边/星空/极光四选，点右上角图片按钮切换；3D 车模缩小停在场景里，打开软件时从右侧慢慢开到中间，可以拖动 360° 旋转，车底阴影和地面反光跟场景融在一起，车衣颜色彩绘沿用 3D 页自定义。中间 4 个圆形控车按钮长按可以自定义选哪四个。胎压卡中间小车带轮位灯：正常蓝绿、胎压低或过高亮红，开门、开后备箱小车对应位置亮橙。右边数据卡、空调行、近 7 天里程曲线都在。待实机确认：入场动画、拖动车模不跟页面滚动打架、场景切换、按钮自定义、胎压灯联动。"),
         ("v1.5.100", "2026-12-30", "充电上限菜单按不动修好。问题：演示中点充电上限，60%–100% 选项按着没反应、还变灰。原因：演示也走真指令等车辆回执，设置中状态长时间把整个菜单禁用。改法：演示中点选只改本地显示、立刻生效带震动，不发指令；真车点选才发 CMD16 等回执确认，失败回滚不变；菜单不再整体禁用变灰，设置中重复点选自动挡住。待实机确认：演示点选打勾立刻变、真车点选能下发。"),
         ("v1.5.99", "2026-12-30", "雷达车尾补解锁加灵敏度三档。问题：实机站车尾充电口信号只有 -81，判定一直是远，解锁后没拉车门车超时重锁，雷达没补解锁；左后门 -61、车内 -54 都正常。原因：补解锁要求判定已靠近，车尾信号天生弱永远满足不了。改法：补解锁不看靠近判定，解锁后 3 分钟内只要还新鲜扫得到车辆广播（-88 内）且云端确认重锁，就补解锁，最多 3 次，真走远扫不到广播不补；靠近灵敏度加三档，近 -65、中 -72（默认）、远 -78，标定页可选并记住，隔几台车误触发靠新鲜信号和过期作废防住；距离档位文案按实测改，不再写 8 米外误导（车尾就是 -81）。待实机确认：车尾站着重锁后能补解锁、默认中档隔几台车不误解锁、切档立刻生效。"),
         ("v1.5.98", "2026-12-30", "充电上限入口挪位置。问题：上限胶囊压在电量百分比上，挡住数字还显眼。改法（Yard 选 B 款再小一号）：胶囊挪到「电量·未充电」文字下面，比预览再小一号，只写图标+充电上限、不显示百分比，点开才选 60%–100%（当前值菜单里打勾），指令和回滚不变；充电时胶囊在停止充电旁。百分比完整露出。待实机确认：胶囊不挡百分比、点开能选能下发、深浅色看得清。"),
