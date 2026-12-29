@@ -4,7 +4,7 @@ import CoreLocation
 import UIKit
 import UserNotifications
 
-// MARK: - 靠近雷达（v1.5.94 试运行）
+// MARK: - 靠近雷达（v1.5.97 试运行）
 // 原理借鉴公开讨论的 BLE 广播测距思路，代码全部自写：
 // 用信号强度 RSSI 粗估距离，中位数去野值 + EMA 平滑，
 // 迟滞 + 连续帧去抖判定靠近/远离。
@@ -19,6 +19,12 @@ import UserNotifications
 // 加上 60 秒冷却，不会再解锁。改法：自动解锁后监测云端锁状态，
 // 看到「已解锁→又上锁」且人仍靠近就再次解锁（最多 3 次），
 // 触发冷却 60 秒缩到 20 秒。
+// v1.5.97 实机误触发：隔 4 台车就解锁，截图实时 -98、平滑 -56
+// （1 分钟前的残留值不衰减）、判定未靠近。根源平滑值过期不作废
+// + 靠近阈值 -72 太松。改法：靠近阈值收紧 -65 且要连续新鲜帧，
+// 样本间隔超 5 秒清窗口/平滑重新攒；超 10 秒没扫到平滑作废、
+// 判定远离；解锁只认新鲜靠近事件（触发时最近扫到在 5 秒内且
+// 平滑仍过 -65），残留状态不触发。
 // 这不是蓝牙钥匙鉴权：不连车、不读钥匙材料，解锁仍走云端指令；
 // iOS 后台扫描会被系统节流，触发可能延迟几秒到几十秒，如实降级。
 
@@ -72,10 +78,12 @@ final class ProximityRadar: NSObject, ObservableObject,
 
     /// 车辆广播 Service UUID（公开嗅探确认的数字钥匙广播特征）
     static let serviceUUID = CBUUID(string: "0D0C0B0A-0908-0706-0504-030201001000")
-    // 迟滞门限：靠近要强于 -72，远离要弱于 -82，中间地带保持原状态，
-    // 避免站在临界距离反复触发。
-    private let nearThreshold = -72.0
-    private let farThreshold = -82.0
+    // 迟滞门限：靠近要强于 -65（v1.5.97 收紧，原 -72 隔 4 台车
+    // 就误触发），远离弱于 -75 或 10 秒扫不到，中间地带保持原状态。
+    private let nearThreshold = -65.0
+    private let farThreshold = -75.0
+    private let staleAfter: TimeInterval = 10   // 超 10 秒没扫到 = 过期/远离
+    private let freshGap: TimeInterval = 5      // 样本间隔超 5 秒不算连续帧
     private let framesNeeded = 3          // 连续 3 帧过门限才判定
     private let triggerCooldown: TimeInterval = 20
 
@@ -315,6 +323,11 @@ final class ProximityRadar: NSObject, ObservableObject,
             ? peripheral.identifier == selectedID
             : device.isTarget
         guard isVehicle else { return }
+        // 样本间隔太久：旧窗口/平滑是残留值，清掉重新攒，
+        // 不让 1 分钟前的强信号混进现在的判定（v1.5.97 误触发根源）
+        if let last = lastSeen, Date().timeIntervalSince(last) > freshGap {
+            window.removeAll(); ema = nil; nearStreak = 0; farStreak = 0
+        }
         lastSeen = Date()
         rawRSSI = RSSI.intValue
         // 中位数去野值（开门瞬间多径反射会打出假强信号）
@@ -350,18 +363,24 @@ final class ProximityRadar: NSObject, ObservableObject,
         }
     }
 
-    /// 长时间扫不到广播 = 已远离（走远后广播自然消失，没有弱信号帧）
+    /// 超 10 秒扫不到广播 = 平滑过期作废 + 判定远离（走远后广播
+    /// 自然消失，没有弱信号帧；残留平滑值不许再参与判定/显示）
     private func startStaleTimer() {
         staleTimer?.invalidate()
-        staleTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
+        staleTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             guard let self else { return }
             // 设备列表清掉 30 秒没再扫到的，走远的设备自动消失好认车
             let cutoff = Date().addingTimeInterval(-30)
             self.devices.removeAll { $0.lastSeen < cutoff }
-            guard self.isNear, let last = self.lastSeen,
-                  Date().timeIntervalSince(last) > 30 else { return }
-            self.isNear = false
-            self.onBecameFar()
+            guard let last = self.lastSeen,
+                  Date().timeIntervalSince(last) > self.staleAfter else { return }
+            self.window.removeAll(); self.ema = nil
+            self.nearStreak = 0; self.farStreak = 0
+            self.rawRSSI = nil; self.smoothRSSI = nil
+            if self.isNear {
+                self.isNear = false
+                self.onBecameFar()
+            }
         }
     }
 
@@ -373,6 +392,10 @@ final class ProximityRadar: NSObject, ObservableObject,
     }
 
     private func onBecameNear() {
+        // 只认新鲜靠近事件：触发这一刻必须刚扫到（5 秒内）且平滑
+        // 仍过靠近门限，残留状态/过期平滑不许解锁
+        guard let seen = lastSeen, Date().timeIntervalSince(seen) < freshGap,
+              let smooth = smoothRSSI, smooth >= nearThreshold else { return }
         guard ProximityPrefs.on, cooldownOK() else { return }
         // 快照显示已解锁就不打扰；状态不明也照常提醒，由人确认
         if CarSnapshot.load().locked == false { return }
@@ -397,7 +420,7 @@ final class ProximityRadar: NSObject, ObservableObject,
     /// 自动解锁后监测车辆超时重锁：解锁后盯 3 分钟，每 10 秒
     /// 查一次云端锁状态（前台定时查 + 后台靠车辆广播唤醒时查）。
     /// 必须先亲眼看到「已解锁」，之后再看到「又上锁」且人仍
-    /// 靠近（判定已靠近、最近 45 秒扫到广播），才再次解锁——
+    /// 靠近（判定已靠近、最近 15 秒扫到广播），才再次解锁——
     /// 没看到解锁过不补发，避免首发还在执行时重复下发。
     /// 最多补解锁 3 次，之后发通知让人手动处理；人走远
     /// （判定远离）或关开关立即停盯。
@@ -425,7 +448,7 @@ final class ProximityRadar: NSObject, ObservableObject,
         guard let until = relockUntil, Date() < until,
               ProximityPrefs.on, ProximityPrefs.autoUnlock,
               isNear, let seen = lastSeen,
-              Date().timeIntervalSince(seen) < 45 else {
+              Date().timeIntervalSince(seen) < 15 else {
             if relockUntil != nil, !isNear { stopRelockWatch() }
             return
         }
@@ -498,7 +521,9 @@ final class ProximityRadar: NSObject, ObservableObject,
     // MARK: 距离档位（粗估，只作参考）
 
     var distanceTier: String {
-        guard let r = smoothRSSI else { return "未扫到车辆广播" }
+        guard let r = smoothRSSI, let seen = lastSeen,
+              Date().timeIntervalSince(seen) <= staleAfter
+        else { return "未扫到车辆广播" }
         if r >= -60.0 { return "很近（约 1–2 米）" }
         else if r >= -70.0 { return "近（约 2–4 米）" }
         else if r >= -80.0 { return "中（约 4–8 米）" }
@@ -605,7 +630,7 @@ struct ProximityRadarPage: View {
                                 let f = DateFormatter(); f.dateFormat = "HH:mm:ss"
                                 return f.string(from: $0)
                             } ?? "—")
-                    Text("判定口径：信号强于 -72 dBm 连续 3 帧算靠近，弱于 -82 dBm 连续 3 帧或 30 秒扫不到算远离。RSSI 受手机放口袋、人体遮挡影响很大，档位只是粗估。")
+                    Text("判定口径：信号强于 -65 dBm 连续 3 帧新鲜信号算靠近，弱于 -75 dBm 连续 3 帧或 10 秒扫不到算远离，平滑值超 10 秒没更新自动作废。RSSI 受手机放口袋、人体遮挡影响很大，档位只是粗估。")
                         .font(.caption).foregroundColor(Theme.ink3)
                     Divider()
                     Text("附近全部蓝牙设备（\(radar.devices.count)）")
@@ -714,7 +739,7 @@ struct ProximityRadarPage: View {
                 VStack(spacing: 1) {
                     Text("\(device.rssi)")
                         .font(.system(size: 17, weight: .semibold, design: .rounded))
-                        .foregroundColor(device.rssi >= -72 ? Theme.mint : Theme.ink2)
+                        .foregroundColor(device.rssi >= -65 ? Theme.mint : Theme.ink2)
                     Text("dBm").font(.caption2).foregroundColor(Theme.ink3)
                 }
             }
