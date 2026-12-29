@@ -1313,7 +1313,7 @@ struct VehiclePage: View {
                             Text("3D看车")
                         }
                         .font(.footnote.weight(.medium))
-                        .padding(.horizontal, 10).padding(.vertical, 6)
+                        .padding(.horizontal, 8).padding(.vertical, 4)
                         .liquidGlass(cornerRadius: 16, interactive: true)
                         .foregroundColor(Theme.ink)
                     }.buttonStyle(.plain)
@@ -2312,6 +2312,7 @@ struct ChargeContentView: View {
                         .padding(.horizontal, 14).padding(.vertical, 7)
                         .liquidGlass(cornerRadius: 9, interactive: true)
                     }
+                    chargeLimitCapsule(car)  // v1.5.98 充电时同样小胶囊入口，不压百分比
                 }
               }
             } else {
@@ -2321,6 +2322,11 @@ struct ChargeContentView: View {
                 // 未充电行放百分比上方：以前在百分比下方，正压住电量倒影
                 Text("电量 · \(car.plugged == true ? "已插枪未充电" : "未充电")")
                     .font(.subheadline).foregroundColor(Theme.ink3)
+                // v1.5.98 Yard 选 B 款再小一号：上限胶囊放电量文字
+                // 下面，只写图标+充电上限不显示百分比，点开再选；
+                // 不再压百分比。frame 高 48 不变，胶囊落在文字与
+                // 百分比之间的空档，不推下方布局
+                chargeLimitCapsule(car)
               }
             }
             }
@@ -2398,10 +2404,6 @@ struct ChargeContentView: View {
                 .frame(height: 100, alignment: .top)  // v1.5.38 Yard 反馈倒影数字边缘被裁一部分：根源 frame(height:84).clipped() 把倒影模糊/辉光和字形边缘切平。改去掉 clipped、帧高84→100，边缘完整露出靠遮罩渐隐收尾
                 .offset(x: pctOffsetX, y: 58)  // v1.5.44 倒影横向与大字同 offset 右移对齐；v1.5.42 照 v1.5.19 B 款预览的镜像口径：那版先裁出字形真实边界再翻转贴到字底线下，所以不重叠。旧预览脚本没裁字形边界、数字底低于地面线，误判重叠后把倒影一路下推到77，实机反而隔空。按120pt字盒高约145、基线约0.79、等比0.70翻转反算，offset58时倒影顶落在字底下方约3pt，只留一条缝；横向-8对齐不变，倒影底在功率卡上方完整露出
                 .allowsHitTesting(false)
-                // v1.5.95 充电上限小胶囊放百分比左下旁（倒影渐隐区，
-                // 不压数字不压车图），卡片高度不压缩
-                chargeLimitCapsule(car)
-                    .offset(x: 30, y: 74)
             }
             .padding(.top, 2)
             // 给倒影留出高度完整露出，不被下方控件盖住；
@@ -2584,7 +2586,7 @@ struct ChargeContentView: View {
         // 五段背景自身仍有1.4秒平滑上色，不受影响
         .transaction { $0.animation = nil }
     }
-    /// 充电上限小胶囊（v1.5.95 Yard 定放百分比旁边）：点按弹出
+    /// 充电上限小胶囊（v1.5.98 Yard 选 B 款：放电量文字下面、再小一号，只写充电上限不显示百分比，点开再选）：点按弹出
     /// 60%–100%（步进 5%）菜单，选后走 CMD16 P1 真指令；
     /// 回执确认才算成功，失败/无回执由 AppState 回滚并提示。
     private func chargeLimitCapsule(_ car: CarState) -> some View {
@@ -2609,17 +2611,16 @@ struct ChargeContentView: View {
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: "battery.100")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.system(size: 10, weight: .semibold))
                     .foregroundColor(accentColor)
-                Text(settingChargeLimit ? "设置中…"
-                     : "上限 \(current.map { "\($0)%" } ?? "--")")
-                    .font(.system(size: 13, weight: .semibold))
+                Text(settingChargeLimit ? "设置中…" : "充电上限")
+                    .font(.system(size: 11, weight: .semibold))
                     .foregroundColor(Theme.ink)
                 Image(systemName: "chevron.up.chevron.down")
-                    .font(.system(size: 9, weight: .semibold))
+                    .font(.system(size: 8, weight: .semibold))
                     .foregroundColor(Theme.ink3)
             }
-            .padding(.horizontal, 10).padding(.vertical, 6)
+            .padding(.horizontal, 8).padding(.vertical, 4)
             .contentShape(Capsule())
             .liquidGlass(cornerRadius: 999, interactive: true)
         }
@@ -5276,6 +5277,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.5.98", "2026-12-30", "充电上限入口挪位置。问题：上限胶囊压在电量百分比上，挡住数字还显眼。改法（Yard 选 B 款再小一号）：胶囊挪到「电量·未充电」文字下面，比预览再小一号，只写图标+充电上限、不显示百分比，点开才选 60%–100%（当前值菜单里打勾），指令和回滚不变；充电时胶囊在停止充电旁。百分比完整露出。待实机确认：胶囊不挡百分比、点开能选能下发、深浅色看得清。"),
         ("v1.5.97", "2026-12-29", "修靠近雷达隔老远就误解锁。问题：实机隔 4 台车的距离车就自动解锁了；标定页当时实时信号 -98、判定未靠近，平滑信号却还停在 1 分钟前的 -56。原因：平滑信号过期不作废，残留的强信号混进判定，加上靠近门限 -72 太松。改法：靠近门限收紧到 -65，要连续 3 帧新鲜强信号才算靠近；两次扫到间隔超过 5 秒，旧信号清掉重新攒；超过 10 秒没扫到车辆广播，平滑值作废、判定远离；解锁只认刚发生的新鲜靠近事件，残留状态不触发。重锁补解锁也要求最近 15 秒内真扫到广播。待实机确认：隔几台车不解锁、走到车头才解锁、走远 10 秒左右判定变未靠近。"),
         ("v1.5.96", "2026-12-29", "界面动效补偿版。借鉴 Yard 发的 X 帖里 UI 动画库的原理（网页库不能直接装进 iOS，按原理用系统弹簧动画实现）：主页电量、续航、里程、车内温度大数字变化时滚动翻转，单位符号不动；旧版卡片主页电量续航同样滚动、电量进度条平滑伸缩；主页控车圆钮和卡片主页方钮按下轻缩、松手弹簧回弹，状态高亮平滑过渡；设置里的开关（自动刷新、提前唤醒、提速、3D看车、靠近雷达）切换时轻微弹跳；控车反馈行出现消失平滑滑入。只加动效，不改指令。另外删掉「更多→其他功能」里的后备箱入口（主页控车钮已有，后备箱功能本身保留），其他功能组空了整组删掉，更多页更短。待实机确认：刷新后数字变化滚动自然不重影、按钮回弹不别扭、开关弹跳克制、深浅色都正常。"),
         ("v1.5.95", "2026-12-29", "充电页入口挪位置。问题：附近充电站整行按钮在功率卡下面，被底部导航挡住一半。改法（Yard 定）：附近充电站挪进卡里，替换原来充电上限那一行，整行可点跳高德；充电上限改成百分比旁边的小胶囊，点胶囊选 60%–100%，设置指令和回滚口径不变；充电时页眉原来的「设置」菜单与胶囊重复，一并去掉，只留停止充电。卡片高度不压缩。待实机确认：附近充电站行完整露出不被导航挡、点行跳高德、胶囊选上限能下发且不压百分比和车图、深浅色都看得清。"),
