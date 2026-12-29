@@ -4,7 +4,7 @@ import CoreLocation
 import UIKit
 import UserNotifications
 
-// MARK: - 靠近雷达（v1.5.93 试运行）
+// MARK: - 靠近雷达（v1.5.94 试运行）
 // 原理借鉴公开讨论的 BLE 广播测距思路，代码全部自写：
 // 用信号强度 RSSI 粗估距离，中位数去野值 + EMA 平滑，
 // 迟滞 + 连续帧去抖判定靠近/远离。
@@ -14,6 +14,11 @@ import UserNotifications
 // 没点选时只认目标 UUID。iOS 后台扫描系统强制要带 Service
 // UUID 过滤才给回调/唤醒，后台仍带过滤（目标 UUID + 已选车辆
 // 广播的 Service UUID），这是系统限制，如实降级。
+// v1.5.94 实机：到车头自动解锁成功，但站着没拉车门约半分钟
+// 车辆自己超时重锁，雷达判定一直是「已靠近」没有新的靠近事件，
+// 加上 60 秒冷却，不会再解锁。改法：自动解锁后监测云端锁状态，
+// 看到「已解锁→又上锁」且人仍靠近就再次解锁（最多 3 次），
+// 触发冷却 60 秒缩到 20 秒。
 // 这不是蓝牙钥匙鉴权：不连车、不读钥匙材料，解锁仍走云端指令；
 // iOS 后台扫描会被系统节流，触发可能延迟几秒到几十秒，如实降级。
 
@@ -72,7 +77,7 @@ final class ProximityRadar: NSObject, ObservableObject,
     private let nearThreshold = -72.0
     private let farThreshold = -82.0
     private let framesNeeded = 3          // 连续 3 帧过门限才判定
-    private let triggerCooldown: TimeInterval = 60
+    private let triggerCooldown: TimeInterval = 20
 
     @Published var bluetoothText = "蓝牙初始化中…"
     @Published var rawRSSI: Int?
@@ -95,6 +100,12 @@ final class ProximityRadar: NSObject, ObservableObject,
     private var farStreak = 0
     private var lastTriggerAt: Date?
     private var previewing = false        // 标定页临时扫描（开关关着也能看）
+    private var relockWatch: Task<Void, Never>?   // 解锁后监测车辆超时重锁
+    private var relockUntil: Date?        // 盯重锁的截止时间（解锁后 3 分钟）
+    private var relockSawUnlocked = false // 亲眼看到已解锁后才认重锁
+    private var relockCount = 0           // 已补解锁次数（最多 3 次）
+    private var relockLastCheck: Date?    // 上次查锁状态时间（10 秒节流）
+    private var relockChecking = false    // 正在查/补发，防重入
     private var staleTimer: Timer?
 
     private override init() {
@@ -155,6 +166,7 @@ final class ProximityRadar: NSObject, ObservableObject,
             startScanIfReady()
             startStaleTimer()
         } else if !previewing {
+            stopRelockWatch()
             central?.stopScan()
             staleTimer?.invalidate(); staleTimer = nil
             resetSignal()
@@ -314,6 +326,9 @@ final class ProximityRadar: NSObject, ObservableObject,
         ema = ema.map { $0 * 0.6 + median * 0.4 } ?? median
         smoothRSSI = ema
         judge(ema ?? median)
+        // 盯重锁期间每次扫到车辆广播也顺带查锁状态：后台定时
+        // 轮询会被系统挂起，蓝牙广播唤醒时查才靠谱（10 秒节流）
+        if relockUntil != nil { Task { await self.checkRelock() } }
     }
 
     // MARK: 靠近/远离判定（迟滞 + 去抖）
@@ -365,6 +380,7 @@ final class ProximityRadar: NSObject, ObservableObject,
             Task {
                 do {
                     _ = try await ShortcutControl.runLock(locked: false)
+                    self.startRelockWatch()
                 } catch {
                     notify(title: "靠近自动解锁没成功",
                            body: "\(error.localizedDescription)，点通知可再试解锁",
@@ -378,7 +394,74 @@ final class ProximityRadar: NSObject, ObservableObject,
         }
     }
 
+    /// 自动解锁后监测车辆超时重锁：解锁后盯 3 分钟，每 10 秒
+    /// 查一次云端锁状态（前台定时查 + 后台靠车辆广播唤醒时查）。
+    /// 必须先亲眼看到「已解锁」，之后再看到「又上锁」且人仍
+    /// 靠近（判定已靠近、最近 45 秒扫到广播），才再次解锁——
+    /// 没看到解锁过不补发，避免首发还在执行时重复下发。
+    /// 最多补解锁 3 次，之后发通知让人手动处理；人走远
+    /// （判定远离）或关开关立即停盯。
+    func startRelockWatch() {
+        relockUntil = Date().addingTimeInterval(180)
+        relockSawUnlocked = false
+        relockCount = 0
+        relockLastCheck = nil
+        relockWatch?.cancel()
+        relockWatch = Task { [weak self] in
+            for _ in 0..<18 {
+                try? await Task.sleep(nanoseconds: 10_000_000_000)
+                guard let self, !Task.isCancelled else { return }
+                await self.checkRelock()
+            }
+        }
+    }
+
+    private func stopRelockWatch() {
+        relockWatch?.cancel(); relockWatch = nil
+        relockUntil = nil
+    }
+
+    private func checkRelock() async {
+        guard let until = relockUntil, Date() < until,
+              ProximityPrefs.on, ProximityPrefs.autoUnlock,
+              isNear, let seen = lastSeen,
+              Date().timeIntervalSince(seen) < 45 else {
+            if relockUntil != nil, !isNear { stopRelockWatch() }
+            return
+        }
+        if let last = relockLastCheck,
+           Date().timeIntervalSince(last) < 10 { return }
+        guard !relockChecking else { return }
+        relockChecking = true
+        relockLastCheck = Date()
+        defer { relockChecking = false }
+        guard let locked = await ShortcutControl.queryLocked()
+        else { return }   // 云端没拉到不猜，下一轮再查
+        ShortcutControl.updateSnapshotLock(locked)
+        if !locked { relockSawUnlocked = true; return }
+        guard relockSawUnlocked else { return }
+        // 人还站在车旁车却自己重锁了，再解锁一次
+        relockSawUnlocked = false
+        relockCount += 1
+        if relockCount > 3 {
+            stopRelockWatch()
+            notify(title: "车辆反复自动上锁",
+                   body: "靠近自动解锁已补发 3 次车又锁上了，先手动解锁上车",
+                   category: "WCAR_NEAR")
+            return
+        }
+        do {
+            _ = try await ShortcutControl.runLock(locked: false,
+                                                  feedback: false)
+        } catch {
+            // 上次指令还在确认中之类没发出去：恢复标记，
+            // 下一轮看到仍上锁再试，不连发
+            relockSawUnlocked = true
+        }
+    }
+
     private func onBecameFar() {
+        stopRelockWatch()
         guard ProximityPrefs.on, ProximityPrefs.farNotify, cooldownOK() else { return }
         if CarSnapshot.load().locked == true { return }   // 已上锁不打扰
         notify(title: "已远离车辆",
@@ -442,7 +525,11 @@ final class RadarAppDelegate: NSObject, UIApplicationDelegate,
         if action == "WCAR_UNLOCK" || action == "WCAR_LOCK" {
             let locked = action == "WCAR_LOCK"
             Task {
-                _ = try? await ShortcutControl.runLock(locked: locked)
+                let ok = (try? await ShortcutControl.runLock(locked: locked)) != nil
+                // 点通知解锁后同样盯超时重锁（只在自动解锁开着时补发）
+                if ok, !locked, ProximityPrefs.autoUnlock {
+                    ProximityRadar.shared.startRelockWatch()
+                }
                 completionHandler()
             }
         } else {

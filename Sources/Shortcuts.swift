@@ -43,6 +43,33 @@ enum ShortcutControl {
         snap.save()
     }
 
+    /// 查云端真实锁状态（只查 S3/S4 最小键，5 秒超时；失败续期
+    /// 后重试一次）。拉不到/状态不明返回 nil，绝不猜。靠近雷达
+    /// 解锁后监测车辆超时重锁用它。
+    static func queryLocked() async -> Bool? {
+        let vin = Prefs.vin
+        guard !vin.isEmpty else { return nil }
+        func query() async throws -> ApiResult {
+            try await ArcApi.carState(vin: vin, token: Keychain.get("tspToken"),
+                                      keys: "status.S3,status.S4", timeout: 5)
+        }
+        var r: ApiResult? = try? await query()
+        if r?.ok != true {
+            let rt = Keychain.get("refreshToken")
+            if !rt.isEmpty,
+               let rr = try? await ArcApi.refreshTsp(vin: vin, refreshToken: rt),
+               rr.ok {
+                let tsp = anyText(deepFind(rr.json, keys: ["tspToken", "token", "accessToken"]))
+                if !tsp.isEmpty { Keychain.set(tsp, for: "tspToken") }
+                let nrt = anyText(deepFind(rr.json, keys: ["refreshToken"]))
+                if !nrt.isEmpty { Keychain.set(nrt, for: "refreshToken") }
+            }
+            r = try? await query()
+        }
+        guard let r, r.ok else { return nil }
+        return CarState.parse(r.json).locked
+    }
+
     private static func notify(title: String, body: String) {
         let c = UNMutableNotificationContent()
         c.title = title; c.body = body; c.sound = .default
