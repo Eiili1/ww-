@@ -33,6 +33,16 @@ enum ShortcutControl {
         UserDefaults.standard.removeObject(forKey: guardKey)
     }
 
+    /// 回执确认后把最新锁状态写回共享快照（软件/小组件/快捷指令
+    /// 共用一份），下次切换直接读它提速。只在车辆终态确认成功
+    /// 后写，未确认/失败不写，不冒充已生效。
+    static func updateSnapshotLock(_ locked: Bool) {
+        var snap = CarSnapshot.load()
+        snap.locked = locked
+        snap.updatedAt = Date()
+        snap.save()
+    }
+
     private static func notify(title: String, body: String) {
         let c = UNMutableNotificationContent()
         c.title = title; c.body = body; c.sound = .default
@@ -62,6 +72,7 @@ enum ShortcutControl {
                     .lock(locked), token: Keychain.get("mainToken"),
                     maxPollSeconds: 25) { _ in }
                 if r.confirmed {
+                    updateSnapshotLock(locked)
                     AudioServicesPlaySystemSound(1519)
                     notify(title: "\(name)成功", body: "车辆已确认\(name)")
                 } else {
@@ -117,6 +128,7 @@ enum ShortcutControl {
                     .requestAuthorization(options: [.alert, .sound]) { _, _ in }
                 continueWaitingReceipt(locked: locked)
             } else {
+                updateSnapshotLock(locked)
                 clearLockPending()
             }
             return msg
@@ -145,15 +157,17 @@ struct ShortcutUnlockIntent: AppIntent {
     }
 }
 
-/// 操作按钮切换锁车：绑 iPhone 操作按钮长按触发。先拉云端真实
-/// 锁状态（S4/S3）再反向执行，不用本地文件/快照记状态冒充真值；
-/// 云端拉不到或状态不明绝不猜方向、不发指令。提速防系统超时：
-/// 查锁状态只请求 status.S3,S4 最小键，下发后只短等 8 秒回执，
-/// 没终态如实报已下发确认中（见 ShortcutControl.runLock）。
+/// 操作按钮切换锁车：绑 iPhone 操作按钮长按触发。v1.5.91 提速开关（默认关）：
+/// 读共享快照最新锁状态（软件/小组件/快捷指令共用一份，谁操作
+/// 成功谁更新）直接反向发指令，跳过查云端那一步；快照没状态、
+/// 超过 24 小时太旧、或状态自相矛盾（已锁但后备箱开）时回退
+/// 查云端真实状态再决定，云端拉不到绝不猜方向。注意：用官方
+/// 软件/车钥匙改的锁状态快照不知道，那种情况可能发反方向，
+/// 回执确认后会把快照纠正回来。下发后只短等 8 秒回执。
 struct ShortcutToggleLockIntent: AppIntent {
     static var title: LocalizedStringResource = "锁车/解锁切换"
     static var description = IntentDescription(
-        "按云端真实锁状态自动切换：已上锁就解锁，未上锁就上锁。可绑到 iPhone 操作按钮长按触发（设置→操作按钮→快捷指令→选本动作），息屏盲按当车钥匙用。")
+        "按记住的最新锁状态自动切换：已上锁就解锁，未上锁就上锁，状态太旧会自动查云端确认。可绑到 iPhone 操作按钮长按触发（设置→操作按钮→快捷指令→选本动作），息屏盲按当车钥匙用。")
     static var openAppWhenRun = false
     func perform() async throws -> some IntentResult & ProvidesDialog {
         // 按下立刻反馈，先知道按上了，再查状态
@@ -168,7 +182,18 @@ struct ShortcutToggleLockIntent: AppIntent {
         guard !Keychain.get("mainToken").isEmpty, !vin.isEmpty else {
             throw ApiError("还没登录：先打开 W控车登录并刷新一次车况")
         }
-        // 只查 S3/S4 最小键；失败（抛错/被拒）续期后自动重试一次，
+        // 提速快路径：快照有状态且 24 小时内、状态不矛盾，
+        // 直接反向发，不查云端。防连按已在上面查过，
+        // runLock 里还会再查一次并置 40 秒防连按。
+        let snap = CarSnapshot.load()
+        let snapAt = snap.updatedAt ?? snap.vehicleReportedAt
+        if UserDefaults.standard.bool(forKey: "toggleLockFast"),
+           let locked = snap.locked, !snap.lockStateStale,
+           let snapAt, Date().timeIntervalSince(snapAt) < 24 * 3600 {
+            let msg = try await ShortcutControl.runLock(locked: !locked, feedback: false)
+            return .result(dialog: IntentDialog(stringLiteral: msg))
+        }
+        // 回退查云端：只查 S3/S4 最小键；失败续期后自动重试一次，
         // 仍失败不猜状态、不发指令，明确报错。
         func query() async throws -> ApiResult {
             try await ArcApi.carState(vin: vin, token: Keychain.get("tspToken"),

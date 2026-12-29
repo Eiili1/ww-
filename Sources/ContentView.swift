@@ -5035,6 +5035,8 @@ struct MorePage: View {
     @State private var confirmTrunk = false
     @AppStorage("homeAutoRefresh") private var autoRefresh = true  // 主页自动刷新开关（原在主页顶部，Yard 2026-12-19 移到这里）
     @AppStorage("preWakeOnOpen") private var preWake = false  // 打开软件提前唤醒（v1.5.54，默认关）
+    @AppStorage("toggleLockFast") private var toggleLockFast = false  // 操作按钮切换提速（v1.5.91，默认关，开启先弹说明确认）
+    @State private var showToggleFastConfirm = false
     @State private var showPreWakeInfo = false
     @State private var showActionButtonInfo = false
     @State private var showGuide = false
@@ -5157,13 +5159,45 @@ struct MorePage: View {
                         Text("原理：车已锁时，打开软件会静默重发一次锁车，提前把车辆 TBOX 唤醒，之后点解锁、开空调不用再等休眠唤醒。\n\n代价：每次打开多发一次指令，多耗一点电瓶。\n\n防误锁：已解锁、状态不明时绝不发送，不会把车锁上。默认关，自己决定开不开。")
                     }
                     menuDivider()
+                    HStack(spacing: 12) {
+                        Image(systemName: "bolt.horizontal.circle.fill")
+                            .font(.system(size: 16))
+                            .foregroundColor(Theme.mint)
+                            .frame(width: 36, height: 36)
+                            .liquidGlass(cornerRadius: 10, tint: Theme.mint.opacity(0.16))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("操作按钮切换提速").font(.body)
+                                .foregroundColor(Theme.ink)
+                            Text(toggleLockFast ? "已开 · 记住状态直接发" : "已关 · 先查云端再发")
+                                .font(.caption2).foregroundColor(Theme.ink3)
+                                .lineLimit(1)
+                        }
+                        Spacer()
+                        Toggle("", isOn: Binding(
+                            get: { toggleLockFast },
+                            set: { on in
+                                // 开启先弹说明确认，取消保持关；关闭直接关
+                                if on { showToggleFastConfirm = true }
+                                else { toggleLockFast = false }
+                            }))
+                            .labelsHidden()
+                            .tint(Theme.mint)
+                            .accessibilityLabel("操作按钮切换提速开关")
+                    }.padding(.vertical, 10)
+                    .alert("操作按钮切换提速", isPresented: $showToggleFastConfirm) {
+                        Button("取消", role: .cancel) {}
+                        Button("知道了，开启") { toggleLockFast = true }
+                    } message: {
+                        Text("原理：以前每次按操作按钮，都要先查一次云端锁状态再发指令，慢一截。开启后，软件记住上次锁没锁（软件里、小组件、快捷指令锁的都算数），按下直接发反方向指令，跳过查云端这步，更快。\n\n风险：如果你用官方软件或车钥匙锁了车，这边记住的状态不知道，可能还是旧的，下一次按就可能发反方向——比如你想解锁，它却发了上锁。车辆确认后状态会自动纠正，再按一次就对了。\n\n和官方软件的冲突：官方软件和车钥匙改的锁状态，这边没法实时知道，所以两边混着用就容易对不上。\n\n建议：平时只用 W控车锁车解锁的人再开；经常用官方软件或车钥匙的，建议保持关闭，关着时每次先查云端，慢一点但方向准。")
+                    }
+                    menuDivider()
                     Button { showActionButtonInfo = true } label: {
                         menuRow(icon: "button.programmable", title: "操作按钮切换锁车", note: "绑定说明")
                     }
                     .alert("操作按钮切换锁车", isPresented: $showActionButtonInfo) {
                         Button("知道了", role: .cancel) {}
                     } message: {
-                        Text("绑定方法：打开 iPhone「设置→操作按钮→快捷指令」，选 W控车的「锁车/解锁切换」。之后长按操作按钮即可：软件先查云端真实锁状态，已上锁就解锁、未上锁就上锁，等车辆确认后才报结果。\n\n提醒：绑了之后操作按钮就不再是静音键；车休眠时解锁会慢几秒，是车辆唤醒的原因，别连按。")
+                        Text("绑定方法：打开 iPhone「设置→操作按钮→快捷指令」，选 W控车的「锁车/解锁切换」。之后长按操作按钮即可：默认先查云端真实锁状态再切换；上面「操作按钮切换提速」开启后按记住的状态直接发、更快，开启前请看清说明里的发反风险。\n\n提醒：绑了之后操作按钮就不再是静音键；车休眠时解锁会慢几秒，是车辆唤醒的原因，别连按。")
                     }
                     menuDivider()
                     MenuLink(icon: "gearshape.fill", title: "外观与关于", note: "") {
@@ -5226,6 +5260,7 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.5.91", "2026-12-29", "操作按钮锁车/解锁切换提速。以前每次按都要先查一次云端锁状态再发指令，慢一截。「更多→设置」加了「操作按钮切换提速」开关，默认关，开启时先弹说明确认。开启后读软件记住的最新锁状态直接发（软件里、小组件、快捷指令锁的都算数，谁操作成功谁更新），跳过查云端那步；关着还是老样子先查云端。记住的状态超过一天没更新、或者状态对不上时，会自动回退查云端确认再发，不乱猜。提醒：用官方软件或车钥匙锁的车，这边记的状态不知道，可能发反一次，确认后会自动纠正。单独的锁车、解锁按钮不变，防连按不变。待实机确认：操作按钮切换明显变快、方向正确。"),
         ("v1.5.90", "2026-12-29", "充电页加「附近充电站」。功率卡下面多了一个整行按钮，点一下跳到高德地图搜附近充电站，价格、空闲桩、导航都在高德里看。原理：走高德官方周边搜索深链，不带坐标默认按你当前位置搜。没装高德会弹提示，可以先用苹果地图搜（没有价格和空闲桩），或去 App Store 装高德。待实机确认：点了能跳高德并出充电站列表、没装高德的兜底提示正常、按钮不挡功率卡和底部导航。"),
         ("v1.5.89", "2026-12-28", "行程加曲线图和里程统计。点开一段行程，路线下面多了速度曲线和电量曲线，按住拖动能看某一时刻的速度和电量；电量是记录时云端电量，旧行程没记过会如实提示、不编造，新行程自动记录。行程页还加了里程统计：今日/本周/本月/总里程，和近 7 天/近 30 天按天柱状图，没开车的日子显示 0。待实机确认：曲线拖动、电量曲线新行程是否正常记录。"),
         ("v1.5.88", "2026-12-28", "更新流程改走安装页面重新签名。问题：很多车友是走心动签那套流程安装的，软件里点「马上更新」直接下载一个 IPA 文件，不知道怎么装。改法：更新弹窗说明改清楚，点「马上更新」打开心动签 W控车安装页面，用你原来的证书重新签名安装，覆盖安装保留数据、不要卸载旧版；「更多→检查更新」查到新版弹的是同一个弹窗，口径一致。版本检查逻辑不变。待实机确认：点马上更新打开安装页、重新签名后覆盖安装数据保留。"),
