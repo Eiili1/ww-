@@ -660,6 +660,7 @@ struct ProximityRadarPage: View {
             }
             Spacer()
             Toggle("", isOn: isOn).labelsHidden().tint(Theme.mint)
+                .toggleBounce(isOn.wrappedValue)
                 .accessibilityLabel("\(title)开关")
         }.padding(.vertical, 10)
     }

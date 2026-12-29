@@ -1118,7 +1118,7 @@ struct VehiclePage: View {
                 Spacer(minLength: 0)
             }
             .padding(.top, 10)
-            .transition(.opacity)
+            .transition(.opacity.combined(with: .move(edge: .top)))
         }
     }
     /// 手动刷新结果文案 12 秒内优先显示（成功/上报仍旧/失败都明示）
@@ -1263,11 +1263,17 @@ struct VehiclePage: View {
                                 Text(intText(car.soc))
                                     .font(.system(size: 64, weight: .bold,
                                                   design: .rounded))
+                                    .contentTransition(.numericText(value: car.soc ?? 0))
+                                    .animation(.spring(response: 0.45, dampingFraction: 0.90),
+                                               value: car.soc)
                                 Text("%").font(.title3.weight(.medium))
                                     .foregroundColor(Theme.ink3)
                             }
                             Text("续航 \(intText(car.rangeKm)) km")
                                 .font(.body).foregroundColor(Theme.ink2)
+                                .contentTransition(.numericText(value: car.rangeKm ?? 0))
+                                .animation(.spring(response: 0.45, dampingFraction: 0.90),
+                                           value: car.rangeKm)
                         }.contentShape(Rectangle())
                     }.buttonStyle(.plain)
                     GeometryReader { g in
@@ -1276,6 +1282,8 @@ struct VehiclePage: View {
                             Capsule().fill(Theme.mint)
                                 .frame(width: g.size.width
                                        * CGFloat(min(max((car.soc ?? 0) / 100, 0), 1)))
+                                .animation(.spring(response: 0.55, dampingFraction: 0.90),
+                                           value: car.soc)
                         }
                     }.frame(height: 6)
                     HStack(spacing: 8) {
@@ -1388,7 +1396,8 @@ struct VehiclePage: View {
                         .stroke(on ? Color.clear : Theme.stroke, lineWidth: 1))
                 Text(title).font(.subheadline).foregroundColor(Theme.ink2)
             }.frame(maxWidth: .infinity)
-        }.disabled(state.busy)
+            .animation(.spring(response: 0.40, dampingFraction: 0.85), value: on)
+        }.buttonStyle(SpringPressStyle()).disabled(state.busy)
     }
     private func classicOverview(_ car: CarState) -> some View {
         let cols = [GridItem(.flexible(), spacing: 12),
@@ -1486,8 +1495,12 @@ struct VehiclePage: View {
                 .padding(.top, 8)
             VStack(alignment: .leading, spacing: 1) {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    // NumberFlow 式数字滚动翻转，单位符号不动不跳
                     Text(value).font(.system(size: 40, weight: .bold))
                         .lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                        .contentTransition(.numericText(value: Double(value) ?? 0))
+                        .animation(.spring(response: 0.45, dampingFraction: 0.90),
+                                   value: value)
                     Text(unit).font(.system(size: 15, weight: .medium))
                         .foregroundColor(Theme.ink3)
                     if showChevron {
@@ -1655,7 +1668,9 @@ struct VehiclePage: View {
                         .foregroundColor(on ? Theme.mint : warn ? Color.orange : Theme.ink3)
                 }
             }.frame(maxWidth: .infinity)
-        }.disabled(state.busy)
+            .animation(.spring(response: 0.40, dampingFraction: 0.85), value: on)
+            .animation(.spring(response: 0.40, dampingFraction: 0.85), value: warn)
+        }.buttonStyle(SpringPressStyle()).disabled(state.busy)
     }
 
     @ViewBuilder private func locationRow(_ car: CarState) -> some View {
@@ -4996,6 +5011,42 @@ struct LevelSliderRow: View {
     }
 }
 
+// MARK: - 动效（v1.5.96 借鉴 X 帖 UI 动画原理：数字滚动/弹簧/开关弹跳，克制不花哨）
+
+/// 按钮弹簧按压：按下轻缩、松手弹簧回弹（Motion 式弹簧缓动）
+struct SpringPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.94 : 1)
+            .opacity(configuration.isPressed ? 0.85 : 1)
+            .animation(.spring(response: 0.30, dampingFraction: 0.55),
+                       value: configuration.isPressed)
+    }
+}
+
+/// 开关弹跳：状态变化时轻微放大再弹簧落回（Animate UI 式）
+struct ToggleBounce: ViewModifier {
+    let on: Bool
+    @State private var scale: CGFloat = 1
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(scale)
+            .onChange(of: on) { _ in
+                withAnimation(.spring(response: 0.20, dampingFraction: 0.45)) {
+                    scale = 1.10
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+                    withAnimation(.spring(response: 0.35, dampingFraction: 0.55)) {
+                        scale = 1
+                    }
+                }
+            }
+    }
+}
+extension View {
+    func toggleBounce(_ on: Bool) -> some View { modifier(ToggleBounce(on: on)) }
+}
+
 struct GrayPill: ButtonStyle {
     var on: Bool
     @Environment(\.isEnabled) private var enabled
@@ -5004,7 +5055,10 @@ struct GrayPill: ButtonStyle {
             .frame(maxWidth: .infinity).padding(.vertical, 14)
             .foregroundColor(on ? .white : Theme.ink)
             .liquidGlass(cornerRadius: 16, tint: on ? Theme.mint : nil, interactive: true)
-            .opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.5)
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .opacity(enabled ? (configuration.isPressed ? 0.85 : 1) : 0.5)
+            .animation(.spring(response: 0.30, dampingFraction: 0.60),
+                       value: configuration.isPressed)
     }
 }
 
@@ -5016,7 +5070,6 @@ struct GrayPill: ButtonStyle {
 struct MorePage: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var updater: UpdateChecker
-    @State private var confirmTrunk = false
     @AppStorage("homeAutoRefresh") private var autoRefresh = true  // 主页自动刷新开关（原在主页顶部，Yard 2026-12-19 移到这里）
     @AppStorage("preWakeOnOpen") private var preWake = false  // 打开软件提前唤醒（v1.5.54，默认关）
     @AppStorage("toggleLockFast") private var toggleLockFast = false  // 操作按钮切换提速（v1.5.91，默认关，开启先弹说明确认）
@@ -5060,21 +5113,6 @@ struct MorePage: View {
                         UsageStatsPage()
                     }
                 }.card()
-                sectionTitle("其他功能")
-                VStack(spacing: 0) {
-                    Button { confirmTrunk = true } label: {
-                        HStack(spacing: 12) {
-                            TrunkIcon(open: false, color: Theme.mint)
-                                .scaleEffect(0.82)
-                                .frame(width: 36, height: 36)
-                                .liquidGlass(cornerRadius: 10, tint: Theme.mint.opacity(0.16))
-                            Text("后备箱").font(.body).foregroundColor(Theme.ink)
-                            Spacer()
-                            Text("点按开启/关闭").font(.caption)
-                                .foregroundColor(Theme.ink3).lineLimit(1)
-                        }.padding(.vertical, 10).contentShape(Rectangle())
-                    }
-                }.card()
                 sectionTitle("设置")
                 VStack(spacing: 0) {
                     HStack(spacing: 12) {
@@ -5095,6 +5133,7 @@ struct MorePage: View {
                         Toggle("", isOn: $autoRefresh)
                             .labelsHidden()
                             .tint(Theme.mint)
+                            .toggleBounce(autoRefresh)
                             .accessibilityLabel("主页自动刷新开关")
                     }.padding(.vertical, 10)
                     menuDivider()
@@ -5124,6 +5163,7 @@ struct MorePage: View {
                         Toggle("", isOn: $preWake)
                             .labelsHidden()
                             .tint(Theme.mint)
+                            .toggleBounce(preWake)
                             .accessibilityLabel("打开软件提前唤醒开关")
                     }.padding(.vertical, 10)
                     .alert("打开软件提前唤醒", isPresented: $showPreWakeInfo) {
@@ -5177,16 +5217,6 @@ struct MorePage: View {
             }.padding(.horizontal, 16).padding(.vertical, 12)
         }
         .background(Theme.bg.ignoresSafeArea())
-        .confirmationDialog("确认操作后备箱？请确认车后无障碍物",
-                            isPresented: $confirmTrunk, titleVisibility: .visible) {
-            Button("开后备箱") {
-                Task { await state.operate(.trunk(open: true)) }
-            }
-            Button("关后备箱") {
-                Task { await state.operate(.trunk(open: false)) }
-            }
-            Button("取消", role: .cancel) {}
-        }
         .sheet(isPresented: $showGuide) {
             OnboardingGuideView { showGuide = false }
         }
@@ -5225,6 +5255,7 @@ struct ActionButtonPage: View {
                             else { toggleLockFast = false }
                         }))
                         .labelsHidden().tint(Theme.mint)
+                        .toggleBounce(toggleLockFast)
                         .accessibilityLabel("操作按钮切换提速开关")
                 }
                 Text("默认模式（关）：每次按先查云端真实锁状态再发反方向指令，慢一点但方向准，用官方软件或车钥匙锁过也不影响。\n提速模式（开）：按软件记住的最新锁状态直接发，跳过查云端、更快；记住的状态超过一天或对不上时自动回退查云端。")
@@ -5245,6 +5276,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.5.96", "2026-12-29", "界面动效补偿版。借鉴 Yard 发的 X 帖里 UI 动画库的原理（网页库不能直接装进 iOS，按原理用系统弹簧动画实现）：主页电量、续航、里程、车内温度大数字变化时滚动翻转，单位符号不动；旧版卡片主页电量续航同样滚动、电量进度条平滑伸缩；主页控车圆钮和卡片主页方钮按下轻缩、松手弹簧回弹，状态高亮平滑过渡；设置里的开关（自动刷新、提前唤醒、提速、3D看车、靠近雷达）切换时轻微弹跳；控车反馈行出现消失平滑滑入。只加动效，不改指令。另外删掉「更多→其他功能」里的后备箱入口（主页控车钮已有，后备箱功能本身保留），其他功能组空了整组删掉，更多页更短。待实机确认：刷新后数字变化滚动自然不重影、按钮回弹不别扭、开关弹跳克制、深浅色都正常。"),
         ("v1.5.95", "2026-12-29", "充电页入口挪位置。问题：附近充电站整行按钮在功率卡下面，被底部导航挡住一半。改法（Yard 定）：附近充电站挪进卡里，替换原来充电上限那一行，整行可点跳高德；充电上限改成百分比旁边的小胶囊，点胶囊选 60%–100%，设置指令和回滚口径不变；充电时页眉原来的「设置」菜单与胶囊重复，一并去掉，只留停止充电。卡片高度不压缩。待实机确认：附近充电站行完整露出不被导航挡、点行跳高德、胶囊选上限能下发且不压百分比和车图、深浅色都看得清。"),
         ("v1.5.94", "2026-12-29", "修靠近雷达解锁后车辆超时重锁不再解锁。问题：实机走到车头自动解锁成功，站着没拉车门约半分钟，车辆自己又锁上了，雷达没再解锁。原因：车辆解锁后没开门会自己超时重锁，这是车本身的逻辑；雷达判定一直是「已靠近」，没有新的靠近事件，加上原来 60 秒触发冷却，所以不会再动作。改法：自动解锁后盯 3 分钟，每 10 秒查一次云端真实锁状态，先确认看到已解锁、之后又看到上锁、且人还靠近，就再次解锁，最多补 3 次，补满还锁就发通知手动处理；人走远或关开关立刻停盯。触发冷却从 60 秒缩到 20 秒。点通知解锁后同样盯重锁（自动解锁开着时才补发）。待实机确认：解锁后站着不拉门，车重锁后能自己再解锁；走远后不会误解锁。"),
         ("v1.5.93", "2026-12-29", "修靠近雷达车旁扫不到。问题：1.5.92 实机站车旁标定页一直未扫到，雷达没触发。原因：原来扫描只认一个写死的车辆广播特征过滤，车辆真广播可能不带这个特征，被过滤挡在门外。改法：标定页改全扫描不过滤，列出附近全部蓝牙设备和信号强弱，信号强的排前面；站车旁看哪台最强、走远变弱或消失，点它选为车辆，之后靠近判定只看它，没选之前只认带目标特征的设备，不拿路人设备触发。原理说明：iOS 后台扫描系统强制带特征过滤才给唤醒，后台仍带过滤（目标特征加已选车辆的特征），所以先在标定页把车选对，后台才认得。另外整理「更多」页：删掉没有远程接口的尾翼入口和旧蓝牙扫描入口（找车广播改走靠近雷达标定页全扫描）；「检查更新」和「更新日志」合并成一页，页顶查新版、下面看日志；操作按钮绑定说明和提速开关合并成一页，绑定方法、机型要求和提速开关放一起。待实机确认：车旁列表能看到车辆广播、点选后实时信号有数值、走远回来能触发靠近；更多页合并入口能正常打开、提速开关状态不变。"),
@@ -6631,7 +6663,7 @@ struct SettingsPage: View {
                         Text("关闭后隐藏3D入口").font(.caption).foregroundColor(Theme.ink3)
                     }
                     Spacer()
-                    Toggle("", isOn: $enable3D).labelsHidden().tint(Theme.mint)
+                    Toggle("", isOn: $enable3D).labelsHidden().tint(Theme.mint).toggleBounce(enable3D)
                 }.padding(.vertical, 10)
                 .onChange(of: enable3D) { v in Prefs.enable3D = v }
                 menuDivider()
@@ -6924,7 +6956,10 @@ struct PrimaryButton: ButtonStyle {
             .foregroundColor(.white)
             .liquidGlass(cornerRadius: 12, tint: Theme.mint, interactive: true)
             .contentShape(Rectangle())
-            .opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.35)
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .opacity(enabled ? (configuration.isPressed ? 0.85 : 1) : 0.35)
+            .animation(.spring(response: 0.30, dampingFraction: 0.60),
+                       value: configuration.isPressed)
     }
 }
 
