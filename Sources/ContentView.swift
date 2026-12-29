@@ -2069,6 +2069,7 @@ struct ChargeContentView: View {
     @Environment(\.colorScheme) private var scheme
     @State private var liveTask: Task<Void, Never>?  // 充电页实时刷新轮询
     @State private var settingChargeLimit = false
+    @State private var demoChargeLimit: Int? = nil  // v1.5.100 演示上限只改本地显示，不发真指令
     @State private var showStopChargeNote = false  // 停止充电无真指令，点按如实说明
     @State private var showNoGaodeNote = false  // 没装高德时弹兜底选择
     var car: CarState
@@ -2590,10 +2591,21 @@ struct ChargeContentView: View {
     /// 60%–100%（步进 5%）菜单，选后走 CMD16 P1 真指令；
     /// 回执确认才算成功，失败/无回执由 AppState 回滚并提示。
     private func chargeLimitCapsule(_ car: CarState) -> some View {
-        let current = car.chargeLimit.map { Int($0.rounded()) }
+        // v1.5.100 修菜单按不动：演示中点选只改本地显示立刻生效，
+        // 以前演示也走真指令等回执，settingChargeLimit 长时间 true
+        // 把整个菜单禁用变灰，看着像按不动。真车才发 CMD16。
+        let demoActive = demo && car.charging != true
+        let current = demoActive
+            ? (demoChargeLimit ?? car.chargeLimit.map { Int($0.rounded()) })
+            : car.chargeLimit.map { Int($0.rounded()) }
         return Menu {
             ForEach(Array(stride(from: 60, through: 100, by: 5)), id: \.self) { pct in
                 Button {
+                    if demoActive {
+                        demoChargeLimit = pct
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        return
+                    }
                     guard pct != current, !settingChargeLimit else { return }
                     settingChargeLimit = true
                     Task {
@@ -2624,7 +2636,8 @@ struct ChargeContentView: View {
             .contentShape(Capsule())
             .liquidGlass(cornerRadius: 999, interactive: true)
         }
-        .disabled(settingChargeLimit)
+        // v1.5.100 不再整菜单 disabled（选项变灰像按不动），
+        // 设置中重复点选由 guard 挡住
     }
     private func chargeDivider(_ accent: Color?) -> some View {
         Rectangle()
@@ -5277,6 +5290,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.5.100", "2026-12-30", "充电上限菜单按不动修好。问题：演示中点充电上限，60%–100% 选项按着没反应、还变灰。原因：演示也走真指令等车辆回执，设置中状态长时间把整个菜单禁用。改法：演示中点选只改本地显示、立刻生效带震动，不发指令；真车点选才发 CMD16 等回执确认，失败回滚不变；菜单不再整体禁用变灰，设置中重复点选自动挡住。待实机确认：演示点选打勾立刻变、真车点选能下发。"),
         ("v1.5.99", "2026-12-30", "雷达车尾补解锁加灵敏度三档。问题：实机站车尾充电口信号只有 -81，判定一直是远，解锁后没拉车门车超时重锁，雷达没补解锁；左后门 -61、车内 -54 都正常。原因：补解锁要求判定已靠近，车尾信号天生弱永远满足不了。改法：补解锁不看靠近判定，解锁后 3 分钟内只要还新鲜扫得到车辆广播（-88 内）且云端确认重锁，就补解锁，最多 3 次，真走远扫不到广播不补；靠近灵敏度加三档，近 -65、中 -72（默认）、远 -78，标定页可选并记住，隔几台车误触发靠新鲜信号和过期作废防住；距离档位文案按实测改，不再写 8 米外误导（车尾就是 -81）。待实机确认：车尾站着重锁后能补解锁、默认中档隔几台车不误解锁、切档立刻生效。"),
         ("v1.5.98", "2026-12-30", "充电上限入口挪位置。问题：上限胶囊压在电量百分比上，挡住数字还显眼。改法（Yard 选 B 款再小一号）：胶囊挪到「电量·未充电」文字下面，比预览再小一号，只写图标+充电上限、不显示百分比，点开才选 60%–100%（当前值菜单里打勾），指令和回滚不变；充电时胶囊在停止充电旁。百分比完整露出。待实机确认：胶囊不挡百分比、点开能选能下发、深浅色看得清。"),
         ("v1.5.97", "2026-12-29", "修靠近雷达隔老远就误解锁。问题：实机隔 4 台车的距离车就自动解锁了；标定页当时实时信号 -98、判定未靠近，平滑信号却还停在 1 分钟前的 -56。原因：平滑信号过期不作废，残留的强信号混进判定，加上靠近门限 -72 太松。改法：靠近门限收紧到 -65，要连续 3 帧新鲜强信号才算靠近；两次扫到间隔超过 5 秒，旧信号清掉重新攒；超过 10 秒没扫到车辆广播，平滑值作废、判定远离；解锁只认刚发生的新鲜靠近事件，残留状态不触发。重锁补解锁也要求最近 15 秒内真扫到广播。待实机确认：隔几台车不解锁、走到车头才解锁、走远 10 秒左右判定变未靠近。"),
