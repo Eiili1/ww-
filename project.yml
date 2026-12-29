@@ -24,8 +24,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.wcard.arcfox
         PRODUCT_NAME: WCar
-        MARKETING_VERSION: "1.5.91"
-        CURRENT_PROJECT_VERSION: "225"
+        MARKETING_VERSION: "1.5.92"
+        CURRENT_PROJECT_VERSION: "226"
         TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: ""
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
@@ -46,8 +46,8 @@ targets:
           - qqmap
         NSLocationWhenInUseUsageDescription: W控车需要你的位置，用于在车辆位置页显示车辆与你的大约距离，以及记录行程路线（只存手机本地、不上传）
         NSLocationAlwaysAndWhenInUseUsageDescription: W控车需要「始终」定位，只用于在后台记录开车轨迹、生成行程路线地图；轨迹只存手机本地、不上传，可随时在行程记录页关闭
-        NSBluetoothAlwaysUsageDescription: W控车需要蓝牙扫描车辆广播，验证蓝牙钥匙通道（只扫描读取，不解锁车辆）
-        NSBluetoothPeripheralUsageDescription: W控车需要蓝牙扫描车辆广播，验证蓝牙钥匙通道（只扫描读取，不解锁车辆）
+        NSBluetoothAlwaysUsageDescription: W控车需要蓝牙扫描车辆广播，用于靠近雷达判定你和车的距离（只扫描信号强弱，不连接车辆、不读取钥匙）
+        NSBluetoothPeripheralUsageDescription: W控车需要蓝牙扫描车辆广播，用于靠近雷达判定你和车的距离（只扫描信号强弱，不连接车辆、不读取钥匙）
         UIBackgroundModes:
           - bluetooth-central
           - location
@@ -86,8 +86,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.wcard.arcfox.widget
         PRODUCT_NAME: WCarWidget
-        MARKETING_VERSION: "1.5.91"
-        CURRENT_PROJECT_VERSION: "225"
+        MARKETING_VERSION: "1.5.92"
+        CURRENT_PROJECT_VERSION: "226"
         TARGETED_DEVICE_FAMILY: "1"
     entitlements:
       path: Widget/WCarWidget.entitlements

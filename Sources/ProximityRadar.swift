@@ -1,0 +1,445 @@
+import SwiftUI
+import CoreBluetooth
+import CoreLocation
+import UIKit
+import UserNotifications
+
+// MARK: - 靠近雷达（v1.5.92 试运行）
+// 原理借鉴公开讨论的 BLE 广播测距思路，代码全部自写：
+// 后台只扫描车辆广播的 Service UUID，用信号强度 RSSI 粗估距离，
+// 中位数去野值 + EMA 平滑，迟滞 + 连续帧去抖判定靠近/远离。
+// 这不是蓝牙钥匙鉴权：不连车、不读钥匙材料，解锁仍走云端指令；
+// iOS 后台扫描会被系统节流，触发可能延迟几秒到几十秒，如实降级。
+
+enum ProximityPrefs {
+    static var on: Bool {
+        get { UserDefaults.standard.bool(forKey: "proximityRadarOn") }
+        set { UserDefaults.standard.set(newValue, forKey: "proximityRadarOn") }
+    }
+    /// 靠近自动云端解锁（默认关 = 只发通知一键解锁）
+    static var autoUnlock: Bool {
+        get { UserDefaults.standard.bool(forKey: "proximityAutoUnlock") }
+        set { UserDefaults.standard.set(newValue, forKey: "proximityAutoUnlock") }
+    }
+    /// 远离时发通知提醒上锁（默认关）
+    static var farNotify: Bool {
+        get { UserDefaults.standard.bool(forKey: "proximityFarNotify") }
+        set { UserDefaults.standard.set(newValue, forKey: "proximityFarNotify") }
+    }
+}
+
+final class ProximityRadar: NSObject, ObservableObject,
+    CBCentralManagerDelegate, CLLocationManagerDelegate {
+    static let shared = ProximityRadar()
+
+    /// 车辆广播 Service UUID（公开嗅探确认的数字钥匙广播特征）
+    static let serviceUUID = CBUUID(string: "0D0C0B0A-0908-0706-0504-030201001000")
+    // 迟滞门限：靠近要强于 -72，远离要弱于 -82，中间地带保持原状态，
+    // 避免站在临界距离反复触发。
+    private let nearThreshold = -72.0
+    private let farThreshold = -82.0
+    private let framesNeeded = 3          // 连续 3 帧过门限才判定
+    private let triggerCooldown: TimeInterval = 60
+
+    @Published var bluetoothText = "蓝牙初始化中…"
+    @Published var rawRSSI: Int?
+    @Published var smoothRSSI: Double?
+    @Published var isNear = false
+    @Published var lastSeen: Date?
+    @Published var locationText = "未确认"
+
+    private var central: CBCentralManager?
+    private let location = CLLocationManager()
+    private var window: [Double] = []     // 最近样本，中位数去野值
+    private var ema: Double?
+    private var nearStreak = 0
+    private var farStreak = 0
+    private var lastTriggerAt: Date?
+    private var previewing = false        // 标定页临时扫描（开关关着也能看）
+    private var staleTimer: Timer?
+
+    private override init() {
+        super.init()
+        location.delegate = self
+        refreshLocationText()
+    }
+
+    // MARK: 启停
+
+    /// 冷启动/被系统唤醒时恢复：开关开着才建蓝牙中心并扫描。
+    /// 带 restore identifier，App 被系统回收后车辆广播出现可被拉起。
+    func resume() {
+        registerNotificationActions()
+        guard ProximityPrefs.on else { return }
+        ensureCentral()
+        startScanIfReady()
+        startStaleTimer()
+    }
+
+    func setEnabled(_ on: Bool) {
+        ProximityPrefs.on = on
+        if on {
+            requestPermissions()
+            ensureCentral()
+            startScanIfReady()
+            startStaleTimer()
+        } else if !previewing {
+            central?.stopScan()
+            staleTimer?.invalidate(); staleTimer = nil
+            resetSignal()
+        }
+    }
+
+    /// 标定页打开时临时扫描看实时信号，关页且开关没开就停。
+    func beginPreview() {
+        previewing = true
+        ensureCentral()
+        startScanIfReady()
+        startStaleTimer()
+    }
+
+    func endPreview() {
+        previewing = false
+        if !ProximityPrefs.on {
+            central?.stopScan()
+            staleTimer?.invalidate(); staleTimer = nil
+            resetSignal()
+        }
+    }
+
+    private func ensureCentral() {
+        guard central == nil else { return }
+        central = CBCentralManager(
+            delegate: self, queue: .main,
+            options: [CBCentralManagerOptionRestoreIdentifierKey: "wcar-proximity-radar"])
+    }
+
+    private func startScanIfReady() {
+        guard let central, central.state == .poweredOn else { return }
+        // 后台扫描必须带 Service UUID 过滤；前台允许重复广播拿实时 RSSI，
+        // 后台系统会合并重复包，回调变稀是系统节流，如实接受。
+        central.scanForPeripherals(
+            withServices: [Self.serviceUUID],
+            options: [CBCentralManagerScanOptionAllowDuplicatesKey: true])
+    }
+
+    private func resetSignal() {
+        window.removeAll(); ema = nil
+        nearStreak = 0; farStreak = 0
+        rawRSSI = nil; smoothRSSI = nil; isNear = false; lastSeen = nil
+    }
+
+    // MARK: 权限
+
+    func requestPermissions() {
+        UNUserNotificationCenter.current()
+            .requestAuthorization(options: [.alert, .sound]) { _, _ in }
+        // 定位「始终」：保证后台判定/唤醒可靠；只申请权限不持续定位，不耗 GPS 电
+        if location.authorizationStatus == .notDetermined
+            || location.authorizationStatus == .authorizedWhenInUse {
+            location.requestAlwaysAuthorization()
+        }
+        refreshLocationText()
+    }
+
+    private func refreshLocationText() {
+        switch location.authorizationStatus {
+        case .authorizedAlways: locationText = "始终允许"
+        case .authorizedWhenInUse: locationText = "使用期间（建议改始终）"
+        case .denied, .restricted: locationText = "已拒绝（去系统设置改）"
+        case .notDetermined: locationText = "未申请"
+        @unknown default: locationText = "未知"
+        }
+    }
+
+    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        refreshLocationText()
+    }
+
+    // MARK: 蓝牙回调
+
+    func centralManagerDidUpdateState(_ central: CBCentralManager) {
+        switch central.state {
+        case .poweredOn: bluetoothText = "蓝牙已开启"
+        case .poweredOff: bluetoothText = "蓝牙已关闭（雷达不工作）"
+        case .unauthorized: bluetoothText = "蓝牙权限被拒（去系统设置改）"
+        case .unsupported: bluetoothText = "此设备不支持蓝牙"
+        default: bluetoothText = "蓝牙状态确认中…"
+        }
+        if central.state == .poweredOn, ProximityPrefs.on || previewing {
+            startScanIfReady()
+        }
+    }
+
+    func centralManager(_ central: CBCentralManager,
+                        willRestoreState dict: [String: Any]) {
+        // 被系统回收后因车辆广播拉起：恢复扫描即可，判定走正常样本流
+        if ProximityPrefs.on { startScanIfReady() }
+    }
+
+    func centralManager(_ central: CBCentralManager,
+                        didDiscover peripheral: CBPeripheral,
+                        advertisementData: [String: Any], rssi RSSI: NSNumber) {
+        let value = RSSI.doubleValue
+        guard value < 0, value > -127 else { return }   // 127 = 无效读数
+        lastSeen = Date()
+        rawRSSI = RSSI.intValue
+        // 中位数去野值（开门瞬间多径反射会打出假强信号）
+        window.append(value)
+        if window.count > 5 { window.removeFirst(window.count - 5) }
+        let sorted = window.sorted()
+        let median = sorted[sorted.count / 2]
+        // EMA 平滑
+        ema = ema.map { $0 * 0.6 + median * 0.4 } ?? median
+        smoothRSSI = ema
+        judge(ema ?? median)
+    }
+
+    // MARK: 靠近/远离判定（迟滞 + 去抖）
+
+    private func judge(_ rssi: Double) {
+        if rssi >= nearThreshold {
+            nearStreak += 1; farStreak = 0
+        } else if rssi <= farThreshold {
+            farStreak += 1; nearStreak = 0
+        } else {
+            nearStreak = 0; farStreak = 0   // 中间地带保持原状态
+        }
+        if !isNear, nearStreak >= framesNeeded {
+            isNear = true; nearStreak = 0
+            onBecameNear()
+        } else if isNear, farStreak >= framesNeeded {
+            isNear = false; farStreak = 0
+            onBecameFar()
+        }
+    }
+
+    /// 长时间扫不到广播 = 已远离（走远后广播自然消失，没有弱信号帧）
+    private func startStaleTimer() {
+        staleTimer?.invalidate()
+        staleTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
+            guard let self, self.isNear, let last = self.lastSeen,
+                  Date().timeIntervalSince(last) > 30 else { return }
+            self.isNear = false
+            self.onBecameFar()
+        }
+    }
+
+    private func cooldownOK() -> Bool {
+        if let last = lastTriggerAt,
+           Date().timeIntervalSince(last) < triggerCooldown { return false }
+        lastTriggerAt = Date()
+        return true
+    }
+
+    private func onBecameNear() {
+        guard ProximityPrefs.on, cooldownOK() else { return }
+        // 快照显示已解锁就不打扰；状态不明也照常提醒，由人确认
+        if CarSnapshot.load().locked == false { return }
+        if ProximityPrefs.autoUnlock {
+            Task {
+                do {
+                    _ = try await ShortcutControl.runLock(locked: false)
+                } catch {
+                    notify(title: "靠近自动解锁没成功",
+                           body: "\(error.localizedDescription)，点通知可再试解锁",
+                           category: "WCAR_NEAR")
+                }
+            }
+        } else {
+            notify(title: "已靠近车辆",
+                   body: "点「解锁」即可云端解锁，不用打开软件",
+                   category: "WCAR_NEAR")
+        }
+    }
+
+    private func onBecameFar() {
+        guard ProximityPrefs.on, ProximityPrefs.farNotify, cooldownOK() else { return }
+        if CarSnapshot.load().locked == true { return }   // 已上锁不打扰
+        notify(title: "已远离车辆",
+               body: "车可能还没上锁，点「上锁」确认",
+               category: "WCAR_FAR")
+    }
+
+    // MARK: 通知（一键解锁/上锁动作）
+
+    private func registerNotificationActions() {
+        let unlock = UNNotificationAction(identifier: "WCAR_UNLOCK",
+                                          title: "解锁", options: [])
+        let lock = UNNotificationAction(identifier: "WCAR_LOCK",
+                                        title: "上锁", options: [])
+        let near = UNNotificationCategory(identifier: "WCAR_NEAR",
+                                          actions: [unlock],
+                                          intentIdentifiers: [], options: [])
+        let far = UNNotificationCategory(identifier: "WCAR_FAR",
+                                         actions: [lock],
+                                         intentIdentifiers: [], options: [])
+        UNUserNotificationCenter.current()
+            .setNotificationCategories([near, far])
+    }
+
+    private func notify(title: String, body: String, category: String) {
+        let c = UNMutableNotificationContent()
+        c.title = title; c.body = body; c.sound = .default
+        c.categoryIdentifier = category
+        UNUserNotificationCenter.current().add(UNNotificationRequest(
+            identifier: "proximity-\(Int(Date().timeIntervalSince1970))",
+            content: c, trigger: nil))
+    }
+
+    // MARK: 距离档位（粗估，只作参考）
+
+    var distanceTier: String {
+        guard let r = smoothRSSI else { return "未扫到车辆广播" }
+        switch r {
+        case -60...: return "很近（约 1–2 米）"
+        case -70 ..< -60: return "近（约 2–4 米）"
+        case -80 ..< -70: return "中（约 4–8 米）"
+        default: return "远（约 8 米外）"
+        }
+    }
+}
+
+// MARK: - 通知动作处理（点通知里的解锁/上锁，不用打开软件）
+
+final class RadarAppDelegate: NSObject, UIApplicationDelegate,
+    UNUserNotificationCenterDelegate {
+    func application(_ application: UIApplication,
+                     didFinishLaunchingWithOptions launchOptions:
+                        [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        UNUserNotificationCenter.current().delegate = self
+        ProximityRadar.shared.resume()
+        return true
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                didReceive response: UNNotificationResponse,
+                                withCompletionHandler completionHandler: @escaping () -> Void) {
+        let action = response.actionIdentifier
+        if action == "WCAR_UNLOCK" || action == "WCAR_LOCK" {
+            let locked = action == "WCAR_LOCK"
+            Task {
+                _ = try? await ShortcutControl.runLock(locked: locked)
+                completionHandler()
+            }
+        } else {
+            completionHandler()
+        }
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                willPresent notification: UNNotification,
+                                withCompletionHandler completionHandler:
+                                    @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .sound])
+    }
+}
+
+// MARK: - 靠近雷达设置 + 标定页
+
+struct ProximityRadarPage: View {
+    @ObservedObject private var radar = ProximityRadar.shared
+    @AppStorage("proximityRadarOn") private var radarOn = false
+    @AppStorage("proximityAutoUnlock") private var autoUnlock = false
+    @AppStorage("proximityFarNotify") private var farNotify = false
+    @State private var showEnableConfirm = false
+    @State private var showAutoConfirm = false
+
+    var body: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("靠近雷达").font(.title2.bold()).foregroundColor(Theme.ink)
+                Text("后台扫描车辆蓝牙广播估距离，靠近时提醒或自动解锁。这是试运行功能，不是官方蓝牙钥匙：不连车、不读钥匙，解锁仍走云端，车休眠时照样要等唤醒。")
+                    .font(.footnote).foregroundColor(Theme.ink2)
+
+                VStack(spacing: 0) {
+                    switchRow(title: "靠近雷达",
+                              note: radarOn ? "已开 · 后台扫描车辆广播" : "已关 · 默认关",
+                              isOn: Binding(
+                                get: { radarOn },
+                                set: { on in
+                                    if on { showEnableConfirm = true }
+                                    else { radarOn = false; radar.setEnabled(false) }
+                                }))
+                    Divider().padding(.leading, 16)
+                    switchRow(title: "靠近自动解锁",
+                              note: autoUnlock ? "已开 · 靠近直接云端解锁" : "已关 · 靠近只发通知，点一下解锁",
+                              isOn: Binding(
+                                get: { autoUnlock },
+                                set: { on in
+                                    if on { showAutoConfirm = true }
+                                    else { autoUnlock = false }
+                                }))
+                        .disabled(!radarOn)
+                        .opacity(radarOn ? 1 : 0.5)
+                    Divider().padding(.leading, 16)
+                    switchRow(title: "远离提醒上锁",
+                              note: farNotify ? "已开 · 走远发通知点一下上锁" : "已关 · 走远不提醒",
+                              isOn: $farNotify)
+                        .disabled(!radarOn)
+                        .opacity(radarOn ? 1 : 0.5)
+                }.card()
+
+                Text("标定（站到车旁看信号）").font(.headline).foregroundColor(Theme.ink)
+                VStack(alignment: .leading, spacing: 10) {
+                    infoRow("蓝牙", radar.bluetoothText)
+                    infoRow("定位权限", radar.locationText)
+                    infoRow("实时信号 RSSI",
+                            radar.rawRSSI.map { "\($0) dBm" } ?? "未扫到")
+                    infoRow("平滑后 RSSI",
+                            radar.smoothRSSI.map { String(format: "%.0f dBm", $0) } ?? "未扫到")
+                    infoRow("距离档位", radar.distanceTier)
+                    infoRow("当前判定", radar.isNear ? "已靠近" : "未靠近")
+                    infoRow("最后扫到",
+                            radar.lastSeen.map {
+                                let f = DateFormatter(); f.dateFormat = "HH:mm:ss"
+                                return f.string(from: $0)
+                            } ?? "—")
+                    Text("判定口径：信号强于 -72 dBm 连续 3 帧算靠近，弱于 -82 dBm 连续 3 帧或 30 秒扫不到算远离。RSSI 受手机放口袋、人体遮挡影响很大，档位只是粗估。扫不到广播时先确认车已锁、蓝牙开着，人站在车旁 2 米内再看。")
+                        .font(.caption).foregroundColor(Theme.ink3)
+                    Button("去系统设置改权限") {
+                        if let url = URL(string: UIApplication.openSettingsURLString) {
+                            UIApplication.shared.open(url)
+                        }
+                    }.font(.footnote)
+                }.card()
+            }.padding(.horizontal, 16).padding(.vertical, 12)
+        }
+        .background(Theme.bg.ignoresSafeArea())
+        .onAppear { radar.beginPreview() }
+        .onDisappear { radar.endPreview() }
+        .alert("开启靠近雷达", isPresented: $showEnableConfirm) {
+            Button("取消", role: .cancel) {}
+            Button("知道了，开启") { radarOn = true; radar.setEnabled(true) }
+        } message: {
+            Text("原理：软件在后台扫描车辆的蓝牙广播，用信号强弱粗估你和车的距离，判定靠近后发通知（或按你选的自动解锁）。\n\n需要的权限：蓝牙（扫描车辆广播）、定位「始终」（保证后台判定可靠，只申请权限不持续定位）、通知（靠近提醒和一键解锁）。\n\n耗电：后台蓝牙扫描由系统统一调度，耗电接近官方软件水平，但多少会多耗一点；不要上滑杀掉软件，杀了后台判定就停了。\n\n限制：这不是官方蓝牙钥匙，解锁仍走云端，车休眠时要等唤醒；iOS 后台扫描会被系统节流，靠近判定可能延迟几秒到几十秒；信号受口袋和人体遮挡影响，可能误判。默认关，自己决定开不开。")
+        }
+        .alert("靠近自动解锁", isPresented: $showAutoConfirm) {
+            Button("取消", role: .cancel) {}
+            Button("知道了，开启") { autoUnlock = true }
+        } message: {
+            Text("开启后，判定你靠近车辆就直接发云端解锁指令，不用点通知。\n\n风险：信号判定是粗估，隔墙、楼上楼下、车停在窗外都可能误判靠近，把车自动解锁；解锁后没人上车，车会一直保持解锁状态，直到你手动上锁或开远离提醒。\n\n建议：先用默认的「通知一键解锁」跑几天，确认判定准了再开自动。")
+        }
+    }
+
+    private func switchRow(title: String, note: String,
+                           isOn: Binding<Bool>) -> some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.body).foregroundColor(Theme.ink)
+                Text(note).font(.caption2).foregroundColor(Theme.ink3).lineLimit(1)
+            }
+            Spacer()
+            Toggle("", isOn: isOn).labelsHidden().tint(Theme.mint)
+                .accessibilityLabel("\(title)开关")
+        }.padding(.vertical, 10)
+    }
+
+    private func infoRow(_ title: String, _ value: String) -> some View {
+        HStack {
+            Text(title).font(.footnote).foregroundColor(Theme.ink2)
+            Spacer()
+            Text(value).font(.footnote.bold()).foregroundColor(Theme.ink)
+        }
+    }
+}
