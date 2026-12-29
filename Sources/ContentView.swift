@@ -2055,6 +2055,7 @@ struct ChargeContentView: View {
     @State private var liveTask: Task<Void, Never>?  // 充电页实时刷新轮询
     @State private var settingChargeLimit = false
     @State private var showStopChargeNote = false  // 停止充电无真指令，点按如实说明
+    @State private var showNoGaodeNote = false  // 没装高德时弹兜底选择
     var car: CarState
     @Binding var demo: Bool
     @Binding var fxStyle: String  // curtain=竖线光帘（默认）/ aurora=五段光影（旧 dots/silhouette 已在 Prefs 迁移）
@@ -2102,6 +2103,10 @@ struct ChargeContentView: View {
             Color.clear.frame(height: 40).allowsHitTesting(false)
             // 功率曲线+充电数据合并一张卡：一页看完，不用上下滑动找
             chargeMergedCard(car, fx: fxOn)
+            // v1.5.90 Yard 定：附近充电站跳高德搜（价格/空闲桩在
+            // 高德里看，公开接口拿不到）。按钮放功率卡下方整行，
+            // 占下方留白不挤现有布局
+            nearbyChargingButton
         }
         // 百分比行右侧车图（覆盖层，不占布局）：两种特效统一
         // 斜置车图 244×125 靠右、轮底对齐百分比基线（v1.4.6）。
@@ -2128,6 +2133,73 @@ struct ChargeContentView: View {
         .onChange(of: accentHex) { v in Prefs.chargeAccentHex = v }
         .onChange(of: percentHex) { v in Prefs.chargePercentHex = v }
         .onChange(of: car.charging) { _ in syncDemoTask() }
+        .alert("没装高德地图", isPresented: $showNoGaodeNote) {
+            Button("用苹果地图搜") { openAppleMapsCharging() }
+            Button("去 App Store 装高德") { openGaodeAppStore() }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("附近充电站的价格和空闲桩在高德地图里看。没装高德可以先用苹果地图搜充电站（没有价格和空闲桩），或去装一个高德。")
+        }
+    }
+
+    /// 附近充电站按钮（v1.5.90）：整行液态玻璃，图标跟页面重点色，
+    /// 深浅色走 Theme 动态色
+    private var nearbyChargingButton: some View {
+        Button { openGaodeCharging() } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "bolt.fill")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundColor(accentColor)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("附近充电站")
+                        .font(.body.weight(.semibold))
+                        .foregroundColor(Theme.ink)
+                    Text("跳高德看价格和空闲桩")
+                        .font(.caption)
+                        .foregroundColor(Theme.ink3)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(Theme.ink3)
+            }
+            .padding(.horizontal, 16).padding(.vertical, 12)
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+            .liquidGlass(cornerRadius: 16, interactive: true)
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// 跳高德周边分类查询搜充电站：官方 iOS URI
+    /// iosamap://arroundpoi（官方拼写就是 arround），keywords 必填，
+    /// lat/lon 不带默认我的位置。canOpenURL 靠 project.yml 已声明的
+    /// LSApplicationQueriesSchemes: iosamap。没装高德弹兜底选择
+    private func openGaodeCharging() {
+        guard let probe = URL(string: "iosamap://"),
+              UIApplication.shared.canOpenURL(probe) else {
+            showNoGaodeNote = true
+            return
+        }
+        let raw = "iosamap://arroundpoi?sourceApplication=W控车&keywords=充电站&dev=0"
+        let encoded = raw.addingPercentEncoding(
+            withAllowedCharacters: .urlQueryAllowed) ?? raw
+        if let url = URL(string: encoded) {
+            UIApplication.shared.open(url)
+        }
+    }
+    private func openAppleMapsCharging() {
+        let raw = "https://maps.apple.com/?q=充电站"
+        let encoded = raw.addingPercentEncoding(
+            withAllowedCharacters: .urlQueryAllowed) ?? raw
+        if let url = URL(string: encoded) {
+            UIApplication.shared.open(url)
+        }
+    }
+    private func openGaodeAppStore() {
+        if let url = URL(string: "https://apps.apple.com/cn/app/id461703208") {
+            UIApplication.shared.open(url)
+        }
     }
 
     /// 充电页实时刷新：与空调页同口径，只在本页停留时每5秒静默回读
@@ -5154,6 +5226,7 @@ struct MorePage: View {
 
 struct ChangelogPage: View {
     private let entries: [(String, String, String)] = [
+        ("v1.5.90", "2026-12-29", "充电页加「附近充电站」。功率卡下面多了一个整行按钮，点一下跳到高德地图搜附近充电站，价格、空闲桩、导航都在高德里看。原理：走高德官方周边搜索深链，不带坐标默认按你当前位置搜。没装高德会弹提示，可以先用苹果地图搜（没有价格和空闲桩），或去 App Store 装高德。待实机确认：点了能跳高德并出充电站列表、没装高德的兜底提示正常、按钮不挡功率卡和底部导航。"),
         ("v1.5.89", "2026-12-28", "行程加曲线图和里程统计。点开一段行程，路线下面多了速度曲线和电量曲线，按住拖动能看某一时刻的速度和电量；电量是记录时云端电量，旧行程没记过会如实提示、不编造，新行程自动记录。行程页还加了里程统计：今日/本周/本月/总里程，和近 7 天/近 30 天按天柱状图，没开车的日子显示 0。待实机确认：曲线拖动、电量曲线新行程是否正常记录。"),
         ("v1.5.88", "2026-12-28", "更新流程改走安装页面重新签名。问题：很多车友是走心动签那套流程安装的，软件里点「马上更新」直接下载一个 IPA 文件，不知道怎么装。改法：更新弹窗说明改清楚，点「马上更新」打开心动签 W控车安装页面，用你原来的证书重新签名安装，覆盖安装保留数据、不要卸载旧版；「更多→检查更新」查到新版弹的是同一个弹窗，口径一致。版本检查逻辑不变。待实机确认：点马上更新打开安装页、重新签名后覆盖安装数据保留。"),
         ("v1.5.87", "2026-12-28", "新增首次登录新手引导。新车友第一次登录进来不知道有哪些功能、入口在哪。改法：全新安装第一次登录进主界面后弹四页引导，左右滑翻页、可跳过，看完不再弹；内容是主页看车况（点电量进充电页、点空调行进空调页）、远程控车、小组件和操作按钮怎么加、预约备车入口和注意事项（非官方、仅 S5/T5、休眠后首次控车慢别连点）。老用户升级不弹，「更多→新手引导」随时能重看。原理：全新安装首启记一个待引导标记，登录激活进主界面才弹；老用户免责声明早已同意，升级首启直接标记已看。待实机确认：新装首次登录弹出、老用户升级不弹、更多里能重看、深浅色看得清。"),
