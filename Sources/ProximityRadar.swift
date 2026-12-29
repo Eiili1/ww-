@@ -292,9 +292,9 @@ final class ProximityRadar: NSObject, ObservableObject,
     var distanceTier: String {
         guard let r = smoothRSSI else { return "未扫到车辆广播" }
         switch r {
-        case -60...: return "很近（约 1–2 米）"
-        case -70 ..< -60: return "近（约 2–4 米）"
-        case -80 ..< -70: return "中（约 4–8 米）"
+        case -60.0...: return "很近（约 1–2 米）"
+        case -70.0 ..< -60.0: return "近（约 2–4 米）"
+        case -80.0 ..< -70.0: return "中（约 4–8 米）"
         default: return "远（约 8 米外）"
         }
     }
