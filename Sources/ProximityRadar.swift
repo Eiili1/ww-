@@ -4,12 +4,31 @@ import CoreLocation
 import UIKit
 import UserNotifications
 
-// MARK: - 靠近雷达（v1.5.92 试运行）
+// MARK: - 靠近雷达（v1.5.93 试运行）
 // 原理借鉴公开讨论的 BLE 广播测距思路，代码全部自写：
-// 后台只扫描车辆广播的 Service UUID，用信号强度 RSSI 粗估距离，
-// 中位数去野值 + EMA 平滑，迟滞 + 连续帧去抖判定靠近/远离。
+// 用信号强度 RSSI 粗估距离，中位数去野值 + EMA 平滑，
+// 迟滞 + 连续帧去抖判定靠近/远离。
+// v1.5.92 实机车旁未扫到：写死的 Service UUID 过滤可能把车辆
+// 真广播挡在门外。v1.5.93 改为前台/标定页全扫描不过滤 UUID，
+// 列出所有设备 RSSI，人站车旁点选哪台是车，之后按它判定；
+// 没点选时只认目标 UUID。iOS 后台扫描系统强制要带 Service
+// UUID 过滤才给回调/唤醒，后台仍带过滤（目标 UUID + 已选车辆
+// 广播的 Service UUID），这是系统限制，如实降级。
 // 这不是蓝牙钥匙鉴权：不连车、不读钥匙材料，解锁仍走云端指令；
 // iOS 后台扫描会被系统节流，触发可能延迟几秒到几十秒，如实降级。
+
+/// 标定页全扫描看到的一台 BLE 设备（只读广播，不连接）
+struct RadarDevice: Identifiable {
+    let id: UUID
+    var name: String
+    var rssi: Int
+    var serviceUUIDs: [String]
+    var manufacturerHex: String
+    var connectable: Bool
+    var lastSeen: Date
+    /// 广播里带写死的目标 Service UUID
+    var isTarget: Bool
+}
 
 enum ProximityPrefs {
     static var on: Bool {
@@ -25,6 +44,20 @@ enum ProximityPrefs {
     static var farNotify: Bool {
         get { UserDefaults.standard.bool(forKey: "proximityFarNotify") }
         set { UserDefaults.standard.set(newValue, forKey: "proximityFarNotify") }
+    }
+    /// 标定页人工点选的车辆设备（CBPeripheral identifier，存本机）
+    static var vehicleID: String? {
+        get { UserDefaults.standard.string(forKey: "proximityVehicleID") }
+        set { UserDefaults.standard.set(newValue, forKey: "proximityVehicleID") }
+    }
+    static var vehicleName: String? {
+        get { UserDefaults.standard.string(forKey: "proximityVehicleName") }
+        set { UserDefaults.standard.set(newValue, forKey: "proximityVehicleName") }
+    }
+    /// 已选车辆广播的 Service UUID，后台过滤扫描要用
+    static var vehicleServiceUUIDs: [String] {
+        get { UserDefaults.standard.stringArray(forKey: "proximityVehicleServices") ?? [] }
+        set { UserDefaults.standard.set(newValue, forKey: "proximityVehicleServices") }
     }
 }
 
@@ -47,6 +80,12 @@ final class ProximityRadar: NSObject, ObservableObject,
     @Published var isNear = false
     @Published var lastSeen: Date?
     @Published var locationText = "未确认"
+    /// 全扫描看到的全部设备，信号强的排前面（标定页找车辆广播用）
+    @Published var devices: [RadarDevice] = []
+    /// 已点选车辆的设备 id / 名字（没选为 nil，只认目标 UUID）
+    @Published var selectedID: UUID? =
+        ProximityPrefs.vehicleID.flatMap { UUID(uuidString: $0) }
+    @Published var selectedName: String? = ProximityPrefs.vehicleName
 
     private var central: CBCentralManager?
     private let location = CLLocationManager()
@@ -62,6 +101,38 @@ final class ProximityRadar: NSObject, ObservableObject,
         super.init()
         location.delegate = self
         refreshLocationText()
+        // 前台全扫描找车、后台带 UUID 过滤保唤醒，进出后台切换扫法
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(appStateChanged),
+            name: UIApplication.didEnterBackgroundNotification, object: nil)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(appStateChanged),
+            name: UIApplication.willEnterForegroundNotification, object: nil)
+    }
+
+    @objc private func appStateChanged() {
+        guard ProximityPrefs.on || previewing else { return }
+        central?.stopScan()
+        startScanIfReady()
+    }
+
+    /// 标定页点选哪台是车；再点同一台取消。选后判定只看它，
+    /// 它的 Service UUID 也进后台过滤名单。
+    func toggleSelect(_ device: RadarDevice) {
+        if selectedID == device.id {
+            selectedID = nil; selectedName = nil
+            ProximityPrefs.vehicleID = nil
+            ProximityPrefs.vehicleName = nil
+            ProximityPrefs.vehicleServiceUUIDs = []
+        } else {
+            selectedID = device.id; selectedName = device.name
+            ProximityPrefs.vehicleID = device.id.uuidString
+            ProximityPrefs.vehicleName = device.name
+            ProximityPrefs.vehicleServiceUUIDs = device.serviceUUIDs
+        }
+        resetSignal(keepDevices: true)
+        central?.stopScan()
+        startScanIfReady()
     }
 
     // MARK: 启停
@@ -116,17 +187,34 @@ final class ProximityRadar: NSObject, ObservableObject,
 
     private func startScanIfReady() {
         guard let central, central.state == .poweredOn else { return }
-        // 后台扫描必须带 Service UUID 过滤；前台允许重复广播拿实时 RSSI，
-        // 后台系统会合并重复包，回调变稀是系统节流，如实接受。
-        central.scanForPeripherals(
-            withServices: [Self.serviceUUID],
-            options: [CBCentralManagerScanOptionAllowDuplicatesKey: true])
+        // 前台/标定页全扫描不过滤 UUID：车辆广播到底带什么特征
+        // 还没实证，过滤会把真广播挡在门外（1.5.92 车旁未扫到）。
+        // 后台 iOS 强制带 Service UUID 过滤才给回调和唤醒，
+        // 后台用目标 UUID + 已选车辆的 Service UUID 过滤；
+        // 允许重复广播拿实时 RSSI，后台系统合并重复包是节流。
+        let foreground = previewing
+            || UIApplication.shared.applicationState == .active
+        if foreground {
+            central.scanForPeripherals(
+                withServices: nil,
+                options: [CBCentralManagerScanOptionAllowDuplicatesKey: true])
+        } else {
+            var services = [Self.serviceUUID]
+            for s in ProximityPrefs.vehicleServiceUUIDs {
+                let u = CBUUID(string: s)
+                if !services.contains(u) { services.append(u) }
+            }
+            central.scanForPeripherals(
+                withServices: services,
+                options: [CBCentralManagerScanOptionAllowDuplicatesKey: true])
+        }
     }
 
-    private func resetSignal() {
+    private func resetSignal(keepDevices: Bool = false) {
         window.removeAll(); ema = nil
         nearStreak = 0; farStreak = 0
         rawRSSI = nil; smoothRSSI = nil; isNear = false; lastSeen = nil
+        if !keepDevices { devices.removeAll() }
     }
 
     // MARK: 权限
@@ -182,6 +270,39 @@ final class ProximityRadar: NSObject, ObservableObject,
                         advertisementData: [String: Any], rssi RSSI: NSNumber) {
         let value = RSSI.doubleValue
         guard value < 0, value > -127 else { return }   // 127 = 无效读数
+        // 全扫描先记进设备列表（标定页找车辆广播），信号强排前面
+        let svcUUIDs = (advertisementData[CBAdvertisementDataServiceUUIDsKey]
+            as? [CBUUID])?.map { $0.uuidString } ?? []
+        let localName = advertisementData[CBAdvertisementDataLocalNameKey] as? String
+        var mfrHex = ""
+        if let mfr = advertisementData[CBAdvertisementDataManufacturerDataKey] as? Data {
+            mfrHex = mfr.prefix(16).map { String(format: "%02X", $0) }
+                .joined(separator: " ")
+            if mfr.count > 16 { mfrHex += " …" }
+        }
+        let device = RadarDevice(
+            id: peripheral.identifier,
+            name: localName ?? peripheral.name ?? "未命名设备",
+            rssi: RSSI.intValue,
+            serviceUUIDs: svcUUIDs,
+            manufacturerHex: mfrHex,
+            connectable: (advertisementData[CBAdvertisementDataIsConnectable]
+                as? NSNumber)?.boolValue ?? false,
+            lastSeen: Date(),
+            isTarget: svcUUIDs.contains {
+                CBUUID(string: $0) == Self.serviceUUID
+            })
+        if let idx = devices.firstIndex(where: { $0.id == device.id }) {
+            devices[idx] = device
+        } else {
+            devices.append(device)
+        }
+        devices.sort { $0.rssi > $1.rssi }
+        // 判定只认已点选车辆；没点选只认目标 UUID，不拿路人设备触发
+        let isVehicle = selectedID != nil
+            ? peripheral.identifier == selectedID
+            : device.isTarget
+        guard isVehicle else { return }
         lastSeen = Date()
         rawRSSI = RSSI.intValue
         // 中位数去野值（开门瞬间多径反射会打出假强信号）
@@ -218,7 +339,11 @@ final class ProximityRadar: NSObject, ObservableObject,
     private func startStaleTimer() {
         staleTimer?.invalidate()
         staleTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
-            guard let self, self.isNear, let last = self.lastSeen,
+            guard let self else { return }
+            // 设备列表清掉 30 秒没再扫到的，走远的设备自动消失好认车
+            let cutoff = Date().addingTimeInterval(-30)
+            self.devices.removeAll { $0.lastSeen < cutoff }
+            guard self.isNear, let last = self.lastSeen,
                   Date().timeIntervalSince(last) > 30 else { return }
             self.isNear = false
             self.onBecameFar()
@@ -393,8 +518,27 @@ struct ProximityRadarPage: View {
                                 let f = DateFormatter(); f.dateFormat = "HH:mm:ss"
                                 return f.string(from: $0)
                             } ?? "—")
-                    Text("判定口径：信号强于 -72 dBm 连续 3 帧算靠近，弱于 -82 dBm 连续 3 帧或 30 秒扫不到算远离。RSSI 受手机放口袋、人体遮挡影响很大，档位只是粗估。扫不到广播时先确认车已锁、蓝牙开着，人站在车旁 2 米内再看。")
+                    Text("判定口径：信号强于 -72 dBm 连续 3 帧算靠近，弱于 -82 dBm 连续 3 帧或 30 秒扫不到算远离。RSSI 受手机放口袋、人体遮挡影响很大，档位只是粗估。")
                         .font(.caption).foregroundColor(Theme.ink3)
+                    Divider()
+                    Text("附近全部蓝牙设备（\(radar.devices.count)）")
+                        .font(.footnote.bold()).foregroundColor(Theme.ink)
+                    Text(radar.selectedID == nil
+                         ? "这一页是全扫描，不过滤。站到车旁看哪台信号最强、走远就变弱或消失，那就是车，点它选为车辆；没选之前只认带「目标UUID」的设备判定。"
+                         : "已选车辆：\(radar.selectedName ?? "未命名设备")，判定只看它。点它可取消，点别的设备可换选。")
+                        .font(.caption).foregroundColor(Theme.ink3)
+                    if radar.devices.isEmpty {
+                        Text("还没扫到任何设备。确认蓝牙开着、站在车旁等几秒；一直空着把这页截图发回来。")
+                            .font(.caption).foregroundColor(Theme.ink3)
+                    } else {
+                        ForEach(Array(radar.devices.prefix(30))) { device in
+                            deviceRow(device)
+                        }
+                        if radar.devices.count > 30 {
+                            Text("只显示信号最强的 30 台，30 秒没扫到的自动消失。")
+                                .font(.caption2).foregroundColor(Theme.ink3)
+                        }
+                    }
                     Button("去系统设置改权限") {
                         if let url = URL(string: UIApplication.openSettingsURLString) {
                             UIApplication.shared.open(url)
@@ -439,5 +583,58 @@ struct ProximityRadarPage: View {
             Spacer()
             Text(value).font(.footnote.bold()).foregroundColor(Theme.ink)
         }
+    }
+
+    private func deviceRow(_ device: RadarDevice) -> some View {
+        let selected = radar.selectedID == device.id
+        return Button { radar.toggleSelect(device) } label: {
+            HStack(alignment: .top, spacing: 10) {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Text(device.name)
+                            .font(.footnote.weight(.medium))
+                            .foregroundColor(Theme.ink).lineLimit(1)
+                        if selected {
+                            Text("已选车辆").font(.caption2.weight(.semibold))
+                                .padding(.horizontal, 6).padding(.vertical, 2)
+                                .background(Theme.mint).foregroundColor(.white)
+                                .cornerRadius(7)
+                        }
+                        if device.isTarget {
+                            Text("目标UUID").font(.caption2.weight(.semibold))
+                                .padding(.horizontal, 6).padding(.vertical, 2)
+                                .background(Theme.tile).foregroundColor(Theme.mint)
+                                .cornerRadius(7)
+                        }
+                    }
+                    if !device.serviceUUIDs.isEmpty {
+                        Text("服务：\(device.serviceUUIDs.joined(separator: ", "))")
+                            .font(.system(size: 10, design: .monospaced))
+                            .foregroundColor(Theme.ink2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if !device.manufacturerHex.isEmpty {
+                        Text("厂商数据：\(device.manufacturerHex)")
+                            .font(.system(size: 10, design: .monospaced))
+                            .foregroundColor(Theme.ink3)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Text(device.connectable ? "可连接" : "仅广播")
+                        .font(.caption2).foregroundColor(Theme.ink3)
+                }
+                Spacer()
+                VStack(spacing: 1) {
+                    Text("\(device.rssi)")
+                        .font(.system(size: 17, weight: .semibold, design: .rounded))
+                        .foregroundColor(device.rssi >= -72 ? Theme.mint : Theme.ink2)
+                    Text("dBm").font(.caption2).foregroundColor(Theme.ink3)
+                }
+            }
+            .padding(.vertical, 8).padding(.horizontal, 10)
+            .background(selected ? Theme.tile : Color.clear)
+            .cornerRadius(10)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }

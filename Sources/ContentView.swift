@@ -5036,9 +5036,7 @@ struct MorePage: View {
     @AppStorage("homeAutoRefresh") private var autoRefresh = true  // 主页自动刷新开关（原在主页顶部，Yard 2026-12-19 移到这里）
     @AppStorage("preWakeOnOpen") private var preWake = false  // 打开软件提前唤醒（v1.5.54，默认关）
     @AppStorage("toggleLockFast") private var toggleLockFast = false  // 操作按钮切换提速（v1.5.91，默认关，开启先弹说明确认）
-    @State private var showToggleFastConfirm = false
     @State private var showPreWakeInfo = false
-    @State private var showActionButtonInfo = false
     @State private var showGuide = false
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -5091,15 +5089,6 @@ struct MorePage: View {
                             Text("点按开启/关闭").font(.caption)
                                 .foregroundColor(Theme.ink3).lineLimit(1)
                         }.padding(.vertical, 10).contentShape(Rectangle())
-                    }
-                    menuDivider()
-                    Button { state.showTransientStatus("尾翼暂无远程接口（只有蓝牙控制）") } label: {
-                        menuRow(icon: "wind", title: "尾翼", note: "暂无远程接口")
-                    }
-                    menuDivider()
-                    MenuLink(icon: "antenna.radiowaves.left.and.right",
-                             title: "蓝牙扫描", note: "钥匙验证") {
-                        BluetoothScanPage()
                     }
                 }.card()
                 sectionTitle("设置")
@@ -5159,50 +5148,14 @@ struct MorePage: View {
                         Text("原理：车已锁时，打开软件会静默重发一次锁车，提前把车辆 TBOX 唤醒，之后点解锁、开空调不用再等休眠唤醒。\n\n代价：每次打开多发一次指令，多耗一点电瓶。\n\n防误锁：已解锁、状态不明时绝不发送，不会把车锁上。默认关，自己决定开不开。")
                     }
                     menuDivider()
-                    HStack(spacing: 12) {
-                        Image(systemName: "bolt.horizontal.circle.fill")
-                            .font(.system(size: 16))
-                            .foregroundColor(Theme.mint)
-                            .frame(width: 36, height: 36)
-                            .liquidGlass(cornerRadius: 10, tint: Theme.mint.opacity(0.16))
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("操作按钮切换提速").font(.body)
-                                .foregroundColor(Theme.ink)
-                            Text(toggleLockFast ? "已开 · 记住状态直接发" : "已关 · 先查云端再发")
-                                .font(.caption2).foregroundColor(Theme.ink3)
-                                .lineLimit(1)
-                        }
-                        Spacer()
-                        Toggle("", isOn: Binding(
-                            get: { toggleLockFast },
-                            set: { on in
-                                // 开启先弹说明确认，取消保持关；关闭直接关
-                                if on { showToggleFastConfirm = true }
-                                else { toggleLockFast = false }
-                            }))
-                            .labelsHidden()
-                            .tint(Theme.mint)
-                            .accessibilityLabel("操作按钮切换提速开关")
-                    }.padding(.vertical, 10)
-                    .alert("操作按钮切换提速", isPresented: $showToggleFastConfirm) {
-                        Button("取消", role: .cancel) {}
-                        Button("知道了，开启") { toggleLockFast = true }
-                    } message: {
-                        Text("原理：以前每次按操作按钮，都要先查一次云端锁状态再发指令，慢一截。开启后，软件记住上次锁没锁（软件里、小组件、快捷指令锁的都算数），按下直接发反方向指令，跳过查云端这步，更快。\n\n风险：如果你用官方软件或车钥匙锁了车，这边记住的状态不知道，可能还是旧的，下一次按就可能发反方向——比如你想解锁，它却发了上锁。车辆确认后状态会自动纠正，再按一次就对了。\n\n和官方软件的冲突：官方软件和车钥匙改的锁状态，这边没法实时知道，所以两边混着用就容易对不上。\n\n建议：平时只用 W控车锁车解锁的人再开；经常用官方软件或车钥匙的，建议保持关闭，关着时每次先查云端，慢一点但方向准。")
+                    MenuLink(icon: "button.programmable", title: "操作按钮切换锁车",
+                             note: toggleLockFast ? "提速已开·绑定说明" : "提速已关·绑定说明") {
+                        ActionButtonPage()
                     }
                     menuDivider()
                     MenuLink(icon: "antenna.radiowaves.left.and.right.circle.fill",
                              title: "靠近雷达", note: "试运行·默认关") {
                         ProximityRadarPage()
-                    }
-                    menuDivider()
-                    Button { showActionButtonInfo = true } label: {
-                        menuRow(icon: "button.programmable", title: "操作按钮切换锁车", note: "绑定说明")
-                    }
-                    .alert("操作按钮切换锁车", isPresented: $showActionButtonInfo) {
-                        Button("知道了", role: .cancel) {}
-                    } message: {
-                        Text("机型和系统要求：操作按钮需 iPhone 15 Pro、15 Pro Max 及以后带操作按钮的机型，系统 iOS 17 以上。没有操作按钮的旧机型用不了这个绑法，可以用桌面小组件或快捷指令锁车解锁。\n\n绑定方法：打开 iPhone「设置→操作按钮→快捷指令」，选 W控车的「锁车/解锁切换」。之后长按操作按钮即可：默认先查云端真实锁状态再切换；上面「操作按钮切换提速」开启后按记住的状态直接发、更快，开启前请看清说明里的发反风险。\n\n提醒：绑了之后操作按钮就不再是静音键；车休眠时解锁会慢几秒，是车辆唤醒的原因，别连按。")
                     }
                     menuDivider()
                     MenuLink(icon: "gearshape.fill", title: "外观与关于", note: "") {
@@ -5225,12 +5178,7 @@ struct MorePage: View {
                         DisclaimerPage(accepting: false) {}
                     }
                     menuDivider()
-                    Button { Task { await updater.checkManually() } } label: {
-                        menuRow(icon: "arrow.down.circle.fill", title: "检查更新",
-                                note: updater.checking ? "检查中…" : updater.currentVersionText)
-                    }.disabled(updater.checking)
-                    menuDivider()
-                    MenuLink(icon: "list.bullet.clipboard.fill", title: "更新日志",
+                    MenuLink(icon: "arrow.down.circle.fill", title: "检查更新与日志",
                              note: updater.currentVersionText) {
                         ChangelogPage()
                     }
@@ -5261,10 +5209,59 @@ struct MorePage: View {
     }
 }
 
-// MARK: - 更新日志（跟随聊天进度写：问题/改法/原理，未实测的如实标注）
+// MARK: - 操作按钮页（绑定说明 + 提速开关合并一页，v1.5.93）
+
+struct ActionButtonPage: View {
+    @AppStorage("toggleLockFast") private var toggleLockFast = false
+    @State private var showToggleFastConfirm = false
+    var body: some View {
+        DetailPage(title: "操作按钮切换锁车") {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("绑定说明").font(.headline).foregroundColor(Theme.ink)
+                Text("机型和系统要求：操作按钮需 iPhone 15 Pro、15 Pro Max 及以后带操作按钮的机型，系统 iOS 17 以上。没有操作按钮的旧机型用不了这个绑法，可以用桌面小组件或快捷指令锁车解锁。")
+                    .font(.subheadline).foregroundColor(Theme.ink2)
+                Text("绑定方法：打开 iPhone「设置→操作按钮→快捷指令」，选 W控车的「锁车/解锁切换」。之后长按操作按钮即可切换锁车/解锁。")
+                    .font(.subheadline).foregroundColor(Theme.ink2)
+                Text("提醒：绑了之后操作按钮就不再是静音键；车休眠时解锁会慢几秒，是车辆唤醒的原因，别连按。手机在口袋里按没反应是苹果防误触，要长按久一点。")
+                    .font(.subheadline).foregroundColor(Theme.ink2)
+            }.frame(maxWidth: .infinity, alignment: .leading).card()
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("切换提速").font(.body).foregroundColor(Theme.ink)
+                        Text(toggleLockFast ? "已开 · 记住状态直接发" : "已关 · 先查云端再发")
+                            .font(.caption2).foregroundColor(Theme.ink3).lineLimit(1)
+                    }
+                    Spacer()
+                    Toggle("", isOn: Binding(
+                        get: { toggleLockFast },
+                        set: { on in
+                            // 开启先弹说明确认，取消保持关；关闭直接关
+                            if on { showToggleFastConfirm = true }
+                            else { toggleLockFast = false }
+                        }))
+                        .labelsHidden().tint(Theme.mint)
+                        .accessibilityLabel("操作按钮切换提速开关")
+                }
+                Text("默认模式（关）：每次按先查云端真实锁状态再发反方向指令，慢一点但方向准，用官方软件或车钥匙锁过也不影响。\n提速模式（开）：按软件记住的最新锁状态直接发，跳过查云端、更快；记住的状态超过一天或对不上时自动回退查云端。")
+                    .font(.caption).foregroundColor(Theme.ink3)
+            }.frame(maxWidth: .infinity, alignment: .leading).card()
+            .alert("操作按钮切换提速", isPresented: $showToggleFastConfirm) {
+                Button("取消", role: .cancel) {}
+                Button("知道了，开启") { toggleLockFast = true }
+            } message: {
+                Text("原理：以前每次按操作按钮，都要先查一次云端锁状态再发指令，慢一截。开启后，软件记住上次锁没锁（软件里、小组件、快捷指令锁的都算数），按下直接发反方向指令，跳过查云端这步，更快。\n\n风险：如果你用官方软件或车钥匙锁了车，这边记住的状态不知道，可能还是旧的，下一次按就可能发反方向——比如你想解锁，它却发了上锁。车辆确认后状态会自动纠正，再按一次就对了。\n\n和官方软件的冲突：官方软件和车钥匙改的锁状态，这边没法实时知道，所以两边混着用就容易对不上。\n\n建议：平时只用 W控车锁车解锁的人再开；经常用官方软件或车钥匙的，建议保持关闭，关着时每次先查云端，慢一点但方向准。")
+            }
+        }
+    }
+}
+
+// MARK: - 检查更新与更新日志合并页（跟随聊天进度写：问题/改法/原理，未实测的如实标注）
 
 struct ChangelogPage: View {
+    @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.5.93", "2026-12-29", "修靠近雷达车旁扫不到。问题：1.5.92 实机站车旁标定页一直未扫到，雷达没触发。原因：原来扫描只认一个写死的车辆广播特征过滤，车辆真广播可能不带这个特征，被过滤挡在门外。改法：标定页改全扫描不过滤，列出附近全部蓝牙设备和信号强弱，信号强的排前面；站车旁看哪台最强、走远变弱或消失，点它选为车辆，之后靠近判定只看它，没选之前只认带目标特征的设备，不拿路人设备触发。原理说明：iOS 后台扫描系统强制带特征过滤才给唤醒，后台仍带过滤（目标特征加已选车辆的特征），所以先在标定页把车选对，后台才认得。另外整理「更多」页：删掉没有远程接口的尾翼入口和旧蓝牙扫描入口（找车广播改走靠近雷达标定页全扫描）；「检查更新」和「更新日志」合并成一页，页顶查新版、下面看日志；操作按钮绑定说明和提速开关合并成一页，绑定方法、机型要求和提速开关放一起。待实机确认：车旁列表能看到车辆广播、点选后实时信号有数值、走远回来能触发靠近；更多页合并入口能正常打开、提速开关状态不变。"),
         ("v1.5.92", "2026-12-29", "新增靠近雷达（试运行，默认关）。「更多→设置→靠近雷达」开启后，软件在后台扫描车辆蓝牙广播，用信号强弱粗估距离：判定靠近发通知，点通知里的「解锁」不用打开软件就能云端解锁；也可以单独开启「靠近自动解锁」，靠近直接发解锁指令，开启前有风险说明确认；还能开「远离提醒上锁」，走远发通知点一下上锁。标定页能看实时信号和距离档位。原理：信号中位数去野值加平滑，迟滞加连续帧去抖，防临界距离反复触发。说清限制：这不是官方蓝牙钥匙，不连车不读钥匙，解锁仍走云端、车休眠要等唤醒；iOS 后台扫描会被系统节流，判定可能延迟；信号受口袋遮挡影响可能误判，自动解锁有隔墙误判风险，先用通知模式跑几天再决定。需要蓝牙、定位始终和通知权限，不要上滑杀软件。待实机确认：车旁能扫到广播、靠近通知能触发、点通知能解锁。"),
         ("v1.5.91", "2026-12-29", "操作按钮锁车/解锁切换提速。以前每次按都要先查一次云端锁状态再发指令，慢一截。「更多→设置」加了「操作按钮切换提速」开关，默认关，开启时先弹说明确认。开启后读软件记住的最新锁状态直接发（软件里、小组件、快捷指令锁的都算数，谁操作成功谁更新），跳过查云端那步；关着还是老样子先查云端。记住的状态超过一天没更新、或者状态对不上时，会自动回退查云端确认再发，不乱猜。提醒：用官方软件或车钥匙锁的车，这边记的状态不知道，可能发反一次，确认后会自动纠正。单独的锁车、解锁按钮不变，防连按不变。待实机确认：操作按钮切换明显变快、方向正确。"),
         ("v1.5.90", "2026-12-29", "充电页加「附近充电站」。功率卡下面多了一个整行按钮，点一下跳到高德地图搜附近充电站，价格、空闲桩、导航都在高德里看。原理：走高德官方周边搜索深链，不带坐标默认按你当前位置搜。没装高德会弹提示，可以先用苹果地图搜（没有价格和空闲桩），或去 App Store 装高德。待实机确认：点了能跳高德并出充电站列表、没装高德的兜底提示正常、按钮不挡功率卡和底部导航。"),
@@ -5571,7 +5568,38 @@ struct ChangelogPage: View {
          "主页停留时每5秒静默自动刷新（带自动/手动开关，默认自动并记住选择），切页/后台即停。"),
     ]
     var body: some View {
-        DetailPage(title: "更新日志") {
+        DetailPage(title: "检查更新与日志") {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("当前版本 \(updater.currentVersionText)")
+                            .font(.headline).foregroundColor(Theme.ink)
+                        Text(updater.available.map { "发现新版本 v\($0.version)" }
+                             ?? "点右边查有没有新版")
+                            .font(.caption).foregroundColor(Theme.ink3)
+                    }
+                    Spacer()
+                    if updater.available != nil {
+                        Button("马上更新") { updater.openDownload() }
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 14).padding(.vertical, 8)
+                            .background(Theme.mint).cornerRadius(10)
+                    } else {
+                        Button(updater.checking ? "检查中…" : "检查更新") {
+                            Task { await updater.checkManually() }
+                        }
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 14).padding(.vertical, 8)
+                        .background(Theme.mint).cornerRadius(10)
+                        .disabled(updater.checking)
+                        .opacity(updater.checking ? 0.6 : 1)
+                    }
+                }
+                Text("更新走安装页面用原证书重新签名，覆盖安装保留数据、不要卸载旧版。下面是每个版本的更新日志。")
+                    .font(.caption).foregroundColor(Theme.ink3)
+            }.frame(maxWidth: .infinity, alignment: .leading).card()
             ForEach(entries, id: \.0) { e in
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(alignment: .firstTextBaseline) {
