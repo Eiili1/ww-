@@ -2103,10 +2103,9 @@ struct ChargeContentView: View {
             Color.clear.frame(height: 40).allowsHitTesting(false)
             // 功率曲线+充电数据合并一张卡：一页看完，不用上下滑动找
             chargeMergedCard(car, fx: fxOn)
-            // v1.5.90 Yard 定：附近充电站跳高德搜（价格/空闲桩在
-            // 高德里看，公开接口拿不到）。按钮放功率卡下方整行，
-            // 占下方留白不挤现有布局
-            nearbyChargingButton
+            // v1.5.95 Yard 定：附近充电站入口挪进卡内替换原充电
+            // 上限行（卡下整行会被底部导航挡住），充电上限改
+            // 百分比旁小胶囊（见 chargeHeader），卡片高度不压缩
         }
         // 百分比行右侧车图（覆盖层，不占布局）：两种特效统一
         // 斜置车图 244×125 靠右、轮底对齐百分比基线（v1.4.6）。
@@ -2142,17 +2141,17 @@ struct ChargeContentView: View {
         }
     }
 
-    /// 附近充电站按钮（v1.5.90）：整行液态玻璃，图标跟页面重点色，
-    /// 深浅色走 Theme 动态色
-    private var nearbyChargingButton: some View {
+    /// 附近充电站行（v1.5.95 Yard 定）：占卡内原充电上限行位置，
+    /// 整行可点跳高德；图标跟页面重点色，深浅色走 Theme 动态色
+    private func nearbyChargingRow(accent: Color?) -> some View {
         Button { openGaodeCharging() } label: {
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
                 Image(systemName: "bolt.fill")
                     .font(.system(size: 16, weight: .semibold))
-                    .foregroundColor(accentColor)
+                    .foregroundColor(accent ?? accentColor)
+                    .frame(width: 30, height: 30)
                 VStack(alignment: .leading, spacing: 1) {
                     Text("附近充电站")
-                        .font(.body.weight(.semibold))
                         .foregroundColor(Theme.ink)
                     Text("跳高德看价格和空闲桩")
                         .font(.caption)
@@ -2163,10 +2162,8 @@ struct ChargeContentView: View {
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundColor(Theme.ink3)
             }
-            .padding(.horizontal, 16).padding(.vertical, 12)
-            .frame(maxWidth: .infinity)
+            .padding(.vertical, 5)
             .contentShape(Rectangle())
-            .liquidGlass(cornerRadius: 16, interactive: true)
         }
         .buttonStyle(.plain)
     }
@@ -2300,22 +2297,6 @@ struct ChargeContentView: View {
                         .padding(.horizontal, 14).padding(.vertical, 7)
                         .liquidGlass(cornerRadius: 9, interactive: true)
                     }
-                    Menu {
-                        ForEach(Array(stride(from: 60, through: 100, by: 5)), id: \.self) { pct in
-                            Button("充电上限 \(pct)%") {
-                                guard !settingChargeLimit else { return }
-                                settingChargeLimit = true
-                                Task {
-                                    _ = await state.operate(.chargeLimit(percent: pct))
-                                    settingChargeLimit = false
-                                }
-                            }
-                        }
-                    } label: {
-                        Text("设置").font(.subheadline).foregroundColor(Theme.ink)
-                            .padding(.horizontal, 14).padding(.vertical, 7)
-                            .liquidGlass(cornerRadius: 9, interactive: true)
-                    }
                 }
               }
             } else {
@@ -2402,6 +2383,10 @@ struct ChargeContentView: View {
                 .frame(height: 100, alignment: .top)  // v1.5.38 Yard 反馈倒影数字边缘被裁一部分：根源 frame(height:84).clipped() 把倒影模糊/辉光和字形边缘切平。改去掉 clipped、帧高84→100，边缘完整露出靠遮罩渐隐收尾
                 .offset(x: pctOffsetX, y: 58)  // v1.5.44 倒影横向与大字同 offset 右移对齐；v1.5.42 照 v1.5.19 B 款预览的镜像口径：那版先裁出字形真实边界再翻转贴到字底线下，所以不重叠。旧预览脚本没裁字形边界、数字底低于地面线，误判重叠后把倒影一路下推到77，实机反而隔空。按120pt字盒高约145、基线约0.79、等比0.70翻转反算，offset58时倒影顶落在字底下方约3pt，只留一条缝；横向-8对齐不变，倒影底在功率卡上方完整露出
                 .allowsHitTesting(false)
+                // v1.5.95 充电上限小胶囊放百分比左下旁（倒影渐隐区，
+                // 不压数字不压车图），卡片高度不压缩
+                chargeLimitCapsule(car)
+                    .offset(x: 30, y: 74)
             }
             .padding(.top, 2)
             // 给倒影留出高度完整露出，不被下方控件盖住；
@@ -2541,7 +2526,7 @@ struct ChargeContentView: View {
             }
             chargeDivider(tintAccent)
             // 数据改两列小格（原五整行太高，卡片底部压到导航栏）：
-            // 功率/剩余/温度/电流 2×2，充电上限整行在下（菜单设置不变）
+            // 功率/剩余/温度/电流 2×2，附近充电站整行在下（v1.5.95 替换原充电上限行）
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 10),
                                 GridItem(.flexible(), spacing: 10)], spacing: 8) {
                 chargeTile(icon: "bolt", title: demoActive ? "充电功率（演示）"
@@ -2565,7 +2550,7 @@ struct ChargeContentView: View {
                            accent: rowAccent, tint: tintAccent)
             }
             chargeDivider(tintAccent)
-            chargeLimitRow(car, accent: rowAccent, tint: tintAccent)  // 充电上限行只有图标用重点色
+            nearbyChargingRow(accent: rowAccent)  // v1.5.95 附近充电站替换原充电上限行
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
@@ -2584,47 +2569,46 @@ struct ChargeContentView: View {
         // 五段背景自身仍有1.4秒平滑上色，不受影响
         .transaction { $0.animation = nil }
     }
-    /// 充电上限可设置：点按弹出 60%–100%（步进 5%）菜单，
-    /// 选后走 CMD16 P1 真指令；回执确认才算成功，失败/无回执
-    /// 由 AppState 回滚到原上限并提示，不假装已改。
-    private func chargeLimitRow(_ car: CarState, accent: Color?, tint: Color? = nil) -> some View {
+    /// 充电上限小胶囊（v1.5.95 Yard 定放百分比旁边）：点按弹出
+    /// 60%–100%（步进 5%）菜单，选后走 CMD16 P1 真指令；
+    /// 回执确认才算成功，失败/无回执由 AppState 回滚并提示。
+    private func chargeLimitCapsule(_ car: CarState) -> some View {
         let current = car.chargeLimit.map { Int($0.rounded()) }
-        return HStack(spacing: 12) {
-            Image(systemName: "battery.100")
-                .font(.system(size: 16, weight: .light))
-                .foregroundColor(accent ?? Theme.ink2).frame(width: 30, height: 30)
-            Text("充电上限").foregroundColor(Theme.ink)
-            Spacer()
-            Menu {
-                ForEach(Array(stride(from: 60, through: 100, by: 5)), id: \.self) { pct in
-                    Button {
-                        guard pct != current, !settingChargeLimit else { return }
-                        settingChargeLimit = true
-                        Task {
-                            _ = await state.operate(.chargeLimit(percent: pct))
-                            settingChargeLimit = false
-                        }
-                    } label: {
-                        if pct == current {
-                            Label("\(pct)%（当前）", systemImage: "checkmark")
-                        } else {
-                            Text("\(pct)%")
-                        }
+        return Menu {
+            ForEach(Array(stride(from: 60, through: 100, by: 5)), id: \.self) { pct in
+                Button {
+                    guard pct != current, !settingChargeLimit else { return }
+                    settingChargeLimit = true
+                    Task {
+                        _ = await state.operate(.chargeLimit(percent: pct))
+                        settingChargeLimit = false
+                    }
+                } label: {
+                    if pct == current {
+                        Label("\(pct)%（当前）", systemImage: "checkmark")
+                    } else {
+                        Text("\(pct)%")
                     }
                 }
-            } label: {
-                HStack(spacing: 4) {
-                    Text(settingChargeLimit ? "设置中…"
-                         : (current.map { "\($0)%" } ?? "--"))
-                        .font(.system(size: 17, weight: .bold))
-                    Image(systemName: "chevron.up.chevron.down")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundColor(accent ?? Theme.ink3)
-                }
-                .contentShape(Rectangle())
             }
-            .disabled(settingChargeLimit)
-        }.padding(.vertical, 5)
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "battery.100")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(accentColor)
+                Text(settingChargeLimit ? "设置中…"
+                     : "上限 \(current.map { "\($0)%" } ?? "--")")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(Theme.ink)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundColor(Theme.ink3)
+            }
+            .padding(.horizontal, 10).padding(.vertical, 6)
+            .contentShape(Capsule())
+            .liquidGlass(cornerRadius: 999, interactive: true)
+        }
+        .disabled(settingChargeLimit)
     }
     private func chargeDivider(_ accent: Color?) -> some View {
         Rectangle()
@@ -5261,6 +5245,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.5.95", "2026-12-29", "充电页入口挪位置。问题：附近充电站整行按钮在功率卡下面，被底部导航挡住一半。改法（Yard 定）：附近充电站挪进卡里，替换原来充电上限那一行，整行可点跳高德；充电上限改成百分比旁边的小胶囊，点胶囊选 60%–100%，设置指令和回滚口径不变；充电时页眉原来的「设置」菜单与胶囊重复，一并去掉，只留停止充电。卡片高度不压缩。待实机确认：附近充电站行完整露出不被导航挡、点行跳高德、胶囊选上限能下发且不压百分比和车图、深浅色都看得清。"),
         ("v1.5.94", "2026-12-29", "修靠近雷达解锁后车辆超时重锁不再解锁。问题：实机走到车头自动解锁成功，站着没拉车门约半分钟，车辆自己又锁上了，雷达没再解锁。原因：车辆解锁后没开门会自己超时重锁，这是车本身的逻辑；雷达判定一直是「已靠近」，没有新的靠近事件，加上原来 60 秒触发冷却，所以不会再动作。改法：自动解锁后盯 3 分钟，每 10 秒查一次云端真实锁状态，先确认看到已解锁、之后又看到上锁、且人还靠近，就再次解锁，最多补 3 次，补满还锁就发通知手动处理；人走远或关开关立刻停盯。触发冷却从 60 秒缩到 20 秒。点通知解锁后同样盯重锁（自动解锁开着时才补发）。待实机确认：解锁后站着不拉门，车重锁后能自己再解锁；走远后不会误解锁。"),
         ("v1.5.93", "2026-12-29", "修靠近雷达车旁扫不到。问题：1.5.92 实机站车旁标定页一直未扫到，雷达没触发。原因：原来扫描只认一个写死的车辆广播特征过滤，车辆真广播可能不带这个特征，被过滤挡在门外。改法：标定页改全扫描不过滤，列出附近全部蓝牙设备和信号强弱，信号强的排前面；站车旁看哪台最强、走远变弱或消失，点它选为车辆，之后靠近判定只看它，没选之前只认带目标特征的设备，不拿路人设备触发。原理说明：iOS 后台扫描系统强制带特征过滤才给唤醒，后台仍带过滤（目标特征加已选车辆的特征），所以先在标定页把车选对，后台才认得。另外整理「更多」页：删掉没有远程接口的尾翼入口和旧蓝牙扫描入口（找车广播改走靠近雷达标定页全扫描）；「检查更新」和「更新日志」合并成一页，页顶查新版、下面看日志；操作按钮绑定说明和提速开关合并成一页，绑定方法、机型要求和提速开关放一起。待实机确认：车旁列表能看到车辆广播、点选后实时信号有数值、走远回来能触发靠近；更多页合并入口能正常打开、提速开关状态不变。"),
         ("v1.5.92", "2026-12-29", "新增靠近雷达（试运行，默认关）。「更多→设置→靠近雷达」开启后，软件在后台扫描车辆蓝牙广播，用信号强弱粗估距离：判定靠近发通知，点通知里的「解锁」不用打开软件就能云端解锁；也可以单独开启「靠近自动解锁」，靠近直接发解锁指令，开启前有风险说明确认；还能开「远离提醒上锁」，走远发通知点一下上锁。标定页能看实时信号和距离档位。原理：信号中位数去野值加平滑，迟滞加连续帧去抖，防临界距离反复触发。说清限制：这不是官方蓝牙钥匙，不连车不读钥匙，解锁仍走云端、车休眠要等唤醒；iOS 后台扫描会被系统节流，判定可能延迟；信号受口袋遮挡影响可能误判，自动解锁有隔墙误判风险，先用通知模式跑几天再决定。需要蓝牙、定位始终和通知权限，不要上滑杀软件。待实机确认：车旁能扫到广播、靠近通知能触发、点通知能解锁。"),
