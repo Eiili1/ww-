@@ -646,6 +646,8 @@ struct ProximityRadarPage: View {
     @AppStorage("proximityAutoUnlock") private var autoUnlock = false
     @AppStorage("proximityFarNotify") private var farNotify = false
     @AppStorage("proximitySensitivity") private var sensitivity = 1
+    @AppStorage("proximityRadarGuideSeenV1") private var radarGuideSeen = false
+    @State private var showRadarGuide = false
     @State private var showTech = false
     @State private var showEnableConfirm = false
     @State private var showAutoConfirm = false
@@ -663,6 +665,8 @@ struct ProximityRadarPage: View {
                     stepRow(1, "站到车旁选车", "在下面列表里点信号最强、写着「仅广播」的那台，选一次就记住。", done: radar.selectedID != nil)
                     stepRow(2, "打开开关", "打开「靠近雷达」，想要靠近直接解锁再开「靠近自动解锁」。", done: radarOn)
                     stepRow(3, "走开再回来测", "锁车走开十来米，再走回车旁，看会不会自动解锁；走远会不会提醒上锁。", done: false)
+                    Button("重看设置指引") { showRadarGuide = true }
+                        .font(.footnote).foregroundColor(Theme.mint)
                 }.card()
 
                 VStack(spacing: 0) {
@@ -773,7 +777,17 @@ struct ProximityRadarPage: View {
             }.padding(.horizontal, 16).padding(.vertical, 12)
         }
         .background(Theme.bg.ignoresSafeArea())
-        .onAppear { radar.beginPreview() }
+        .onAppear {
+            radar.beginPreview()
+            if !radarGuideSeen { showRadarGuide = true }
+        }
+        .fullScreenCover(isPresented: $showRadarGuide) {
+            RadarFirstGuideView(onFinish: {
+                radarGuideSeen = true
+                showRadarGuide = false
+            }, enforceReadTime: !radarGuideSeen)
+            .interactiveDismissDisabled()
+        }
         .onDisappear { radar.endPreview() }
         .alert("开启靠近雷达", isPresented: $showEnableConfirm) {
             Button("取消", role: .cancel) {}

@@ -7,7 +7,11 @@ import SwiftUI
 
 struct OnboardingGuideView: View {
     var onFinish: () -> Void
+    /// 首次打开强制看够 5 秒才能确认（Yard 2026-12-30）；
+    /// 「更多」里重看不强制、可跳过。
+    var enforceReadTime: Bool = false
     @State private var page = 0
+    @State private var remaining = 5
 
     private struct Item {
         let icon: String
@@ -68,7 +72,7 @@ struct OnboardingGuideView: View {
                 Text("新手引导")
                     .font(.subheadline).foregroundColor(Theme.ink3)
                 Spacer()
-                if page < pages.count - 1 {
+                if page < pages.count - 1 && !enforceReadTime {
                     Button("跳过") { onFinish() }
                         .font(.subheadline).foregroundColor(Theme.ink3)
                 }
@@ -92,17 +96,35 @@ struct OnboardingGuideView: View {
             .animation(.easeInOut(duration: 0.2), value: page)
             .padding(.bottom, 16)
 
-            Button(page == pages.count - 1 ? "开始使用" : "下一页") {
+            Button(buttonTitle) {
                 if page == pages.count - 1 {
-                    onFinish()
+                    if !enforceReadTime || remaining == 0 { onFinish() }
                 } else {
                     withAnimation { page += 1 }
                 }
             }
             .buttonStyle(PrimaryButton())
+            .disabled(page == pages.count - 1 && enforceReadTime && remaining > 0)
+            .opacity(page == pages.count - 1 && enforceReadTime && remaining > 0 ? 0.45 : 1)
             .padding(.horizontal, 20).padding(.bottom, 24)
         }
         .background(Theme.bg.ignoresSafeArea())
+        .task {
+            guard enforceReadTime else { remaining = 0; return }
+            while remaining > 0 {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                if Task.isCancelled { return }
+                remaining -= 1
+            }
+        }
+    }
+
+    private var buttonTitle: String {
+        if page < pages.count - 1 { return "下一页" }
+        if enforceReadTime && remaining > 0 {
+            return "请先看完（\(remaining) 秒）"
+        }
+        return enforceReadTime ? "我知道了，开始使用" : "开始使用"
     }
 
     private func pageView(_ p: Page) -> some View {
@@ -145,6 +167,77 @@ struct OnboardingGuideView: View {
                 .liquidGlass(cornerRadius: 16)
             }
             .padding(.horizontal, 20).padding(.top, 24).padding(.bottom, 12)
+        }
+    }
+}
+
+// MARK: - 靠近雷达首次打开设置指引（v1.5.106）
+// 第一次进雷达页全屏弹出，必须看够 5 秒才能点确认，
+// 确认后记住不再弹；雷达页三步卡里可重看（重看不强制计时）。
+
+struct RadarFirstGuideView: View {
+    var onFinish: () -> Void
+    var enforceReadTime: Bool = true
+    @State private var remaining = 5
+
+    private let steps: [(String, String, String)] = [
+        ("1", "站到车旁选车",
+         "在设备列表里点信号最强、写着「仅广播」的那台，那就是你的车。选一次就记住，以后不用再选。车友第一次装也要自己选一次，每台车广播不一样。"),
+        ("2", "打开开关",
+         "先开「靠近雷达」。想要靠近直接解锁，再开「靠近自动解锁」；不开自动解锁时，靠近只发通知，点一下才解锁，更稳妥。"),
+        ("3", "走开再回来测",
+         "锁车走开十来米，再走回车旁，看会不会自动解锁；走远看会不会提醒上锁。灵敏度默认「中」，隔墙误解锁就调「近」，车尾解不开就调「远」。"),
+    ]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("靠近雷达设置指引")
+                .font(.system(size: 26, weight: .bold)).foregroundColor(Theme.ink)
+            Text("第一次用照这三步设置，不用研究。先说清：这不是官方蓝牙钥匙，不连车、不读钥匙，解锁仍走云端，车休眠时要等唤醒，慢几秒正常。")
+                .font(.subheadline).foregroundColor(Theme.ink2)
+                .fixedSize(horizontal: false, vertical: true)
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 12) {
+                    ForEach(steps.indices, id: \.self) { i in
+                        HStack(alignment: .top, spacing: 12) {
+                            Text(steps[i].0)
+                                .font(.footnote.bold()).foregroundColor(.white)
+                                .frame(width: 24, height: 24)
+                                .background(Theme.mint).cornerRadius(12)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(steps[i].1).font(.body.bold())
+                                    .foregroundColor(Theme.ink)
+                                Text(steps[i].2).font(.subheadline)
+                                    .foregroundColor(Theme.ink2)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .padding(14)
+                        .liquidGlass(cornerRadius: 16)
+                    }
+                    Text("权限：蓝牙要开，定位要选「始终」，通知要允许。不要上滑杀掉软件，杀了后台判定就停了。自动解锁有隔墙误判风险，先用通知解锁跑几天，准了再开自动。")
+                        .font(.footnote).foregroundColor(Theme.ink3)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Button(enforceReadTime && remaining > 0
+                   ? "请先看完（\(remaining) 秒）" : "我知道了，开始设置") {
+                if !enforceReadTime || remaining == 0 { onFinish() }
+            }
+            .buttonStyle(PrimaryButton())
+            .disabled(enforceReadTime && remaining > 0)
+            .opacity(enforceReadTime && remaining > 0 ? 0.45 : 1)
+        }
+        .padding(.horizontal, 20).padding(.top, 24).padding(.bottom, 24)
+        .background(Theme.bg.ignoresSafeArea())
+        .task {
+            guard enforceReadTime else { remaining = 0; return }
+            while remaining > 0 {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                if Task.isCancelled { return }
+                remaining -= 1
+            }
         }
     }
 }
