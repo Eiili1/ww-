@@ -701,6 +701,8 @@ struct ProximityRadarPage: View {
     @State private var showTech = false
     @State private var showEnableConfirm = false
     @State private var showAutoConfirm = false
+    @State private var showCancelSelectConfirm = false
+    @State private var pendingDevice: RadarDevice?
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -786,14 +788,14 @@ struct ProximityRadarPage: View {
                     // 已选车辆置顶锁定：不管信号多弱/扫没扫到都占第一行，
                     // 周围设备再多也不会把它挤到下面找不到（Yard 2026-12-30）
                     if radar.selectedID != nil {
-                        Text("已选车辆（置顶）")
+                        Text("我的车辆（置顶 · 判定只看它）")
                             .font(.footnote.bold()).foregroundColor(Theme.ink)
                         if let pinned = pinnedVehicle {
                             deviceRow(pinned)
                         } else {
                             pinnedPlaceholderRow
                         }
-                        Text("判定只看它。点置顶行可取消，点下面别的设备可换选。")
+                        Text("判定只看它。点置顶行会先问你是否取消标定，点下面别的设备会先问你是否换选，不会误触。")
                             .font(.caption).foregroundColor(Theme.ink3)
                     }
                     Text(radar.selectedID == nil
@@ -844,6 +846,25 @@ struct ProximityRadarPage: View {
             Button("知道了，开启") { radarOn = true; radar.setEnabled(true) }
         } message: {
             Text("原理：软件在后台扫描车辆的蓝牙广播，用信号强弱粗估你和车的距离，判定靠近后发通知（或按你选的自动解锁）。\n\n需要的权限：蓝牙（扫描车辆广播）、定位「始终」（保证后台判定可靠，只申请权限不持续定位）、通知（靠近提醒和一键解锁）。\n\n耗电：后台蓝牙扫描由系统统一调度，耗电接近官方软件水平，但多少会多耗一点；不要上滑杀掉软件，杀了后台判定就停了。\n\n限制：这不是官方蓝牙钥匙，解锁仍走云端，车休眠时要等唤醒；iOS 后台扫描会被系统节流，靠近判定可能延迟几秒到几十秒；信号受口袋和人体遮挡影响，可能误判。默认关，自己决定开不开。")
+        }
+        .alert("取消标定？", isPresented: $showCancelSelectConfirm) {
+            Button("不取消", role: .cancel) {}
+            Button("取消标定", role: .destructive) { radar.clearSelection() }
+        } message: {
+            Text("取消后靠近判定不再认这台车，需要站到车旁重新选一次。确定取消吗？")
+        }
+        .alert(radar.selectedID == nil ? "选为我的车辆？" : "换选这台？",
+               isPresented: Binding(get: { pendingDevice != nil },
+                                    set: { if !$0 { pendingDevice = nil } })) {
+            Button("取消", role: .cancel) { pendingDevice = nil }
+            Button(radar.selectedID == nil ? "选为车辆" : "换选") {
+                if let d = pendingDevice { radar.toggleSelect(d) }
+                pendingDevice = nil
+            }
+        } message: {
+            Text(radar.selectedID == nil
+                 ? "把「\(pendingDevice?.name ?? "这台设备")」选为车辆后，靠近判定只看它的信号。站到车旁、信号最强再选。"
+                 : "换选后判定改看「\(pendingDevice?.name ?? "这台设备")」，原来标定的车不再认。确定换吗？")
         }
         .alert("靠近自动解锁", isPresented: $showAutoConfirm) {
             Button("取消", role: .cancel) {}
@@ -902,16 +923,16 @@ struct ProximityRadarPage: View {
         radar.devices.filter { $0.id != radar.selectedID }
     }
 
-    /// 已选车辆离远未扫到时的置顶占位行，点按取消选择
+    /// 已选车辆离远未扫到时的置顶占位行，点按先弹确认防误触
     private var pinnedPlaceholderRow: some View {
-        Button { radar.clearSelection() } label: {
+        Button { showCancelSelectConfirm = true } label: {
             HStack(alignment: .top, spacing: 10) {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
                         Text(radar.selectedName ?? "未命名设备")
                             .font(.footnote.weight(.medium))
                             .foregroundColor(Theme.ink).lineLimit(1)
-                        Text("已选车辆").font(.caption2.weight(.semibold))
+                        Text("我的车辆").font(.caption2.weight(.semibold))
                             .padding(.horizontal, 6).padding(.vertical, 2)
                             .background(Theme.mint).foregroundColor(.white)
                             .cornerRadius(7)
@@ -943,7 +964,11 @@ struct ProximityRadarPage: View {
 
     private func deviceRow(_ device: RadarDevice) -> some View {
         let selected = radar.selectedID == device.id
-        return Button { radar.toggleSelect(device) } label: {
+        return Button {
+            // 防误触：点已选先问是否取消标定，点其他先问是否换选
+            if selected { showCancelSelectConfirm = true }
+            else { pendingDevice = device }
+        } label: {
             HStack(alignment: .top, spacing: 10) {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
@@ -951,7 +976,7 @@ struct ProximityRadarPage: View {
                             .font(.footnote.weight(.medium))
                             .foregroundColor(Theme.ink).lineLimit(1)
                         if selected {
-                            Text("已选车辆").font(.caption2.weight(.semibold))
+                            Text("我的车辆").font(.caption2.weight(.semibold))
                                 .padding(.horizontal, 6).padding(.vertical, 2)
                                 .background(Theme.mint).foregroundColor(.white)
                                 .cornerRadius(7)
