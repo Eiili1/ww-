@@ -62,6 +62,11 @@ enum ProximityPrefs {
         get { UserDefaults.standard.bool(forKey: "proximityFarNotify") }
         set { UserDefaults.standard.set(newValue, forKey: "proximityFarNotify") }
     }
+    /// 靠近解锁/远离上锁成功震动提示（默认开，口袋里不用掏手机看）
+    static var vibrate: Bool {
+        get { UserDefaults.standard.object(forKey: "proximityVibrate") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "proximityVibrate") }
+    }
     /// 标定页人工点选的车辆设备（CBPeripheral identifier，存本机）
     static var vehicleID: String? {
         get { UserDefaults.standard.string(forKey: "proximityVehicleID") }
@@ -520,6 +525,7 @@ final class ProximityRadar: NSObject, ObservableObject,
             Task {
                 do {
                     _ = try await ShortcutControl.runLock(locked: false)
+                    RadarHaptics.unlocked()
                     self.startRelockWatch()
                 } catch {
                     notify(title: "靠近自动解锁没成功",
@@ -592,6 +598,7 @@ final class ProximityRadar: NSObject, ObservableObject,
         do {
             _ = try await ShortcutControl.runLock(locked: false,
                                                   feedback: false)
+            RadarHaptics.unlocked()
         } catch {
             // 上次指令还在确认中之类没发出去：恢复标记，
             // 下一轮看到仍上锁再试，不连发
@@ -669,6 +676,7 @@ final class RadarAppDelegate: NSObject, UIApplicationDelegate,
             let locked = action == "WCAR_LOCK"
             Task {
                 let ok = (try? await ShortcutControl.runLock(locked: locked)) != nil
+                if ok { locked ? RadarHaptics.locked() : RadarHaptics.unlocked() }
                 // 点通知解锁后同样盯超时重锁（只在自动解锁开着时补发）
                 if ok, !locked, ProximityPrefs.autoUnlock {
                     ProximityRadar.shared.startRelockWatch()
@@ -688,6 +696,29 @@ final class RadarAppDelegate: NSObject, UIApplicationDelegate,
     }
 }
 
+/// 雷达震动提示：解锁两下轻震、上锁一下重震，口袋里靠手感分清
+enum RadarHaptics {
+    static func unlocked() {
+        guard ProximityPrefs.vibrate else { return }
+        DispatchQueue.main.async {
+            let g = UIImpactFeedbackGenerator(style: .medium)
+            g.prepare(); g.impactOccurred()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            }
+        }
+    }
+    static func locked() {
+        guard ProximityPrefs.vibrate else { return }
+        DispatchQueue.main.async {
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
+            }
+        }
+    }
+}
+
 // MARK: - 靠近雷达设置 + 标定页
 
 struct ProximityRadarPage: View {
@@ -695,6 +726,7 @@ struct ProximityRadarPage: View {
     @AppStorage("proximityRadarOn") private var radarOn = false
     @AppStorage("proximityAutoUnlock") private var autoUnlock = false
     @AppStorage("proximityFarNotify") private var farNotify = false
+    @AppStorage("proximityVibrate") private var vibrate = true
     @AppStorage("proximitySensitivity") private var sensitivity = 1
     @AppStorage("proximityRadarGuideSeenV1") private var radarGuideSeen = false
     @State private var showRadarGuide = false
@@ -745,6 +777,12 @@ struct ProximityRadarPage: View {
                     switchRow(title: "远离提醒上锁",
                               note: farNotify ? "已开 · 走远发通知点一下上锁" : "已关 · 走远不提醒",
                               isOn: $farNotify)
+                        .disabled(!radarOn)
+                        .opacity(radarOn ? 1 : 0.5)
+                    Divider().padding(.leading, 16)
+                    switchRow(title: "震动提示",
+                              note: vibrate ? "已开 · 解锁震两下，上锁震一下重的" : "已关 · 解锁上锁不震动",
+                              isOn: $vibrate)
                         .disabled(!radarOn)
                         .opacity(radarOn ? 1 : 0.5)
                 }.card()
