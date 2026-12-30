@@ -1215,9 +1215,30 @@ struct VehiclePage: View {
     // 快捷控车四方钮、车况概览 2x2。数据/指令与现行主页同一套，
     // 只换排版；位置/胎压入口保留在概览下方，不丢功能。
     private var classicPage: some View {
-        // v1.5.101 经典模式改版：场景主页（ClassicHome.swift）
-        ClassicSceneHome(address: address,
-                         onToggleStyle: { homeStyle = 0 })
+        // v1.5.109 恢复改版前经典主页（Yard 判定场景版太丑）
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 14) {
+                PageHeader(title: "车况",
+                           onToggleHomeStyle: { homeStyle = 0 },
+                           liveRefresh: true)
+                liveRefreshLine()
+                if let car = state.car {
+                    classicHero(car)
+                    classicControls(car)
+                    classicOverview(car)
+                    classicLocationCard(car)
+                    homeFeedbackLine
+                } else {
+                    emptyCard
+                    homeFeedbackLine
+                }
+            }
+            .padding(.horizontal, 18).padding(.vertical, 8)
+        }
+        .refreshable { await state.refresh(silent: true, quietFail: true, manual: true) }
+        .background((scheme == .dark ? Color.black
+                     : Color(red: 0.949, green: 0.949, blue: 0.961))
+            .ignoresSafeArea())
     }
     private func classicCard<Content: View>(
         @ViewBuilder _ content: () -> Content) -> some View {
@@ -5268,6 +5289,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.5.109", "2026-12-30", "经典主页改回原来的。问题：改版后的场景主页太丑。改法：恢复改版前的经典卡片主页——电量大卡加俯视车图、快捷控车四方钮、车况概览和胎压位置卡，数据指令不变；雷达震动提示等其他功能全部保留。待实机确认：经典主页恢复原样、切换风格正常。"),
         ("v1.5.108", "2026-12-30", "雷达靠近震动提示。靠近自动解锁成功手机震两下，远离上锁成功震一下重的，口袋里不用掏出来看就知道解开还是锁上。开关在靠近雷达页「震动提示」，默认开，不想要可以关。待实机确认：靠近解锁震两下、点通知上锁震一下、关开关后不震。"),
         ("v1.5.107", "2026-12-30", "雷达已选车辆标签不再消失。问题：下午标定选好的车，晚上回来信号还在、车也能识别，列表里「已选车辆」标签却没了，还得重新选。原因是车辆蓝牙标识会轮换，软件只记旧标识就认不回同一台车。改法：选车时同时记住广播特征（名字、仅广播、服务和厂商数据），标识变了但特征对得上就自动认回，标签和置顶常显；未命名仅广播这种没特征的，只认信号明显最强的那台，避免误认路人设备。另外已选车辆置顶标示「我的车辆」，点已选会先弹框问是否取消标定，点其他设备会先弹框问是否换选，防误触。待实机确认：隔几小时回来标签还在、置顶显示实时信号、不用重新选，点已选/其他设备都先弹确认。"),
         ("v1.5.106", "2026-12-30", "首次打开指引必须看完。问题：雷达页第一次用很多人搞不懂怎么设置，新手引导也能直接跳过，看完点确认这步缺了。改法：第一次进靠近雷达页，全屏弹出设置指引，三步说清怎么选车、开开关、走开回来测，还有权限和自动解锁风险；必须看够 5 秒，确认按钮才亮，点「我知道了，开始设置」后记住，以后不再弹；雷达页三步卡里能重看指引。软件首次登录的新手引导同样改成全屏、去掉跳过、看够 5 秒才能确认，看完记住不再弹，「更多→新手引导」重看不强制。待实机确认：雷达页首次全屏弹出、5 秒内确认按不动、确认后重进不弹、重看入口能打开。"),
