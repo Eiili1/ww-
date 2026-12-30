@@ -73,8 +73,6 @@ struct ClassicSceneHome: View {
     @AppStorage("car3d.wheel.v2") private var wheelIndex = 1
     @AppStorage("car3d.wrap.v1") private var wrapIndex = 0
 
-    @State private var carOffsetX: CGFloat = 320
-    @State private var carOpacity = 0.0
     @State private var showButtonPicker = false
     @State private var lockChoice = false
     @State private var trunkChoice = false
@@ -115,13 +113,6 @@ struct ClassicSceneHome: View {
         .background((scheme == .dark ? Color.black
                      : Color(red: 0.949, green: 0.949, blue: 0.969))
             .ignoresSafeArea())
-        .onAppear {
-            // 入场：车从右侧慢慢开到中间停住
-            carOffsetX = 320; carOpacity = 0
-            withAnimation(.easeOut(duration: 1.15)) {
-                carOffsetX = 0; carOpacity = 1
-            }
-        }
         .sheet(isPresented: $showButtonPicker) { buttonPicker }
     }
 
@@ -194,7 +185,7 @@ struct ClassicSceneHome: View {
                                     in: Capsule())
                         .foregroundColor(.white)
                 }.buttonStyle(.plain)
-                carStage(car)
+                carStage(car).padding(.top, 14)
             }
             .padding(16)
             .foregroundColor(scene.isDark ? .white
@@ -396,13 +387,13 @@ struct ClassicSceneHome: View {
         ZStack(alignment: .bottom) {
             // 地面反光与接触阴影（双层：大柔影 + 车底暗核）
             Ellipse().fill(Color.black.opacity(0.38))
-                .frame(width: 300, height: 34).blur(radius: 14)
+                .frame(width: 260, height: 30).blur(radius: 14)
                 .offset(y: 6)
             Ellipse().fill(scene.glow.opacity(0.30))
-                .frame(width: 260, height: 22).blur(radius: 12)
+                .frame(width: 225, height: 20).blur(radius: 12)
                 .offset(y: 10)
             Ellipse().fill(Color.black.opacity(0.55))
-                .frame(width: 220, height: 18).blur(radius: 6)
+                .frame(width: 190, height: 16).blur(radius: 6)
                 .offset(y: 2)
             Group {
                 if Prefs.enable3D {
@@ -430,10 +421,9 @@ struct ClassicSceneHome: View {
                              height: 190)
                 }
             }
-            .scaleEffect(2.35, anchor: .bottom)
-            .frame(height: 235)
-            .offset(x: carOffsetX)
-            .opacity(carOpacity)
+            .scaleEffect(1.55, anchor: .bottom)
+            .frame(height: 205)
+            .clipped()
         }
         .frame(maxWidth: .infinity)
         .overlay(alignment: .bottomTrailing) {
