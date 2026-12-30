@@ -85,6 +85,51 @@ enum ProximityPrefs {
         }
         set { UserDefaults.standard.set(newValue, forKey: "proximitySensitivity") }
     }
+    /// 走近/离开阈值可调（借鉴车友版，默认沿用实测 -72/-82，
+    /// 旧三档灵敏度首次升级时迁移为走近阈值）
+    static var nearDBm: Int {
+        get {
+            if let v = UserDefaults.standard.object(forKey: "proximityNearDBm") as? Int { return v }
+            switch sensitivity { case 0: return -65; case 2: return -78; default: return -72 }
+        }
+        set { UserDefaults.standard.set(newValue, forKey: "proximityNearDBm") }
+    }
+    static var farDBm: Int {
+        get { UserDefaults.standard.object(forKey: "proximityFarDBm") as? Int ?? (nearDBm - 10) }
+        set { UserDefaults.standard.set(newValue, forKey: "proximityFarDBm") }
+    }
+    /// 离开确认秒数：判定远离后等这么久才提醒上锁（0/3/5/10，默认 5）
+    static var farConfirmSec: Int {
+        get { UserDefaults.standard.object(forKey: "proximityFarConfirm") as? Int ?? 5 }
+        set { UserDefaults.standard.set(newValue, forKey: "proximityFarConfirm") }
+    }
+    /// 动作冷却秒数：两次自动动作最小间隔（10/20/60/120，默认 20）
+    static var cooldownSec: Int {
+        get { UserDefaults.standard.object(forKey: "proximityCooldown") as? Int ?? 20 }
+        set { UserDefaults.standard.set(newValue, forKey: "proximityCooldown") }
+    }
+    /// 省电抑制：时段内完全停扫（默认关，23:00→09:00，可跨午夜）
+    static var powerSave: Bool {
+        get { UserDefaults.standard.bool(forKey: "proximityPowerSave") }
+        set { UserDefaults.standard.set(newValue, forKey: "proximityPowerSave") }
+    }
+    static var powerSaveStartMin: Int {
+        get { UserDefaults.standard.object(forKey: "proximityPowerSaveStart") as? Int ?? 23 * 60 }
+        set { UserDefaults.standard.set(newValue, forKey: "proximityPowerSaveStart") }
+    }
+    static var powerSaveEndMin: Int {
+        get { UserDefaults.standard.object(forKey: "proximityPowerSaveEnd") as? Int ?? 9 * 60 }
+        set { UserDefaults.standard.set(newValue, forKey: "proximityPowerSaveEnd") }
+    }
+    /// 现在是否在省电抑制时段内（起止相同视为不抑制）
+    static var inPowerSaveNow: Bool {
+        guard powerSave else { return false }
+        let c = Calendar.current.dateComponents([.hour, .minute], from: Date())
+        let now = (c.hour ?? 0) * 60 + (c.minute ?? 0)
+        let a = powerSaveStartMin, b = powerSaveEndMin
+        if a == b { return false }
+        return a < b ? (now >= a && now < b) : (now >= a || now < b)
+    }
     /// 已选车辆最后一次扫到的信号/时间（离远未扫到时置顶占位显示）
     static var vehicleLastRSSI: Int? {
         get { UserDefaults.standard.object(forKey: "proximityVehicleLastRSSI") as? Int }
@@ -132,18 +177,12 @@ final class ProximityRadar: NSObject, ObservableObject,
     // 1.5.97 的 -65 在车尾（实测 -81）永远判定不了靠近；隔 4 台车
     // 误触发的真根源是残留平滑值，已靠新鲜帧+过期作废防住，
     // 默认回到 -72，嫌灵敏/迟钝标定页自己切档。
-    var nearThreshold: Double {
-        switch ProximityPrefs.sensitivity {
-        case 0: return -65
-        case 2: return -78
-        default: return -72
-        }
-    }
-    private var farThreshold: Double { nearThreshold - 10 }
+    var nearThreshold: Double { Double(ProximityPrefs.nearDBm) }
+    var farThreshold: Double { Double(min(ProximityPrefs.farDBm, ProximityPrefs.nearDBm - 3)) }
     private let staleAfter: TimeInterval = 10   // 超 10 秒没扫到 = 过期/远离
     private let freshGap: TimeInterval = 5      // 样本间隔超 5 秒不算连续帧
     private let framesNeeded = 3          // 连续 3 帧过门限才判定
-    private let triggerCooldown: TimeInterval = 20
+    private var triggerCooldown: TimeInterval { TimeInterval(ProximityPrefs.cooldownSec) }
 
     @Published var bluetoothText = "蓝牙初始化中…"
     @Published var rawRSSI: Int?
@@ -151,6 +190,10 @@ final class ProximityRadar: NSObject, ObservableObject,
     @Published var isNear = false
     @Published var lastSeen: Date?
     @Published var locationText = "未确认"
+    /// 信号曲线采样（平滑值，最近约 2 分钟，标定页画曲线用）
+    @Published var signalSamples: [(Date, Double)] = []
+    /// 省电抑制中（时段内停扫，标定页明示）
+    @Published var powerSaveActive = false
     /// 全扫描看到的全部设备，信号强的排前面（标定页找车辆广播用）
     @Published var devices: [RadarDevice] = []
     /// 已点选车辆的设备 id / 名字（没选为 nil，只认目标 UUID）
@@ -177,6 +220,8 @@ final class ProximityRadar: NSObject, ObservableObject,
     private var relockLastCheck: Date?    // 上次查锁状态时间（10 秒节流）
     private var relockChecking = false    // 正在查/补发，防重入
     private var staleTimer: Timer?
+    private var farConfirmTask: Task<Void, Never>?  // 离开确认延时
+    private var wasPowerSave = false
 
     private override init() {
         super.init()
@@ -287,6 +332,13 @@ final class ProximityRadar: NSObject, ObservableObject,
 
     private func startScanIfReady() {
         guard let central, central.state == .poweredOn else { return }
+        // 省电抑制时段内完全停扫最省电，期间走近不自动解锁；
+        // 标定页打开时放行，方便人站车旁看信号调阈值
+        powerSaveActive = ProximityPrefs.inPowerSaveNow
+        if powerSaveActive, !previewing {
+            central.stopScan()
+            return
+        }
         // 前台/标定页全扫描不过滤 UUID：车辆广播到底带什么特征
         // 还没实证，过滤会把真广播挡在门外（1.5.92 车旁未扫到）。
         // 后台 iOS 强制带 Service UUID 过滤才给回调和唤醒，
@@ -314,6 +366,7 @@ final class ProximityRadar: NSObject, ObservableObject,
         window.removeAll(); ema = nil
         nearStreak = 0; farStreak = 0
         rawRSSI = nil; smoothRSSI = nil; isNear = false; lastSeen = nil
+        signalSamples.removeAll(); farConfirmTask?.cancel()
         if !keepDevices { devices.removeAll() }
     }
 
@@ -440,6 +493,9 @@ final class ProximityRadar: NSObject, ObservableObject,
         // EMA 平滑
         ema = ema.map { $0 * 0.6 + median * 0.4 } ?? median
         smoothRSSI = ema
+        signalSamples.append((Date(), ema ?? median))
+        let cutoff = Date().addingTimeInterval(-120)
+        signalSamples.removeAll { $0.0 < cutoff }
         judge(ema ?? median)
         // 盯重锁期间每次扫到车辆广播也顺带查锁状态：后台定时
         // 轮询会被系统挂起，蓝牙广播唤醒时查才靠谱（10 秒节流）
@@ -478,10 +534,11 @@ final class ProximityRadar: NSObject, ObservableObject,
         }
         if !isNear, nearStreak >= framesNeeded {
             isNear = true; nearStreak = 0
+            farConfirmTask?.cancel()   // 又走近了，取消离开确认
             onBecameNear()
         } else if isNear, farStreak >= framesNeeded {
             isNear = false; farStreak = 0
-            onBecameFar()
+            scheduleFar()
         }
     }
 
@@ -494,6 +551,14 @@ final class ProximityRadar: NSObject, ObservableObject,
             // 设备列表清掉 30 秒没再扫到的，走远的设备自动消失好认车
             let cutoff = Date().addingTimeInterval(-30)
             self.devices.removeAll { $0.lastSeen < cutoff }
+            // 省电抑制进出时段：进时段停扫，出时段恢复扫描
+            let ps = ProximityPrefs.inPowerSaveNow
+            if ps != self.wasPowerSave {
+                self.wasPowerSave = ps
+                self.powerSaveActive = ps
+                if ps, !self.previewing { self.central?.stopScan() }
+                else if ProximityPrefs.on || self.previewing { self.startScanIfReady() }
+            }
             guard let last = self.lastSeen,
                   Date().timeIntervalSince(last) > self.staleAfter else { return }
             self.window.removeAll(); self.ema = nil
@@ -501,7 +566,7 @@ final class ProximityRadar: NSObject, ObservableObject,
             self.rawRSSI = nil; self.smoothRSSI = nil
             if self.isNear {
                 self.isNear = false
-                self.onBecameFar()
+                self.scheduleFar()
             }
         }
     }
@@ -603,6 +668,19 @@ final class ProximityRadar: NSObject, ObservableObject,
             // 上次指令还在确认中之类没发出去：恢复标记，
             // 下一轮看到仍上锁再试，不连发
             relockSawUnlocked = true
+        }
+    }
+
+    /// 离开确认：判定远离后等设定秒数才提醒，期间又走近就取消，
+    /// 避免信号抖一下就误报离开（借鉴车友版）
+    private func scheduleFar() {
+        farConfirmTask?.cancel()
+        let wait = ProximityPrefs.farConfirmSec
+        if wait <= 0 { onBecameFar(); return }
+        farConfirmTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(wait) * 1_000_000_000)
+            guard let self, !Task.isCancelled, !self.isNear else { return }
+            self.onBecameFar()
         }
     }
 
@@ -727,7 +805,13 @@ struct ProximityRadarPage: View {
     @AppStorage("proximityAutoUnlock") private var autoUnlock = false
     @AppStorage("proximityFarNotify") private var farNotify = false
     @AppStorage("proximityVibrate") private var vibrate = true
-    @AppStorage("proximitySensitivity") private var sensitivity = 1
+    @AppStorage("proximityNearDBm") private var nearDBm = -72
+    @AppStorage("proximityFarDBm") private var farDBm = -82
+    @AppStorage("proximityFarConfirm") private var farConfirm = 5
+    @AppStorage("proximityCooldown") private var cooldown = 20
+    @AppStorage("proximityPowerSave") private var powerSave = false
+    @AppStorage("proximityPowerSaveStart") private var powerSaveStart = 23 * 60
+    @AppStorage("proximityPowerSaveEnd") private var powerSaveEnd = 9 * 60
     @AppStorage("proximityRadarGuideSeenV1") private var radarGuideSeen = false
     @State private var showRadarGuide = false
     @State private var showTech = false
@@ -787,15 +871,50 @@ struct ProximityRadarPage: View {
                         .opacity(radarOn ? 1 : 0.5)
                 }.card()
 
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("靠近灵敏度").font(.body).foregroundColor(Theme.ink)
-                    Picker("靠近灵敏度", selection: $sensitivity) {
-                        Text("近").tag(0)
-                        Text("中").tag(1)
-                        Text("远").tag(2)
-                    }.pickerStyle(.segmented)
-                    Text("近：贴车才算靠近（-65），最防误触发；中：默认（-72）；远：隔一台车也算靠近（-78），车尾信号弱选这个。改完立刻生效并记住。")
+                // 详细设置（借鉴车友版）：阈值可调、信号曲线、离开确认、
+                // 动作冷却、省电抑制时段。默认沿用实测值，不懂别乱调。
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("详细设置").font(.headline).foregroundColor(Theme.ink)
+                    thresholdRow(title: "走近阈值", note: "信号强于此值算靠近",
+                                 value: $nearDBm, range: -90...(-40), reset: -72)
+                    thresholdRow(title: "离开阈值", note: "信号弱于此值算离开",
+                                 value: $farDBm, range: -95...(-45), reset: -82)
+                    Text("实测参考：车内约 -54、左后门约 -61、车尾充电口约 -81。走近阈值调太弱（比如 -85）隔几台车就会误解锁，调太强（比如 -55）站车门边都不解。离开阈值会自动保持比走近弱至少 3。")
                         .font(.caption2).foregroundColor(Theme.ink3)
+                    signalCurve
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("离开确认").font(.body).foregroundColor(Theme.ink)
+                        Picker("离开确认", selection: $farConfirm) {
+                            Text("0 秒").tag(0); Text("3 秒").tag(3)
+                            Text("5 秒").tag(5); Text("10 秒").tag(10)
+                        }.pickerStyle(.segmented)
+                        Text("信号掉下去后等这么久才算离开，期间又走近就取消，防信号抖动误报。")
+                            .font(.caption2).foregroundColor(Theme.ink3)
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("动作冷却").font(.body).foregroundColor(Theme.ink)
+                        Picker("动作冷却", selection: $cooldown) {
+                            Text("10 秒").tag(10); Text("20 秒").tag(20)
+                            Text("60 秒").tag(60); Text("120 秒").tag(120)
+                        }.pickerStyle(.segmented)
+                        Text("两次自动动作（解锁/远离提醒）的最小间隔，防站车边反复触发。")
+                            .font(.caption2).foregroundColor(Theme.ink3)
+                    }
+                    Divider()
+                    switchRow(title: "省电抑制",
+                              note: powerSave ? "已开 · 时段内完全停扫，最省电，期间走近不自动解锁" : "已关 · 全天扫描",
+                              isOn: $powerSave)
+                    if powerSave {
+                        HStack {
+                            Text("抑制时段").font(.body).foregroundColor(Theme.ink)
+                            Spacer()
+                            timePicker($powerSaveStart)
+                            Text("→").foregroundColor(Theme.ink3)
+                            timePicker($powerSaveEnd)
+                        }
+                        Text("可跨午夜，如 23:00 → 09:00；起止相同视为不抑制。时段内打开本页仍能看信号调阈值。\(radar.powerSaveActive ? "现在正处于抑制时段。" : "")")
+                            .font(.caption2).foregroundColor(Theme.ink3)
+                    }
                 }.card()
 
                 Text("标定（站到车旁看信号）").font(.headline).foregroundColor(Theme.ink)
@@ -815,7 +934,7 @@ struct ProximityRadarPage: View {
                                 let f = DateFormatter(); f.dateFormat = "HH:mm:ss"
                                 return f.string(from: $0)
                             } ?? "—")
-                    Text("判定口径：信号强于 \(Int(radar.nearThreshold)) dBm 连续 3 帧新鲜信号算靠近，弱于 \(Int(radar.nearThreshold) - 10) dBm 连续 3 帧或 10 秒扫不到算远离，平滑值超 10 秒没更新自动作废。实测参考：车内约 -54、左后门约 -61、车尾充电口约 -81，车尾信号天生弱，档位只是粗估。")
+                    Text("判定口径：信号强于 \(Int(radar.nearThreshold)) dBm 连续 3 帧新鲜信号算靠近，弱于 \(Int(radar.farThreshold)) dBm 连续 3 帧或 10 秒扫不到、再等离开确认秒数算远离，平滑值超 10 秒没更新自动作废。实测参考：车内约 -54、左后门约 -61、车尾充电口约 -81，车尾信号天生弱，档位只是粗估。")
                         .font(.caption).foregroundColor(Theme.ink3)
                     }
                     } label: {
@@ -868,6 +987,10 @@ struct ProximityRadarPage: View {
         }
         .background(Theme.bg.ignoresSafeArea())
         .onAppear {
+            // 旧三档灵敏度迁移：没存过阈值时按旧档位初始化显示
+            if UserDefaults.standard.object(forKey: "proximityNearDBm") == nil {
+                nearDBm = ProximityPrefs.nearDBm; farDBm = ProximityPrefs.farDBm
+            }
             radar.beginPreview()
             if !radarGuideSeen { showRadarGuide = true }
         }
@@ -909,6 +1032,81 @@ struct ProximityRadarPage: View {
             Button("知道了，开启") { autoUnlock = true }
         } message: {
             Text("开启后，判定你靠近车辆就直接发云端解锁指令，不用点通知。\n\n风险：信号判定是粗估，隔墙、楼上楼下、车停在窗外都可能误判靠近，把车自动解锁；解锁后没人上车，车会一直保持解锁状态，直到你手动上锁或开远离提醒。\n\n建议：先用默认的「通知一键解锁」跑几天，确认判定准了再开自动。")
+        }
+    }
+
+    private func thresholdRow(title: String, note: String,
+                              value: Binding<Int>, range: ClosedRange<Int>,
+                              reset: Int) -> some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.body).foregroundColor(Theme.ink)
+                Text(note).font(.caption2).foregroundColor(Theme.ink3)
+            }
+            Spacer()
+            Button("重置") { value.wrappedValue = reset }
+                .font(.caption).foregroundColor(Theme.mint)
+            Stepper("", value: value, in: range).labelsHidden()
+            Text("\(value.wrappedValue) dBm")
+                .font(.body.bold()).foregroundColor(Theme.ink)
+                .frame(width: 72, alignment: .trailing)
+        }
+    }
+
+    private func timePicker(_ minutes: Binding<Int>) -> some View {
+        DatePicker("", selection: Binding(
+            get: {
+                Calendar.current.date(bySettingHour: minutes.wrappedValue / 60,
+                                      minute: minutes.wrappedValue % 60,
+                                      second: 0, of: Date()) ?? Date()
+            },
+            set: { d in
+                let c = Calendar.current.dateComponents([.hour, .minute], from: d)
+                minutes.wrappedValue = (c.hour ?? 0) * 60 + (c.minute ?? 0)
+            }), displayedComponents: .hourAndMinute)
+        .labelsHidden()
+    }
+
+    /// 信号曲线：最近 2 分钟平滑信号 + 走近/离开两条阈值线
+    private var signalCurve: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Canvas { ctx, size in
+                let top = -30.0, bottom = -100.0
+                func y(_ v: Double) -> CGFloat {
+                    CGFloat((top - v) / (top - bottom)) * size.height
+                }
+                for (v, color) in [(Double(nearDBm), Theme.mint),
+                                   (Double(farDBm), Theme.ink3)] {
+                    var line = Path()
+                    line.move(to: CGPoint(x: 0, y: y(v)))
+                    line.addLine(to: CGPoint(x: size.width, y: y(v)))
+                    ctx.stroke(line, with: .color(color.opacity(0.6)),
+                               style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                }
+                let samples = radar.signalSamples
+                guard samples.count > 1, let first = samples.first?.0,
+                      let last = samples.last?.0, last > first else { return }
+                var path = Path()
+                for (i, s) in samples.enumerated() {
+                    let x = CGFloat(s.0.timeIntervalSince(first)
+                                    / last.timeIntervalSince(first)) * size.width
+                    let pt = CGPoint(x: x, y: y(min(max(s.1, bottom), top)))
+                    if i == 0 { path.move(to: pt) } else { path.addLine(to: pt) }
+                }
+                ctx.stroke(path, with: .color(Theme.mint), lineWidth: 2)
+            }
+            .frame(height: 90)
+            .background(Theme.tile).cornerRadius(10)
+            HStack {
+                Text("— 信号（最近 2 分钟）").font(.caption2).foregroundColor(Theme.mint)
+                Spacer()
+                Text("走近 \(nearDBm) · 离开 \(farDBm)")
+                    .font(.caption2).foregroundColor(Theme.ink3)
+            }
+            if radar.signalSamples.count <= 1 {
+                Text("暂无信号（未扫到车辆 / 离得太远），站到车旁曲线就动起来。")
+                    .font(.caption2).foregroundColor(Theme.ink3)
+            }
         }
     }
 
