@@ -1345,6 +1345,7 @@ struct CarSceneConfig {
     var saveToken: Int
     var partsOpen: [Bool] = [Bool](repeating: false, count: 9)
     var panelExpanded: Bool = false
+    var homeFraming: Bool = false // 主页：初始前45度、占宽约88%
 }
 
 struct CarSceneView: UIViewRepresentable {
@@ -1480,6 +1481,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     private var graffiti: [GraffitiPoint3D] = []
     private var lastGraffitiPos: SCNVector3?
     private var panelExpanded = false
+    private var homeFraming = false
 
     // 相机：竖屏 fov50，默认距离按车长占屏宽 92% 反算约 11m
     private var yaw: Float = 0.52
@@ -1924,6 +1926,15 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         self.callbacks = callbacks
         // 底部面板展开/收起：车模上移缩小避开面板，收起回正。
         // 只动相机注视点与等效距离，不改用户旋转/缩放状态。
+        if cfg.homeFraming != homeFraming {
+            homeFraming = cfg.homeFraming
+            if homeFraming {
+                // 每次进主页固定前 45 度初始（车头朝左前），
+                // 距离按主页舞台宽反算约占 88%；之后可拖动旋转
+                yaw = 0.785; pitch = 0.24; distance = 12.4; yawVel = 0
+                updateCamera()
+            }
+        }
         if cfg.panelExpanded != panelExpanded {
             panelExpanded = cfg.panelExpanded
             SCNTransaction.begin()
@@ -2329,9 +2340,9 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     }
 
     @objc private func handleDoubleTap() {
-        yaw = 0.52
+        yaw = homeFraming ? 0.785 : 0.52
         pitch = 0.24
-        distance = 11.0
+        distance = homeFraming ? 12.4 : 11.0
         yawVel = 0
         updateCamera()
     }

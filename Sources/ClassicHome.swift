@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-// MARK: - 经典模式主页（v1.5.103 整页重做）
+// MARK: - 经典模式主页（v1.5.104 官方结构 + 3D 车模）
 // 结构借鉴参考视频（顶部场景车模、圆钮排、胎压卡、数据卡、
 // 空调行、近 7 天曲线），素材配色排版全自有，不照抄。
 // 设计系统（ui-ux-pro-max automotive dashboard dark minimal）：
@@ -14,75 +14,12 @@ import UIKit
 // 3) 文字换行重叠——全页文字单行+最小缩放，胶囊固定尺寸，
 //    数值区与状态区分行排，不再互相挤。
 
-enum ClassicScene: Int, CaseIterable {
-    case desert = 0, beach, starry, aurora
-    var name: String {
-        switch self {
-        case .desert: return "沙漠"
-        case .beach: return "海边"
-        case .starry: return "星空"
-        case .aurora: return "极光"
-        }
-    }
-    var isDark: Bool { self == .starry || self == .aurora }
-    /// 天空三段（上→下）
-    var sky: [Color] {
-        switch self {
-        case .desert:
-            return [Color(red: 0.45, green: 0.55, blue: 0.85),
-                    Color(red: 0.98, green: 0.68, blue: 0.42),
-                    Color(red: 1.00, green: 0.82, blue: 0.55)]
-        case .beach:
-            return [Color(red: 0.30, green: 0.62, blue: 0.92),
-                    Color(red: 0.52, green: 0.80, blue: 0.97),
-                    Color(red: 0.82, green: 0.93, blue: 1.00)]
-        case .starry:
-            return [Color(red: 0.02, green: 0.03, blue: 0.10),
-                    Color(red: 0.05, green: 0.08, blue: 0.22),
-                    Color(red: 0.12, green: 0.16, blue: 0.36)]
-        case .aurora:
-            return [Color(red: 0.01, green: 0.05, blue: 0.10),
-                    Color(red: 0.02, green: 0.12, blue: 0.18),
-                    Color(red: 0.04, green: 0.20, blue: 0.22)]
-        }
-    }
-    var far: Color {   // 远景剪影
-        switch self {
-        case .desert: return Color(red: 0.82, green: 0.52, blue: 0.34)
-        case .beach: return Color(red: 0.16, green: 0.52, blue: 0.78)
-        case .starry: return Color(red: 0.10, green: 0.14, blue: 0.30)
-        case .aurora: return Color(red: 0.05, green: 0.16, blue: 0.20)
-        }
-    }
-    var ground: Color {
-        switch self {
-        case .desert: return Color(red: 0.88, green: 0.58, blue: 0.34)
-        case .beach: return Color(red: 0.95, green: 0.86, blue: 0.64)
-        case .starry: return Color(red: 0.07, green: 0.09, blue: 0.19)
-        case .aurora: return Color(red: 0.10, green: 0.20, blue: 0.22)
-        }
-    }
-    var glow: Color {  // 地面反光 / 地平线光晕
-        switch self {
-        case .desert: return Color(red: 1.0, green: 0.72, blue: 0.42)
-        case .beach: return Color(red: 0.55, green: 0.85, blue: 1.0)
-        case .starry: return Color(red: 0.45, green: 0.60, blue: 1.0)
-        case .aurora: return Color(red: 0.25, green: 0.95, blue: 0.70)
-        }
-    }
-    /// 标题区文字色：暗场景白字，亮场景深板岩（保证对比度）
-    var ink: Color {
-        isDark ? .white : Color(red: 0.06, green: 0.09, blue: 0.16)
-    }
-}
-
 struct ClassicSceneHome: View {
     @EnvironmentObject var state: AppState
     @Environment(\.colorScheme) private var scheme
     var address: String
     var onToggleStyle: () -> Void
 
-    @AppStorage("classicScene") private var sceneRaw = 2
     @AppStorage("classicButtons") private var buttonsRaw = "lock,ac,window,trunk"
     // 车衣自定义与 3D 页同一套存储，首页直接沿用
     @AppStorage("car3d.paint.v4") private var paintIndex = 4
@@ -96,9 +33,6 @@ struct ClassicSceneHome: View {
     @State private var trunkChoice = false
     @State private var windowChoice = false
 
-    private var scene: ClassicScene {
-        ClassicScene(rawValue: sceneRaw) ?? .starry
-    }
     private var cardBg: Color {
         scheme == .dark ? Color(red: 0.110, green: 0.110, blue: 0.118)
                         : Color.white
@@ -143,31 +77,27 @@ struct ClassicSceneHome: View {
             heroHeader(car)
             carStage(car)
         }
-        .background { sceneBackground }
-        .clipShape(RoundedRectangle(cornerRadius: 28))
-        .overlay(RoundedRectangle(cornerRadius: 28)
-            .stroke(Color.white.opacity(scheme == .dark ? 0.10 : 0.25),
-                    lineWidth: 1))
-        .shadow(color: .black.opacity(scheme == .dark ? 0 : 0.10),
-                radius: 14, y: 6)
+
     }
 
     private func heroHeader(_ car: CarState?) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
-                WMark()
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("车辆")
+                HStack(spacing: 7) {
+                    Text(Prefs.isT5 ? "我的阿尔法 T5" : "我的阿尔法 S5")
                         .font(.system(size: 22, weight: .bold))
+                        .foregroundColor(Theme.ink)
                         .lineLimit(1)
-                    Text(Prefs.isT5 ? "ARCFOX · 阿尔法 T5"
-                                    : "ARCFOX · 阿尔法 S5")
-                        .font(.caption)
-                        .opacity(0.75)
-                        .lineLimit(1)
+                    Circle().fill(Theme.mint).frame(width: 8, height: 8)
                 }
                 Spacer(minLength: 4)
-                sceneMenu
+                NavigationLink { Car3DPage() } label: {
+                    Image(systemName: "paintpalette")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(Theme.ink)
+                        .frame(width: 38, height: 38)
+                        .background(cardBg, in: Circle())
+                }.buttonStyle(.plain).accessibilityLabel("自定义车衣")
                 heroIconButton("rectangle.grid.2x2",
                                label: "切换主页风格",
                                action: onToggleStyle)
@@ -195,9 +125,7 @@ struct ClassicSceneHome: View {
                     .lineLimit(1)
                 Text("电量 \(intText(car?.soc))%")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundColor(scene.isDark
-                        ? Color(red: 0.40, green: 0.95, blue: 0.68)
-                        : Color(red: 0.04, green: 0.42, blue: 0.28))
+                    .foregroundColor(Theme.mint)
                     .lineLimit(1)
                     .fixedSize()
                 Spacer(minLength: 0)
@@ -215,9 +143,8 @@ struct ClassicSceneHome: View {
                     .font(.footnote.weight(.medium))
                     .padding(.horizontal, 11)
                     .padding(.vertical, 6)
-                    .background(Color.black.opacity(0.30),
-                                in: Capsule())
-                    .foregroundColor(.white)
+                    .background(cardBg, in: Capsule())
+                    .foregroundColor(Theme.ink)
                 }
                 .buttonStyle(.plain)
                 Spacer(minLength: 4)
@@ -229,10 +156,10 @@ struct ClassicSceneHome: View {
                 }
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 16)
+        .padding(.horizontal, 2)
+        .padding(.top, 8)
         .padding(.bottom, 4)
-        .foregroundColor(scene.ink)
+        .foregroundColor(Theme.ink)
     }
 
     private func heroIconButton(_ icon: String, label: String,
@@ -240,8 +167,9 @@ struct ClassicSceneHome: View {
         Button(action: action) {
             Image(systemName: icon)
                 .font(.system(size: 15, weight: .semibold))
+                .foregroundColor(Theme.ink)
                 .frame(width: 38, height: 38)
-                .liquidGlassCircle()
+                .background(cardBg, in: Circle())
         }
         .accessibilityLabel(label)
     }
@@ -259,356 +187,8 @@ struct ClassicSceneHome: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
-        .background(Color.black.opacity(0.30), in: Capsule())
-        .foregroundColor(.white)
-    }
-
-    private var sceneMenu: some View {
-        Menu {
-            ForEach(ClassicScene.allCases, id: \.rawValue) { s in
-                Button {
-                    withAnimation(.easeInOut(duration: 0.55)) {
-                        sceneRaw = s.rawValue
-                    }
-                } label: {
-                    if s == scene {
-                        Label(s.name, systemImage: "checkmark")
-                    } else {
-                        Text(s.name)
-                    }
-                }
-            }
-            Divider()
-            NavigationLink { Car3DPage() } label: {
-                Label("自定义车衣", systemImage: "paintpalette")
-            }
-        } label: {
-            Image(systemName: "photo.on.rectangle.angled")
-                .font(.system(size: 15, weight: .semibold))
-                .frame(width: 38, height: 38)
-                .liquidGlassCircle()
-        }
-        .accessibilityLabel("选择场景")
-    }
-
-    // MARK: 场景背景（五层：天空/天体/远景/近景/地面）
-
-    private var sceneBackground: some View {
-        GeometryReader { g in
-            let w = g.size.width
-            let h = g.size.height
-            ZStack {
-                LinearGradient(colors: scene.sky,
-                               startPoint: .top, endPoint: .bottom)
-                celestial(w: w, h: h)
-                farScenery(w: w, h: h)
-                nearScenery(w: w, h: h)
-                // 地面：下部整片渐变，地平线处与远景衔接
-                VStack(spacing: 0) {
-                    Spacer()
-                    LinearGradient(
-                        colors: [scene.ground.opacity(0),
-                                 scene.ground.opacity(0.88),
-                                 scene.ground],
-                        startPoint: .top, endPoint: .bottom)
-                        .frame(height: h * 0.30)
-                }
-                // 地平线光晕 + 地面透视反光线，车底融进地面
-                Ellipse()
-                    .fill(scene.glow.opacity(0.32))
-                    .frame(width: w * 0.92, height: 52)
-                    .blur(radius: 24)
-                    .position(x: w / 2, y: h * 0.90)
-                ForEach(0..<7, id: \.self) { i in
-                    Path { q in
-                        q.move(to: CGPoint(
-                            x: w * (0.5 + (Double(i) - 3) * 0.055),
-                            y: h * 0.845))
-                        q.addLine(to: CGPoint(
-                            x: w * (0.5 + (Double(i) - 3) * 0.30),
-                            y: h * 1.01))
-                    }
-                    .stroke(scene.glow.opacity(0.14), lineWidth: 1.5)
-                }
-                // 顶部轻压暗，标题在任何场景上都读得清
-                LinearGradient(
-                    colors: [Color.black.opacity(scene.isDark ? 0.10 : 0.06),
-                             Color.clear],
-                    startPoint: .top, endPoint: .center)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func celestial(w: CGFloat, h: CGFloat) -> some View {
-        switch scene {
-        case .desert:
-            // 低悬落日 + 光晕
-            Circle().fill(Color(red: 1, green: 0.72, blue: 0.38)
-                .opacity(0.55))
-                .frame(width: 120, height: 120).blur(radius: 26)
-                .position(x: w * 0.80, y: h * 0.42)
-            Circle().fill(Color(red: 1, green: 0.86, blue: 0.56))
-                .frame(width: 58, height: 58).blur(radius: 3)
-                .position(x: w * 0.80, y: h * 0.42)
-        case .beach:
-            Circle().fill(Color.white.opacity(0.65))
-                .frame(width: 96, height: 96).blur(radius: 22)
-                .position(x: w * 0.83, y: h * 0.30)
-            Circle().fill(Color.white.opacity(0.95))
-                .frame(width: 44, height: 44).blur(radius: 2)
-                .position(x: w * 0.83, y: h * 0.30)
-            // 云朵
-            cloud(x: w * 0.22, y: h * 0.20, scale: 1.0)
-            cloud(x: w * 0.58, y: h * 0.13, scale: 0.7)
-        case .starry:
-            // 银河带
-            Capsule()
-                .fill(LinearGradient(
-                    colors: [Color.white.opacity(0),
-                             Color(red: 0.75, green: 0.82, blue: 1)
-                                .opacity(0.20),
-                             Color.white.opacity(0)],
-                    startPoint: .leading, endPoint: .trailing))
-                .frame(width: w * 1.15, height: 64)
-                .blur(radius: 16)
-                .rotationEffect(.degrees(-24))
-                .position(x: w * 0.42, y: h * 0.30)
-            stars(count: 90, w: w, h: h, seed: 7)
-            // 月亮（亮面 + 同色遮罩成弯月）
-            ZStack {
-                Circle().fill(Color(red: 0.93, green: 0.95, blue: 1))
-                    .frame(width: 36, height: 36)
-                Circle().fill(scene.sky[0])
-                    .frame(width: 32, height: 32)
-                    .offset(x: 11, y: -5)
-            }
-            .blur(radius: 0.6)
-            .position(x: w * 0.85, y: h * 0.24)
-        case .aurora:
-            stars(count: 55, w: w, h: h, seed: 13)
-            ForEach(0..<3, id: \.self) { i in
-                auroraBand(w: w, h: h, index: i)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func farScenery(w: CGFloat, h: CGFloat) -> some View {
-        switch scene {
-        case .desert:
-            dune(w: w, h: h, y: 0.70, lift: 0.13,
-                 color: scene.far.opacity(0.55))
-        case .beach:
-            // 海面：地平线到沙滩之间整片海 + 波光
-            VStack(spacing: 0) {
-                Spacer()
-                LinearGradient(
-                    colors: [Color(red: 0.14, green: 0.55, blue: 0.82),
-                             Color(red: 0.30, green: 0.72, blue: 0.92)],
-                    startPoint: .top, endPoint: .bottom)
-                    .frame(height: h * 0.20)
-                    .padding(.bottom, h * 0.13)
-            }
-            ForEach(0..<6, id: \.self) { i in
-                Capsule()
-                    .fill(Color.white.opacity(0.40))
-                    .frame(width: w * (0.10 + 0.045 * Double(i % 3)),
-                           height: 2.5)
-                    .position(x: w * (0.14 + 0.15 * Double(i)),
-                              y: h * (0.705 + 0.028 * Double(i)))
-            }
-        case .starry, .aurora:
-            ridge(w: w, h: h, y: 0.72, amp: 0.12,
-                  color: scene.far.opacity(0.65))
-        }
-    }
-
-    @ViewBuilder
-    private func nearScenery(w: CGFloat, h: CGFloat) -> some View {
-        switch scene {
-        case .desert:
-            dune(w: w, h: h, y: 0.80, lift: 0.08,
-                 color: scene.ground.opacity(0.75))
-            cactus(x: w * 0.09, baseY: h * 0.90, s: 1.0)
-            cactus(x: w * 0.93, baseY: h * 0.88, s: 0.7)
-        case .beach:
-            // 浪花线
-            Path { p in
-                p.move(to: CGPoint(x: 0, y: h * 0.865))
-                p.addQuadCurve(to: CGPoint(x: w, y: h * 0.845),
-                               control: CGPoint(x: w * 0.5, y: h * 0.885))
-            }
-            .stroke(Color.white.opacity(0.75), lineWidth: 3)
-            palm(x: w * 0.06, baseY: h * 0.97, s: 1.0, flip: false)
-            palm(x: w * 0.96, baseY: h * 0.95, s: 0.75, flip: true)
-        case .starry:
-            ridge(w: w, h: h, y: 0.82, amp: 0.07,
-                  color: scene.ground.opacity(0.85))
-            pine(x: w * 0.07, baseY: h * 0.94, s: 1.0)
-            pine(x: w * 0.14, baseY: h * 0.96, s: 0.7)
-            pine(x: w * 0.93, baseY: h * 0.94, s: 0.9)
-        case .aurora:
-            ridge(w: w, h: h, y: 0.82, amp: 0.06,
-                  color: scene.ground.opacity(0.9))
-            pine(x: w * 0.08, baseY: h * 0.95, s: 1.0)
-            pine(x: w * 0.92, baseY: h * 0.94, s: 0.85)
-            pine(x: w * 0.85, baseY: h * 0.96, s: 0.6)
-        }
-    }
-
-    // MARK: 场景小件（纯形绘制，无素材）
-
-    private func pseudo(_ i: Int, _ seed: Int) -> Double {
-        let v = sin(Double(i * seed + seed * 31)) * 43758.5453
-        return v - floor(v)
-    }
-
-    private func stars(count: Int, w: CGFloat, h: CGFloat,
-                       seed: Int) -> some View {
-        ForEach(0..<count, id: \.self) { i in
-            Circle()
-                .fill(Color.white.opacity(0.30 + 0.65 * pseudo(i, seed)))
-                .frame(width: 1 + 2 * pseudo(i, seed + 2),
-                       height: 1 + 2 * pseudo(i, seed + 2))
-                .position(x: w * pseudo(i, seed + 4),
-                          y: h * 0.66 * pseudo(i, seed + 10))
-        }
-    }
-
-    private func cloud(x: CGFloat, y: CGFloat, scale: CGFloat) -> some View {
-        ZStack {
-            Capsule().fill(Color.white.opacity(0.85))
-                .frame(width: 74, height: 20)
-            Circle().fill(Color.white.opacity(0.85))
-                .frame(width: 30, height: 30).offset(x: -16, y: -8)
-            Circle().fill(Color.white.opacity(0.85))
-                .frame(width: 24, height: 24).offset(x: 14, y: -6)
-        }
-        .scaleEffect(scale)
-        .blur(radius: 1.5)
-        .position(x: x, y: y)
-    }
-
-    private func dune(w: CGFloat, h: CGFloat, y: CGFloat,
-                      lift: CGFloat, color: Color) -> some View {
-        Path { p in
-            p.move(to: CGPoint(x: 0, y: h * y))
-            p.addQuadCurve(to: CGPoint(x: w, y: h * (y - lift * 0.4)),
-                           control: CGPoint(x: w * 0.42,
-                                            y: h * (y - lift)))
-            p.addLine(to: CGPoint(x: w, y: h))
-            p.addLine(to: CGPoint(x: 0, y: h))
-            p.closeSubpath()
-        }
-        .fill(color)
-    }
-
-    private func ridge(w: CGFloat, h: CGFloat, y: CGFloat,
-                       amp: CGFloat, color: Color) -> some View {
-        Path { p in
-            p.move(to: CGPoint(x: 0, y: h * y))
-            p.addLine(to: CGPoint(x: w * 0.16, y: h * (y - amp)))
-            p.addLine(to: CGPoint(x: w * 0.34, y: h * (y - amp * 0.35)))
-            p.addLine(to: CGPoint(x: w * 0.55, y: h * (y - amp * 1.1)))
-            p.addLine(to: CGPoint(x: w * 0.74, y: h * (y - amp * 0.45)))
-            p.addLine(to: CGPoint(x: w * 0.90, y: h * (y - amp * 0.85)))
-            p.addLine(to: CGPoint(x: w, y: h * (y - amp * 0.3)))
-            p.addLine(to: CGPoint(x: w, y: h))
-            p.addLine(to: CGPoint(x: 0, y: h))
-            p.closeSubpath()
-        }
-        .fill(color)
-    }
-
-    private func auroraBand(w: CGFloat, h: CGFloat,
-                            index: Int) -> some View {
-        let baseY = h * (0.15 + 0.085 * Double(index))
-        return Path { p in
-            p.move(to: CGPoint(x: -20, y: baseY + 34))
-            p.addQuadCurve(to: CGPoint(x: w + 20, y: baseY - 14),
-                           control: CGPoint(x: w * 0.5, y: baseY - 78))
-            p.addQuadCurve(to: CGPoint(x: -20, y: baseY + 84),
-                           control: CGPoint(x: w * 0.5, y: baseY + 8))
-            p.closeSubpath()
-        }
-        .fill(LinearGradient(
-            colors: [Color(red: 0.20, green: 0.95, blue: 0.65)
-                        .opacity(0.36 - 0.09 * Double(index)),
-                     Color(red: 0.45, green: 0.35, blue: 0.95)
-                        .opacity(0.10)],
-            startPoint: .top, endPoint: .bottom))
-        .blur(radius: 15)
-    }
-
-    private func pine(x: CGFloat, baseY: CGFloat,
-                      s: CGFloat) -> some View {
-        let c = Color.black.opacity(0.45)
-        return ZStack {
-            Rectangle().fill(c).frame(width: 4, height: 14)
-                .offset(y: 24)
-            ForEach(0..<3, id: \.self) { i in
-                Path { p in
-                    let half = 17 - CGFloat(i) * 4
-                    let top = -34 + CGFloat(i) * 16
-                    p.move(to: CGPoint(x: 0, y: top))
-                    p.addLine(to: CGPoint(x: half, y: top + 24))
-                    p.addLine(to: CGPoint(x: -half, y: top + 24))
-                    p.closeSubpath()
-                }
-                .fill(c)
-            }
-        }
-        .scaleEffect(s)
-        .position(x: x, y: baseY - 30 * s)
-    }
-
-    private func cactus(x: CGFloat, baseY: CGFloat,
-                        s: CGFloat) -> some View {
-        let c = Color(red: 0.16, green: 0.38, blue: 0.26).opacity(0.8)
-        return ZStack {
-            Capsule().fill(c).frame(width: 11, height: 52)
-            Capsule().fill(c).frame(width: 8, height: 26)
-                .offset(x: -13, y: -6)
-            Capsule().fill(c).frame(width: 14, height: 8)
-                .offset(x: -8, y: 5)
-            Capsule().fill(c).frame(width: 8, height: 20)
-                .offset(x: 13, y: -12)
-            Capsule().fill(c).frame(width: 14, height: 8)
-                .offset(x: 8, y: -3)
-        }
-        .scaleEffect(s)
-        .position(x: x, y: baseY - 26 * s)
-    }
-
-    private func palm(x: CGFloat, baseY: CGFloat, s: CGFloat,
-                      flip: Bool) -> some View {
-        let trunk = Color(red: 0.42, green: 0.30, blue: 0.18).opacity(0.85)
-        let leaf = Color(red: 0.14, green: 0.48, blue: 0.30).opacity(0.9)
-        return ZStack {
-            Path { p in
-                p.move(to: CGPoint(x: 0, y: 44))
-                p.addQuadCurve(to: CGPoint(x: 12, y: -26),
-                               control: CGPoint(x: 2, y: 6))
-            }
-            .stroke(trunk, style: StrokeStyle(lineWidth: 6,
-                                              lineCap: .round))
-            ForEach(0..<5, id: \.self) { i in
-                Path { p in
-                    let a = Double(i) / 4 * 2.4 - 1.2
-                    p.move(to: CGPoint(x: 12, y: -26))
-                    p.addQuadCurve(
-                        to: CGPoint(x: 12 + 40 * sin(a),
-                                    y: -26 - 16 * cos(a) + 18),
-                        control: CGPoint(x: 12 + 26 * sin(a),
-                                         y: -26 - 22 * cos(a)))
-                }
-                .stroke(leaf, style: StrokeStyle(lineWidth: 4.5,
-                                                 lineCap: .round))
-            }
-        }
-        .scaleEffect(x: (flip ? -1 : 1) * s, y: s)
-        .position(x: x, y: baseY - 44 * s)
+        .background(cardBg, in: Capsule())
+        .foregroundColor(Theme.ink)
     }
 
     // MARK: 车模舞台（固定高度、裁切、可拖 360°）
@@ -619,7 +199,7 @@ struct ClassicSceneHome: View {
             Ellipse().fill(Color.black.opacity(0.34))
                 .frame(width: 272, height: 34).blur(radius: 15)
                 .offset(y: 4)
-            Ellipse().fill(scene.glow.opacity(0.30))
+            Ellipse().fill(Theme.mint.opacity(0.10))
                 .frame(width: 232, height: 22).blur(radius: 12)
                 .offset(y: 8)
             Ellipse().fill(Color.black.opacity(0.50))
@@ -641,19 +221,20 @@ struct ClassicSceneHome: View {
                             locked: car?.locked ?? true,
                             charging: car?.charging ?? false,
                             clearToken: 0, saveToken: 0,
-                            partsOpen: partsOpen(car)),
+                            partsOpen: partsOpen(car), homeFraming: true),
                         onPartTap: { _, _ in },
                         onWindowSwipe: { _, _ in },
                         onGraffitiSaved: {})
                 } else {
                     carImage(CarTopImage.top(isT5: Prefs.isT5,
-                                             dark: scene.isDark),
+                                             dark: scheme == .dark),
                              height: 200)
                         .frame(maxHeight: .infinity, alignment: .bottom)
                 }
             }
             .frame(height: 252)
             .frame(maxWidth: .infinity)
+            .padding(.horizontal, 22) // 车模约占屏宽 88%
             .clipped()
         }
         .frame(height: 252)
@@ -665,8 +246,8 @@ struct ClassicSceneHome: View {
                 }
                 .font(.caption2.weight(.medium))
                 .padding(.horizontal, 8).padding(.vertical, 4)
-                .background(Color.black.opacity(0.28), in: Capsule())
-                .foregroundColor(.white.opacity(0.92))
+                .background(cardBg.opacity(0.9), in: Capsule())
+                .foregroundColor(Theme.ink2)
                 .padding(12)
             }
         }
@@ -680,7 +261,7 @@ struct ClassicSceneHome: View {
                     .font(.footnote.weight(.medium))
                     .padding(.horizontal, 9).padding(.vertical, 5)
                     .liquidGlass(cornerRadius: 16, interactive: true)
-                    .foregroundColor(scene.isDark ? .white : Theme.ink)
+                    .foregroundColor(Theme.ink)
                 }
                 .buttonStyle(.plain)
                 .padding(12)
