@@ -163,7 +163,7 @@ struct ClassicSceneHome: View {
                 }
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text("\(intText(car?.rangeKm))")
-                        .font(.system(size: 40, weight: .bold,
+                        .font(.system(size: 34, weight: .bold,
                                       design: .rounded))
                         .contentTransition(
                             .numericText(value: car?.rangeKm ?? 0))
@@ -208,7 +208,7 @@ struct ClassicSceneHome: View {
             Circle().fill(warn ? Color.orange
                                : Color(red: 0.30, green: 0.95, blue: 0.60))
                 .frame(width: 7, height: 7)
-            Text(text).font(.footnote)
+            Text(text).font(.footnote).lineLimit(1).fixedSize()
         }
         .padding(.horizontal, 10).padding(.vertical, 5)
         .background(Color.black.opacity(0.28), in: Capsule())
@@ -296,6 +296,21 @@ struct ClassicSceneHome: View {
                                       y: h * 0.5 * pseudo(i, 19))
                     }
                 }
+                // 远景层次：双层山脊/沙丘剪影 + 地面透视线，场景不空
+                ridge(width: w, height: h, y: 0.66, amp: 0.10,
+                      color: scene.ground.opacity(0.35))
+                ridge(width: w, height: h, y: 0.74, amp: 0.07,
+                      color: scene.ground.opacity(0.55))
+                ForEach(0..<6, id: \.self) { i in
+                    Path { q in
+                        q.move(to: CGPoint(x: w * (0.5 + (Double(i) - 2.5) * 0.06),
+                                           y: h * 0.80))
+                        q.addLine(to: CGPoint(
+                            x: w * (0.5 + (Double(i) - 2.5) * 0.34),
+                            y: h * 1.02))
+                    }
+                    .stroke(scene.glow.opacity(0.16), lineWidth: 1.5)
+                }
                 // 地面：下部整片 + 地平线光晕过渡，车底融进去
                 VStack(spacing: 0) {
                     Spacer()
@@ -332,6 +347,28 @@ struct ClassicSceneHome: View {
         }.fill(color)
     }
 
+    private func ridge(width: CGFloat, height: CGFloat, y: CGFloat,
+                       amp: CGFloat, color: Color) -> some View {
+        Path { p in
+            p.move(to: CGPoint(x: 0, y: height * y))
+            p.addQuadCurve(to: CGPoint(x: width * 0.30,
+                                       y: height * (y - amp)),
+                           control: CGPoint(x: width * 0.14,
+                                            y: height * (y - amp * 1.5)))
+            p.addQuadCurve(to: CGPoint(x: width * 0.62,
+                                       y: height * (y - amp * 0.4)),
+                           control: CGPoint(x: width * 0.46,
+                                            y: height * (y - amp * 1.3)))
+            p.addQuadCurve(to: CGPoint(x: width,
+                                       y: height * (y - amp * 0.8)),
+                           control: CGPoint(x: width * 0.82,
+                                            y: height * (y - amp * 1.4)))
+            p.addLine(to: CGPoint(x: width, y: height))
+            p.addLine(to: CGPoint(x: 0, y: height))
+            p.closeSubpath()
+        }.fill(color)
+    }
+
     private func auroraBand(width: CGFloat, height: CGFloat,
                             index: Int) -> some View {
         let baseY = height * (0.16 + 0.09 * Double(index))
@@ -359,13 +396,13 @@ struct ClassicSceneHome: View {
         ZStack(alignment: .bottom) {
             // 地面反光与接触阴影（双层：大柔影 + 车底暗核）
             Ellipse().fill(Color.black.opacity(0.38))
-                .frame(width: 250, height: 30).blur(radius: 14)
+                .frame(width: 300, height: 34).blur(radius: 14)
                 .offset(y: 6)
             Ellipse().fill(scene.glow.opacity(0.30))
-                .frame(width: 210, height: 20).blur(radius: 12)
+                .frame(width: 260, height: 22).blur(radius: 12)
                 .offset(y: 10)
             Ellipse().fill(Color.black.opacity(0.55))
-                .frame(width: 170, height: 16).blur(radius: 6)
+                .frame(width: 220, height: 18).blur(radius: 6)
                 .offset(y: 2)
             Group {
                 if Prefs.enable3D {
@@ -393,7 +430,8 @@ struct ClassicSceneHome: View {
                              height: 190)
                 }
             }
-            .frame(height: 205)
+            .scaleEffect(2.35, anchor: .bottom)
+            .frame(height: 235)
             .offset(x: carOffsetX)
             .opacity(carOpacity)
         }
@@ -636,10 +674,11 @@ struct ClassicSceneHome: View {
     private func tireValue(_ kpa: Double?) -> some View {
         VStack(spacing: 1) {
             Text(kpa.map { "\(Int($0.rounded()))" } ?? "--")
-                .font(.system(size: 25, weight: .semibold,
+                .font(.system(size: 20, weight: .semibold,
                               design: .rounded))
                 .foregroundColor(tireColor(kpa) == .red
                                  ? .red : Theme.ink)
+                .lineLimit(1).minimumScaleFactor(0.8).fixedSize()
             Text("kPa").font(.caption2).foregroundColor(Theme.ink3)
         }
     }
