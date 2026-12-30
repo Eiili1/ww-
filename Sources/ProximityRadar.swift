@@ -235,6 +235,15 @@ final class ProximityRadar: NSObject, ObservableObject,
     private var staleTimer: Timer?
     private var farConfirmTask: Task<Void, Never>?  // 离开确认延时
     private var wasPowerSave = false
+    // 打开软件/回前台后的第一次靠近只作基线，不自动解锁：
+    // 几百米外在家打开软件曾误解锁（2026-12-30 实测），
+    // 前台全扫描会扫到别家未命名仅广播设备，空特征认回+
+    // 残留判定叠加就可能把路人设备当车。必须先判定一次
+    // 远离、之后真走近，才允许自动动作。
+    private var suppressNearActionUntilFar = false
+    private var nearStreakStart: Date?   // 靠近须持续够久，防一闪而过的强帧
+    private var weakCandidateID: UUID?   // 空特征认回候选，须持续扫到才认
+    private var weakCandidateSince: Date?
 
     private override init() {
         super.init()
@@ -249,8 +258,17 @@ final class ProximityRadar: NSObject, ObservableObject,
             name: UIApplication.willEnterForegroundNotification, object: nil)
     }
 
-    @objc private func appStateChanged() {
+    @objc private func appStateChanged(_ note: Notification) {
         guard ProximityPrefs.on || previewing else { return }
+        if note.name == UIApplication.willEnterForegroundNotification {
+            // 回前台先清残留判定：后台挂起期间定时器停摆，
+            // 旧 isNear/平滑/连续帧都是过期状态，不许带进
+            // 前台全扫描的新样本流；范围保持也停，防旧盯锁
+            // 被前台扫到的别家设备帧触发补解锁。
+            stopRelockWatch()
+            resetSignal()
+            suppressNearActionUntilFar = true
+        }
         central?.stopScan()
         startScanIfReady()
     }
@@ -298,6 +316,12 @@ final class ProximityRadar: NSObject, ObservableObject,
     /// 带 restore identifier，App 被系统回收后车辆广播出现可被拉起。
     func resume() {
         registerNotificationActions()
+        // 用户主动打开软件（前台冷启动）：第一次靠近只作
+        // 基线不自动解锁，打开软件本身不该把车解开；
+        // 被车辆广播在后台拉起则不抑制，照常走近解锁。
+        if UIApplication.shared.applicationState == .active {
+            suppressNearActionUntilFar = true
+        }
         guard ProximityPrefs.on else { return }
         ensureCentral()
         startScanIfReady()
@@ -377,7 +401,7 @@ final class ProximityRadar: NSObject, ObservableObject,
 
     private func resetSignal(keepDevices: Bool = false) {
         window.removeAll(); ema = nil
-        nearStreak = 0; farStreak = 0
+        nearStreak = 0; farStreak = 0; nearStreakStart = nil
         rawRSSI = nil; smoothRSSI = nil; isNear = false; lastSeen = nil
         signalSamples.removeAll(); farConfirmTask?.cancel()
         if !keepDevices { devices.removeAll() }
@@ -473,9 +497,32 @@ final class ProximityRadar: NSObject, ObservableObject,
         if let sel = selectedID, peripheral.identifier != sel,
            !devices.contains(where: { $0.id == sel && Date().timeIntervalSince($0.lastSeen) < 10 }),
            matchesSelectedFingerprint(device) {
-            selectedID = peripheral.identifier
-            ProximityPrefs.vehicleID = peripheral.identifier.uuidString
-            ProximityPrefs.vehicleServiceUUIDs = device.serviceUUIDs
+            // 空特征（无服务无厂商数据）认回最容易误认别家
+            // 设备：须同一候选持续扫到 3 秒以上才认，
+            // 一闪而过的强帧不算；有真特征对上的直接认。
+            let weak = device.serviceUUIDs.isEmpty
+                && device.manufacturerHex.isEmpty
+            var adopt = !weak
+            // 空特征认回只在两种情况放行：人主动打开雷达页
+            // 标定（previewing），或后台走近（后台带过滤扫描，
+            // 别家设备进不来）。普通打开软件在前台全扫描时
+            // 不认——在家几百米外误解锁就是这么来的。
+            if weak, previewing
+                || UIApplication.shared.applicationState != .active {
+                if weakCandidateID != peripheral.identifier {
+                    weakCandidateID = peripheral.identifier
+                    weakCandidateSince = Date()
+                } else if let since = weakCandidateSince,
+                          Date().timeIntervalSince(since) >= 3 {
+                    adopt = true
+                }
+            }
+            if adopt {
+                selectedID = peripheral.identifier
+                ProximityPrefs.vehicleID = peripheral.identifier.uuidString
+                ProximityPrefs.vehicleServiceUUIDs = device.serviceUUIDs
+                weakCandidateID = nil; weakCandidateSince = nil
+            }
         }
         // 判定只认已点选车辆；没点选只认目标 UUID，不拿路人设备触发
         let isVehicle = selectedID != nil
@@ -525,33 +572,47 @@ final class ProximityRadar: NSObject, ObservableObject,
         if !svc.isEmpty || !mfr.isEmpty {
             return d.serviceUUIDs == svc && d.manufacturerHex == mfr
         }
-        // 空特征（未命名仅广播）：同类里明显最强才认
-        guard d.rssi >= -78 else { return false }
+        // 空特征（未命名仅广播）：同类里明显最强才认。
+        // 门槛从 -78 提到 -65：实测站车门边 -61、车内 -54，
+        // 真车在身边不会弱于 -65；-78 太松，在家打开软件
+        // 全扫描时别家设备很容易过线被误认成车。
+        guard d.rssi >= -65 else { return false }
         let peers = devices.filter {
             $0.id != d.id && $0.name == d.name && $0.connectable == d.connectable
                 && $0.serviceUUIDs.isEmpty && $0.manufacturerHex.isEmpty
                 && Date().timeIntervalSince($0.lastSeen) < 10
         }
-        return peers.allSatisfy { d.rssi >= $0.rssi + 6 }
+        return peers.allSatisfy { d.rssi >= $0.rssi + 8 }
     }
 
     // MARK: 靠近/远离判定（迟滞 + 去抖）
 
     private func judge(_ rssi: Double) {
         if rssi >= nearThreshold {
+            if nearStreak == 0 { nearStreakStart = Date() }
             nearStreak += 1; farStreak = 0
         } else if rssi <= farThreshold {
-            farStreak += 1; nearStreak = 0
+            farStreak += 1; nearStreak = 0; nearStreakStart = nil
         } else {
-            nearStreak = 0; farStreak = 0   // 中间地带保持原状态
+            nearStreak = 0; farStreak = 0; nearStreakStart = nil
         }
-        if !isNear, nearStreak >= framesNeeded {
-            isNear = true; nearStreak = 0
+        // 靠近须连续 3 帧且持续至少 1.2 秒：广播帧很密，
+        // 3 帧可能瞬间凑齐，短暂强帧不许触发解锁
+        let sustained = nearStreakStart.map {
+            Date().timeIntervalSince($0) >= 1.2
+        } ?? false
+        if !isNear, nearStreak >= framesNeeded, sustained {
+            isNear = true; nearStreak = 0; nearStreakStart = nil
             farConfirmTask?.cancel()   // 又走近了，取消离开确认
             onBecameNear()
         } else if isNear, farStreak >= framesNeeded {
             isNear = false; farStreak = 0
+            suppressNearActionUntilFar = false
             scheduleFar()
+        } else if !isNear, farStreak >= framesNeeded {
+            // 打开软件后先判定一次远离，基线成立，
+            // 之后真走近才允许自动解锁
+            suppressNearActionUntilFar = false
         }
     }
 
@@ -577,6 +638,7 @@ final class ProximityRadar: NSObject, ObservableObject,
             self.window.removeAll(); self.ema = nil
             self.nearStreak = 0; self.farStreak = 0
             self.rawRSSI = nil; self.smoothRSSI = nil
+            self.suppressNearActionUntilFar = false
             if self.isNear {
                 self.isNear = false
                 self.scheduleFar()
@@ -594,8 +656,11 @@ final class ProximityRadar: NSObject, ObservableObject,
     private func onBecameNear() {
         // 只认新鲜靠近事件：触发这一刻必须刚扫到（5 秒内）且平滑
         // 仍过靠近门限，残留状态/过期平滑不许解锁
-        guard let seen = lastSeen, Date().timeIntervalSince(seen) < freshGap,
-              let smooth = smoothRSSI, smooth >= nearThreshold else { return }
+        guard let seen = lastSeen, Date().timeIntervalSince(seen) < 2,
+              let smooth = smoothRSSI, smooth >= nearThreshold,
+              Double(rawRSSI ?? -999) >= nearThreshold else { return }
+        // 打开软件/回前台后的第一次靠近只作基线，不解锁不通知
+        guard !suppressNearActionUntilFar else { return }
         guard ProximityPrefs.on, cooldownOK() else { return }
         // 快照显示已解锁就不打扰；状态不明也照常提醒，由人确认
         if CarSnapshot.load().locked == false { return }
@@ -654,6 +719,7 @@ final class ProximityRadar: NSObject, ObservableObject,
 
     private func checkRelock() async {
         guard let until = relockUntil, Date() < until,
+              !suppressNearActionUntilFar,
               ProximityPrefs.on, ProximityPrefs.autoUnlock,
               let seen = lastSeen,
               Date().timeIntervalSince(seen) < 15,
