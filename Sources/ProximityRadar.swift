@@ -80,6 +80,24 @@ enum ProximityPrefs {
         }
         set { UserDefaults.standard.set(newValue, forKey: "proximitySensitivity") }
     }
+    /// 已选车辆最后一次扫到的信号/时间（离远未扫到时置顶占位显示）
+    static var vehicleLastRSSI: Int? {
+        get { UserDefaults.standard.object(forKey: "proximityVehicleLastRSSI") as? Int }
+        set {
+            if let newValue { UserDefaults.standard.set(newValue, forKey: "proximityVehicleLastRSSI") }
+            else { UserDefaults.standard.removeObject(forKey: "proximityVehicleLastRSSI") }
+        }
+    }
+    static var vehicleLastSeen: Date? {
+        get {
+            let t = UserDefaults.standard.double(forKey: "proximityVehicleLastSeen")
+            return t > 0 ? Date(timeIntervalSince1970: t) : nil
+        }
+        set {
+            if let newValue { UserDefaults.standard.set(newValue.timeIntervalSince1970, forKey: "proximityVehicleLastSeen") }
+            else { UserDefaults.standard.removeObject(forKey: "proximityVehicleLastSeen") }
+        }
+    }
     static var vehicleServiceUUIDs: [String] {
         get { UserDefaults.standard.stringArray(forKey: "proximityVehicleServices") ?? [] }
         set { UserDefaults.standard.set(newValue, forKey: "proximityVehicleServices") }
@@ -121,6 +139,10 @@ final class ProximityRadar: NSObject, ObservableObject,
     @Published var selectedID: UUID? =
         ProximityPrefs.vehicleID.flatMap { UUID(uuidString: $0) }
     @Published var selectedName: String? = ProximityPrefs.vehicleName
+    /// 已选车辆最后信号（扫不到时置顶占位显示，不参与判定）
+    @Published var lastVehicleRSSI: Int? = ProximityPrefs.vehicleLastRSSI
+    @Published var lastVehicleSeen: Date? = ProximityPrefs.vehicleLastSeen
+    private var lastVehiclePersistAt: Date?
 
     private var central: CBCentralManager?
     private let location = CLLocationManager()
@@ -161,16 +183,30 @@ final class ProximityRadar: NSObject, ObservableObject,
     /// 它的 Service UUID 也进后台过滤名单。
     func toggleSelect(_ device: RadarDevice) {
         if selectedID == device.id {
-            selectedID = nil; selectedName = nil
-            ProximityPrefs.vehicleID = nil
-            ProximityPrefs.vehicleName = nil
-            ProximityPrefs.vehicleServiceUUIDs = []
-        } else {
-            selectedID = device.id; selectedName = device.name
-            ProximityPrefs.vehicleID = device.id.uuidString
-            ProximityPrefs.vehicleName = device.name
-            ProximityPrefs.vehicleServiceUUIDs = device.serviceUUIDs
+            clearSelection()
+            return
         }
+        selectedID = device.id; selectedName = device.name
+        ProximityPrefs.vehicleID = device.id.uuidString
+        ProximityPrefs.vehicleName = device.name
+        ProximityPrefs.vehicleServiceUUIDs = device.serviceUUIDs
+        lastVehicleRSSI = device.rssi; lastVehicleSeen = device.lastSeen
+        ProximityPrefs.vehicleLastRSSI = device.rssi
+        ProximityPrefs.vehicleLastSeen = device.lastSeen
+        resetSignal(keepDevices: true)
+        central?.stopScan()
+        startScanIfReady()
+    }
+
+    /// 取消已选车辆（置顶占位行点按也走这里）
+    func clearSelection() {
+        selectedID = nil; selectedName = nil
+        lastVehicleRSSI = nil; lastVehicleSeen = nil
+        ProximityPrefs.vehicleID = nil
+        ProximityPrefs.vehicleName = nil
+        ProximityPrefs.vehicleServiceUUIDs = []
+        ProximityPrefs.vehicleLastRSSI = nil
+        ProximityPrefs.vehicleLastSeen = nil
         resetSignal(keepDevices: true)
         central?.stopScan()
         startScanIfReady()
@@ -345,6 +381,15 @@ final class ProximityRadar: NSObject, ObservableObject,
             ? peripheral.identifier == selectedID
             : device.isTarget
         guard isVehicle else { return }
+        if selectedID != nil {
+            lastVehicleRSSI = RSSI.intValue; lastVehicleSeen = Date()
+            // 落盘节流 10 秒，广播帧密不反复写 UserDefaults
+            if lastVehiclePersistAt.map({ Date().timeIntervalSince($0) > 10 }) ?? true {
+                lastVehiclePersistAt = Date()
+                ProximityPrefs.vehicleLastRSSI = RSSI.intValue
+                ProximityPrefs.vehicleLastSeen = lastVehicleSeen
+            }
+        }
         // 样本间隔太久：旧窗口/平滑是残留值，清掉重新攒，
         // 不让 1 分钟前的强信号混进现在的判定（v1.5.97 误触发根源）
         if let last = lastSeen, Date().timeIntervalSince(last) > freshGap {
@@ -668,20 +713,37 @@ struct ProximityRadarPage: View {
                     Text("判定口径：信号强于 \(Int(radar.nearThreshold)) dBm 连续 3 帧新鲜信号算靠近，弱于 \(Int(radar.nearThreshold) - 10) dBm 连续 3 帧或 10 秒扫不到算远离，平滑值超 10 秒没更新自动作废。实测参考：车内约 -54、左后门约 -61、车尾充电口约 -81，车尾信号天生弱，档位只是粗估。")
                         .font(.caption).foregroundColor(Theme.ink3)
                     Divider()
-                    Text("附近全部蓝牙设备（\(radar.devices.count)）")
-                        .font(.footnote.bold()).foregroundColor(Theme.ink)
+                    // 已选车辆置顶锁定：不管信号多弱/扫没扫到都占第一行，
+                    // 周围设备再多也不会把它挤到下面找不到（Yard 2026-12-30）
+                    if radar.selectedID != nil {
+                        Text("已选车辆（置顶）")
+                            .font(.footnote.bold()).foregroundColor(Theme.ink)
+                        if let pinned = pinnedVehicle {
+                            deviceRow(pinned)
+                        } else {
+                            pinnedPlaceholderRow
+                        }
+                        Text("判定只看它。点置顶行可取消，点下面别的设备可换选。")
+                            .font(.caption).foregroundColor(Theme.ink3)
+                    }
                     Text(radar.selectedID == nil
-                         ? "这一页是全扫描，不过滤。站到车旁看哪台信号最强、走远就变弱或消失，那就是车，点它选为车辆；没选之前只认带「目标UUID」的设备判定。"
-                         : "已选车辆：\(radar.selectedName ?? "未命名设备")，判定只看它。点它可取消，点别的设备可换选。")
-                        .font(.caption).foregroundColor(Theme.ink3)
-                    if radar.devices.isEmpty {
-                        Text("还没扫到任何设备。确认蓝牙开着、站在车旁等几秒；一直空着把这页截图发回来。")
+                         ? "附近全部蓝牙设备（\(radar.devices.count)）"
+                         : "附近其他蓝牙设备（\(otherDevices.count)）")
+                        .font(.footnote.bold()).foregroundColor(Theme.ink)
+                    if radar.selectedID == nil {
+                        Text("这一页是全扫描，不过滤。站到车旁看哪台信号最强、走远就变弱或消失，那就是车，点它选为车辆；没选之前只认带「目标UUID」的设备判定。")
+                            .font(.caption).foregroundColor(Theme.ink3)
+                    }
+                    if otherDevices.isEmpty {
+                        Text(radar.selectedID == nil
+                             ? "还没扫到任何设备。确认蓝牙开着、站在车旁等几秒；一直空着把这页截图发回来。"
+                             : "附近没扫到其他设备。")
                             .font(.caption).foregroundColor(Theme.ink3)
                     } else {
-                        ForEach(Array(radar.devices.prefix(30))) { device in
+                        ForEach(Array(otherDevices.prefix(30))) { device in
                             deviceRow(device)
                         }
-                        if radar.devices.count > 30 {
+                        if otherDevices.count > 30 {
                             Text("只显示信号最强的 30 台，30 秒没扫到的自动消失。")
                                 .font(.caption2).foregroundColor(Theme.ink3)
                         }
@@ -731,6 +793,59 @@ struct ProximityRadarPage: View {
             Spacer()
             Text(value).font(.footnote.bold()).foregroundColor(Theme.ink)
         }
+    }
+
+    /// 置顶的已选车辆：10 秒内新鲜扫到才显示实时行，
+    /// 超过就走占位行（未扫到+最后信号），不拿旧信号冒充实时
+    private var pinnedVehicle: RadarDevice? {
+        guard let id = radar.selectedID,
+              let d = radar.devices.first(where: { $0.id == id }),
+              Date().timeIntervalSince(d.lastSeen) < 10 else { return nil }
+        return d
+    }
+
+    /// 除已选车辆外的其余设备（已选只在置顶出现，不重复）
+    private var otherDevices: [RadarDevice] {
+        radar.devices.filter { $0.id != radar.selectedID }
+    }
+
+    /// 已选车辆离远未扫到时的置顶占位行，点按取消选择
+    private var pinnedPlaceholderRow: some View {
+        Button { radar.clearSelection() } label: {
+            HStack(alignment: .top, spacing: 10) {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Text(radar.selectedName ?? "未命名设备")
+                            .font(.footnote.weight(.medium))
+                            .foregroundColor(Theme.ink).lineLimit(1)
+                        Text("已选车辆").font(.caption2.weight(.semibold))
+                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(Theme.mint).foregroundColor(.white)
+                            .cornerRadius(7)
+                    }
+                    Text("未扫到 · 离车远或广播暂停，靠近会自动恢复实时信号")
+                        .font(.caption2).foregroundColor(Theme.ink3)
+                    if let seen = radar.lastVehicleSeen {
+                        Text("最后扫到 \(seen, format: .dateTime.hour().minute().second())")
+                            .font(.caption2).foregroundColor(Theme.ink3)
+                    }
+                }
+                Spacer()
+                VStack(spacing: 1) {
+                    Text("未扫到")
+                        .font(.system(size: 15, weight: .semibold, design: .rounded))
+                        .foregroundColor(Theme.ink3)
+                    if let rssi = radar.lastVehicleRSSI {
+                        Text("最后 \(rssi) dBm").font(.caption2).foregroundColor(Theme.ink3)
+                    }
+                }
+            }
+            .padding(.vertical, 8).padding(.horizontal, 10)
+            .background(Theme.tile)
+            .cornerRadius(10)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private func deviceRow(_ device: RadarDevice) -> some View {
