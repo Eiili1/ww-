@@ -62,6 +62,12 @@ enum ProximityPrefs {
         get { UserDefaults.standard.bool(forKey: "proximityFarNotify") }
         set { UserDefaults.standard.set(newValue, forKey: "proximityFarNotify") }
     }
+    /// 远离自动云端上锁（默认关 = 只发通知；开启后走远直接上锁，
+    /// 不用点通知，成功震动提示）
+    static var autoLock: Bool {
+        get { UserDefaults.standard.bool(forKey: "proximityAutoLock") }
+        set { UserDefaults.standard.set(newValue, forKey: "proximityAutoLock") }
+    }
     /// 靠近解锁/远离上锁成功震动提示（默认开，口袋里不用掏手机看）
     static var vibrate: Bool {
         get { UserDefaults.standard.object(forKey: "proximityVibrate") as? Bool ?? true }
@@ -685,12 +691,30 @@ final class ProximityRadar: NSObject, ObservableObject,
     }
 
     private func onBecameFar() {
-        // 不停盯重锁：车尾信号弱判定远≠人走远，补解锁靠广播新鲜度把关
-        guard ProximityPrefs.on, ProximityPrefs.farNotify, cooldownOK() else { return }
+        guard ProximityPrefs.on,
+              ProximityPrefs.autoLock || ProximityPrefs.farNotify,
+              cooldownOK() else { return }
         if CarSnapshot.load().locked == true { return }   // 已上锁不打扰
-        notify(title: "已远离车辆",
-               body: "车可能还没上锁，点「上锁」确认",
-               category: "WCAR_FAR")
+        if ProximityPrefs.autoLock {
+            // 走远直接云端上锁，不只发通知；先停盯重锁，
+            // 不然补解锁会把刚上的锁又解开来回打架
+            stopRelockWatch()
+            Task {
+                do {
+                    _ = try await ShortcutControl.runLock(locked: true)
+                    RadarHaptics.locked()
+                } catch {
+                    notify(title: "远离自动上锁没成功",
+                           body: "\(error.localizedDescription)，点「上锁」再试",
+                           category: "WCAR_FAR")
+                }
+            }
+        } else {
+            // 不停盯重锁：车尾信号弱判定远≠人走远，补解锁靠广播新鲜度把关
+            notify(title: "已远离车辆",
+                   body: "车可能还没上锁，点「上锁」确认",
+                   category: "WCAR_FAR")
+        }
     }
 
     // MARK: 通知（一键解锁/上锁动作）
@@ -804,6 +828,7 @@ struct ProximityRadarPage: View {
     @AppStorage("proximityRadarOn") private var radarOn = false
     @AppStorage("proximityAutoUnlock") private var autoUnlock = false
     @AppStorage("proximityFarNotify") private var farNotify = false
+    @AppStorage("proximityAutoLock") private var autoLock = false
     @AppStorage("proximityVibrate") private var vibrate = true
     @AppStorage("proximityNearDBm") private var nearDBm = -72
     @AppStorage("proximityFarDBm") private var farDBm = -82
@@ -817,6 +842,7 @@ struct ProximityRadarPage: View {
     @State private var showTech = false
     @State private var showEnableConfirm = false
     @State private var showAutoConfirm = false
+    @State private var showAutoLockConfirm = false
     @State private var showCancelSelectConfirm = false
     @State private var pendingDevice: RadarDevice?
 
@@ -832,7 +858,7 @@ struct ProximityRadarPage: View {
                     Text("第一次用，照这三步").font(.headline).foregroundColor(Theme.ink)
                     stepRow(1, "站到车旁选车", "在下面列表里点信号最强、写着「仅广播」的那台，选一次就记住。", done: radar.selectedID != nil)
                     stepRow(2, "打开开关", "打开「靠近雷达」，想要靠近直接解锁再开「靠近自动解锁」。", done: radarOn)
-                    stepRow(3, "走开再回来测", "锁车走开十来米，再走回车旁，看会不会自动解锁；走远会不会提醒上锁。", done: false)
+                    stepRow(3, "走开再回来测", "锁车走开十来米，再走回车旁，看会不会自动解锁；走远会不会提醒或自动上锁。", done: false)
                     Button("重看设置指引") { showRadarGuide = true }
                         .font(.footnote).foregroundColor(Theme.mint)
                 }.card()
@@ -861,6 +887,17 @@ struct ProximityRadarPage: View {
                     switchRow(title: "远离提醒上锁",
                               note: farNotify ? "已开 · 走远发通知点一下上锁" : "已关 · 走远不提醒",
                               isOn: $farNotify)
+                        .disabled(!radarOn)
+                        .opacity(radarOn ? 1 : 0.5)
+                    Divider().padding(.leading, 16)
+                    switchRow(title: "远离自动上锁",
+                              note: autoLock ? "已开 · 走远直接云端上锁，成功震一下" : "已关 · 走远只提醒，不自己上锁",
+                              isOn: Binding(
+                                get: { autoLock },
+                                set: { on in
+                                    if on { showAutoLockConfirm = true }
+                                    else { autoLock = false }
+                                }))
                         .disabled(!radarOn)
                         .opacity(radarOn ? 1 : 0.5)
                     Divider().padding(.leading, 16)
@@ -904,7 +941,7 @@ struct ProximityRadarPage: View {
                             Text("10 秒").tag(10); Text("20 秒").tag(20)
                             Text("60 秒").tag(60); Text("120 秒").tag(120)
                         }.pickerStyle(.segmented)
-                        Text("两次自动动作（解锁/远离提醒）的最小间隔，防站车边反复触发。")
+                        Text("两次自动动作（解锁/上锁/远离提醒）的最小间隔，防站车边反复触发。")
                             .font(.caption2).foregroundColor(Theme.ink3)
                     }
                     Divider()
@@ -1033,6 +1070,12 @@ struct ProximityRadarPage: View {
             Text(radar.selectedID == nil
                  ? "把「\(pendingDevice?.name ?? "这台设备")」选为车辆后，靠近判定只看它的信号。站到车旁、信号最强再选。"
                  : "换选后判定改看「\(pendingDevice?.name ?? "这台设备")」，原来标定的车不再认。确定换吗？")
+        }
+        .alert("远离自动上锁", isPresented: $showAutoLockConfirm) {
+            Button("取消", role: .cancel) {}
+            Button("知道了，开启") { autoLock = true }
+        } message: {
+            Text("开启后，判定你走远就直接发云端上锁指令，不用点通知；上锁成功手机震一下重的，口袋里能感觉到。\n\n注意：信号判定是粗估，站在车尾、手机放口袋被身体挡住时信号会变弱，可能人还在车边就被判定走远把车锁上；车里有人、钥匙在车里时别开。判定走远后还会等你设的「离开后再等」秒数，期间走回车边就取消。")
         }
         .alert("靠近自动解锁", isPresented: $showAutoConfirm) {
             Button("取消", role: .cancel) {}
