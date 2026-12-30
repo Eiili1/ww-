@@ -202,6 +202,33 @@ struct ContentView: View {
             && state.phase == .ready && license.isAuthorized
             && !showGuide
     }
+    /// 激活码到期提醒（v1.5.112）：朋友码到期前 3 天内，每天第一次
+    /// 打开软件（冷启动或当天首次回前台进主界面）弹一次，提醒联系
+    /// 作者续期；同一天再打开不重复弹，第二天再提醒一次。
+    /// 记录键带授权编号+到期时间，续期换新码后按新码重新算，不会被
+    /// 旧码当天的提醒记录挡住。作者码不提醒（Yard 自己不用续期）。
+    /// 新手引导/更新弹窗在场时先让路、不记已提醒，关掉后同次打开补弹。
+    @AppStorage("licenseExpiryRemindedKeyV1") private var expiryRemindedKey = ""
+    @State private var showExpiryReminder = false
+    @State private var expiryReminderMessage = ""
+    private func maybeShowExpiryReminder() {
+        guard disclaimerAccepted, state.phase == .ready,
+              license.isAuthorized, let p = license.payload, !p.isOwner,
+              !showGuide, !showUpdatePrompt, !showExpiryReminder
+        else { return }
+        let remaining = p.expiryDate.timeIntervalSinceNow
+        guard remaining > 0, remaining <= 3 * 24 * 3600 else { return }
+        let dayStart = Calendar.current.startOfDay(for: Date())
+        let key = "\(p.id)|\(p.exp)|\(Int(dayStart.timeIntervalSince1970))"
+        guard expiryRemindedKey != key else { return }
+        expiryRemindedKey = key
+        let leftText = remaining < 24 * 3600
+            ? "不到 1 天"
+            : "还剩 \(Int((remaining / (24 * 3600)).rounded(.up))) 天"
+        expiryReminderMessage =
+            "你的激活码将于 \(LicenseCore.dateText(p.expiryDate)) 到期，\(leftText)。请联系作者续期，拿到新码后在「更多→外观与关于」里更换激活码，避免到期后进不了软件。"
+        showExpiryReminder = true
+    }
     var body: some View {
         ZStack {
             Theme.bg.ignoresSafeArea()
@@ -267,6 +294,7 @@ struct ContentView: View {
                 if disclaimerAccepted { guideSeen = true }
                 else { guidePending = true }
             }
+            maybeShowExpiryReminder()
         }
         .task {
             // 启动查停用名单（拉不到用缓存，不因断网锁人）
@@ -274,7 +302,15 @@ struct ContentView: View {
             // 启动查云端更新（免责声明同意后才弹，避免与首启弹窗打架）
             if disclaimerAccepted { await updater.checkOnLaunch() }
         }
-        .onChange(of: state.phase) { _ in license.refresh() }
+        .onChange(of: state.phase) { _ in
+            license.refresh()
+            maybeShowExpiryReminder()
+        }
+        // 激活状态/引导/更新弹窗变化后补查到期提醒：
+        // 登录激活刚完成、或引导/更新弹窗刚关掉时，同次打开也要弹。
+        .onChange(of: license.isAuthorized) { _ in maybeShowExpiryReminder() }
+        .onChange(of: showGuide) { _ in maybeShowExpiryReminder() }
+        .onChange(of: showUpdatePrompt) { _ in maybeShowExpiryReminder() }
         .onOpenURL { _ in
             // 小组件点非按钮区经 wcar://open 打开（v1.5.64）：
             // 只正常进软件、不做页面跳转；冷启动/回前台刷新与
@@ -283,10 +319,17 @@ struct ContentView: View {
         }
         .onChange(of: scenePhase) { phase in
             // 回前台复查停用名单（6 小时节流，拉不到静默放行不误锁）
-            if phase == .active { Task { await license.checkDenylist() } }
+            if phase == .active {
+                Task { await license.checkDenylist() }
+                // 当天第一次回前台也算当天第一次打开，到期提醒同口径
+                maybeShowExpiryReminder()
+            }
         }
         .onChange(of: disclaimerAccepted) { accepted in
-            if accepted { Task { await updater.checkOnLaunch() } }
+            if accepted {
+                Task { await updater.checkOnLaunch() }
+                maybeShowExpiryReminder()
+            }
         }
         .alert("检查更新", isPresented: Binding(
             get: { updater.manualMessage != nil },
@@ -294,6 +337,11 @@ struct ContentView: View {
             Button("好", role: .cancel) { updater.manualMessage = nil }
         } message: {
             Text(updater.manualMessage ?? "")
+        }
+        .alert("激活码即将到期", isPresented: $showExpiryReminder) {
+            Button("知道了", role: .cancel) {}
+        } message: {
+            Text(expiryReminderMessage)
         }
     }
     private var brandHeader: some View {
@@ -5289,6 +5337,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.5.112", "2026-12-30", "激活码到期前提醒。问题：激活码大多是 30 天的，快到期时软件里没提醒，车友容易拖到过期进不了软件才发现。改法：到期前 3 天内，每天第一次打开软件弹一次提醒，写清到期日和还剩几天，提醒联系作者续期、拿到新码后去「更多→外观与关于」更换；同一天再打开不重复弹，第二天再提醒一次，续期换新码后按新码重新算。作者码不提醒。新手引导或更新弹窗在场时先让路，关掉后同次打开补弹，不会漏。待实机确认：用快到期的码打开弹提醒、同日重开不弹、次日再弹。"),
         ("v1.5.111", "2026-12-30", "修在家几百米外打开软件误解锁。问题：车停在几百米外，人在家打开软件，突然提示车辆已解锁，预唤醒也是关的。根源：打开软件进前台会全扫描周围所有蓝牙设备，车辆广播是未命名仅广播、没特征，旧逻辑会把附近信号最强的同类设备认回成车（门槛 -78 太松），再叠加后台挂起留下的残留判定，就误判靠近把车解了。改法：打开软件或回前台后，第一次靠近只作基线、不自动解锁，必须先判定一次远离、之后真走近才解锁；回前台先清残留判定和范围保持；空特征认回门槛提到 -65（实测车门边 -61、车内 -54）、须比同类强 8 以上且持续扫到 3 秒，且普通打开软件时不认回，只在打开雷达页标定或后台走近时认；靠近判定须持续 1.2 秒，触发瞬间原始信号也须过线。代价：车辆标识刚轮换时，打开软件本身不会解锁，打开雷达页认回后走开再回来才自动解锁。待实机确认：在家打开软件不再误解锁、正常走近车仍自动解锁、雷达页置顶标签能认回。"),
         ("v1.5.110", "2026-12-30", "雷达加判定调校。借鉴车友版的详细程度，排版按 W控车自己的深浅卡片风格做，不照抄对方版式。靠近线/离开线可以自己调（默认沿用实测 -72/-82，旧灵敏度档位自动迁移），调乱了能恢复默认；卡片顶部是信号走势，看最近 2 分钟信号和两条判定线，站车旁调线心里有数；离开后再等可选 0/3/5/10 秒，信号抖一下不会误报离开；两次动作间隔可选 10/20/60/120 秒，防站车边反复触发；新增省电时段，可设停扫时段（默认 23:00 到 09:00，可跨午夜），时段内完全停扫最省电，期间走近不自动解锁，打开雷达页仍能看信号。新增「远离自动上锁」开关（默认关）：以前走远只发通知提醒、不会自己上锁，开启后判定走远直接云端上锁，不用点通知，上锁成功震一下重的；没成功会发通知点一下重试。待实机确认：调线立刻生效、走势跟信号动、离开等待和动作间隔按设定走、停扫时段内停扫出时段恢复、深浅色观感、走远自动上锁并震动。范围逻辑：只要人还在信号范围内，哪怕没拉车门、车自己超时重锁，也会补解锁保持未锁，不限次数、补的时候不震动不通知打扰；离开范围才停保持并自动上锁（需开远离自动上锁）；坐进车里手动上锁不受影响，雷达不会把手动锁的又解开，下车离开范围后下次走近照常解锁。待实机确认：站车边不拉门几分钟保持未锁、车内手动锁不被解开、走远自动上锁。"),
         ("v1.5.109", "2026-12-30", "经典主页改回原来的。问题：改版后的场景主页太丑。改法：恢复改版前的经典卡片主页——电量大卡加俯视车图、快捷控车四方钮、车况概览和胎压位置卡，数据指令不变；雷达震动提示等其他功能全部保留。待实机确认：经典主页恢复原样、切换风格正常。"),
