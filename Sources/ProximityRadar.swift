@@ -98,6 +98,19 @@ enum ProximityPrefs {
             else { UserDefaults.standard.removeObject(forKey: "proximityVehicleLastSeen") }
         }
     }
+    /// 已选车辆广播指纹：车辆蓝牙标识会轮换，只记 UUID 标签会消失，
+    /// 靠名字/仅广播/服务/厂商数据重新认回同一台车
+    static var vehicleConnectable: Bool? {
+        get { UserDefaults.standard.object(forKey: "proximityVehicleConnectable") as? Bool }
+        set {
+            if let newValue { UserDefaults.standard.set(newValue, forKey: "proximityVehicleConnectable") }
+            else { UserDefaults.standard.removeObject(forKey: "proximityVehicleConnectable") }
+        }
+    }
+    static var vehicleManufacturer: String? {
+        get { UserDefaults.standard.string(forKey: "proximityVehicleManufacturer") }
+        set { UserDefaults.standard.set(newValue, forKey: "proximityVehicleManufacturer") }
+    }
     static var vehicleServiceUUIDs: [String] {
         get { UserDefaults.standard.stringArray(forKey: "proximityVehicleServices") ?? [] }
         set { UserDefaults.standard.set(newValue, forKey: "proximityVehicleServices") }
@@ -190,6 +203,8 @@ final class ProximityRadar: NSObject, ObservableObject,
         ProximityPrefs.vehicleID = device.id.uuidString
         ProximityPrefs.vehicleName = device.name
         ProximityPrefs.vehicleServiceUUIDs = device.serviceUUIDs
+        ProximityPrefs.vehicleConnectable = device.connectable
+        ProximityPrefs.vehicleManufacturer = device.manufacturerHex
         lastVehicleRSSI = device.rssi; lastVehicleSeen = device.lastSeen
         ProximityPrefs.vehicleLastRSSI = device.rssi
         ProximityPrefs.vehicleLastSeen = device.lastSeen
@@ -205,6 +220,8 @@ final class ProximityRadar: NSObject, ObservableObject,
         ProximityPrefs.vehicleID = nil
         ProximityPrefs.vehicleName = nil
         ProximityPrefs.vehicleServiceUUIDs = []
+        ProximityPrefs.vehicleConnectable = nil
+        ProximityPrefs.vehicleManufacturer = nil
         ProximityPrefs.vehicleLastRSSI = nil
         ProximityPrefs.vehicleLastSeen = nil
         resetSignal(keepDevices: true)
@@ -376,6 +393,19 @@ final class ProximityRadar: NSObject, ObservableObject,
             devices.append(device)
         }
         devices.sort { $0.rssi > $1.rssi }
+        // 标识轮换认回：已选 UUID 没扫到、但广播特征对得上，
+        // 就把新标识认作同一台车，标签/置顶不消失。
+        // 特征全对（名字+仅广播/可连接+服务+厂商数据）直接认；
+        // 车广播常是未命名+仅广播+无服务无厂商数据，这种空特征
+        // 只认信号明显最强的那台（比同类第二名强 6dB 以上且不弱于 -78），
+        // 避免把路人设备误认成车。
+        if let sel = selectedID, peripheral.identifier != sel,
+           !devices.contains(where: { $0.id == sel && Date().timeIntervalSince($0.lastSeen) < 10 }),
+           matchesSelectedFingerprint(device) {
+            selectedID = peripheral.identifier
+            ProximityPrefs.vehicleID = peripheral.identifier.uuidString
+            ProximityPrefs.vehicleServiceUUIDs = device.serviceUUIDs
+        }
         // 判定只认已点选车辆；没点选只认目标 UUID，不拿路人设备触发
         let isVehicle = selectedID != nil
             ? peripheral.identifier == selectedID
@@ -409,6 +439,26 @@ final class ProximityRadar: NSObject, ObservableObject,
         // 盯重锁期间每次扫到车辆广播也顺带查锁状态：后台定时
         // 轮询会被系统挂起，蓝牙广播唤醒时查才靠谱（10 秒节流）
         if relockUntil != nil { Task { await self.checkRelock() } }
+    }
+
+    private func matchesSelectedFingerprint(_ d: RadarDevice) -> Bool {
+        guard let name = ProximityPrefs.vehicleName else { return false }
+        // 旧版本选的车没存指纹：未命名默认按仅广播空特征认回，认回后补存
+        let conn = ProximityPrefs.vehicleConnectable ?? false
+        guard d.name == name, d.connectable == conn else { return false }
+        let svc = ProximityPrefs.vehicleServiceUUIDs
+        let mfr = ProximityPrefs.vehicleManufacturer ?? ""
+        if !svc.isEmpty || !mfr.isEmpty {
+            return d.serviceUUIDs == svc && d.manufacturerHex == mfr
+        }
+        // 空特征（未命名仅广播）：同类里明显最强才认
+        guard d.rssi >= -78 else { return false }
+        let peers = devices.filter {
+            $0.id != d.id && $0.name == d.name && $0.connectable == d.connectable
+                && $0.serviceUUIDs.isEmpty && $0.manufacturerHex.isEmpty
+                && Date().timeIntervalSince($0.lastSeen) < 10
+        }
+        return peers.allSatisfy { d.rssi >= $0.rssi + 6 }
     }
 
     // MARK: 靠近/远离判定（迟滞 + 去抖）
