@@ -646,6 +646,7 @@ struct ProximityRadarPage: View {
     @AppStorage("proximityAutoUnlock") private var autoUnlock = false
     @AppStorage("proximityFarNotify") private var farNotify = false
     @AppStorage("proximitySensitivity") private var sensitivity = 1
+    @State private var showTech = false
     @State private var showEnableConfirm = false
     @State private var showAutoConfirm = false
 
@@ -655,6 +656,14 @@ struct ProximityRadarPage: View {
                 Text("靠近雷达").font(.title2.bold()).foregroundColor(Theme.ink)
                 Text("后台扫描车辆蓝牙广播估距离，靠近时提醒或自动解锁。这是试运行功能，不是官方蓝牙钥匙：不连车、不读钥匙，解锁仍走云端，车休眠时照样要等唤醒。")
                     .font(.footnote).foregroundColor(Theme.ink2)
+
+                // 三步引导：第一次用照着做，不用研究（Yard 2026-12-30）
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("第一次用，照这三步").font(.headline).foregroundColor(Theme.ink)
+                    stepRow(1, "站到车旁选车", "在下面列表里点信号最强、写着「仅广播」的那台，选一次就记住。", done: radar.selectedID != nil)
+                    stepRow(2, "打开开关", "打开「靠近雷达」，想要靠近直接解锁再开「靠近自动解锁」。", done: radarOn)
+                    stepRow(3, "走开再回来测", "锁车走开十来米，再走回车旁，看会不会自动解锁；走远会不会提醒上锁。", done: false)
+                }.card()
 
                 VStack(spacing: 0) {
                     switchRow(title: "靠近雷达",
@@ -697,6 +706,8 @@ struct ProximityRadarPage: View {
 
                 Text("标定（站到车旁看信号）").font(.headline).foregroundColor(Theme.ink)
                 VStack(alignment: .leading, spacing: 10) {
+                    DisclosureGroup(isExpanded: $showTech) {
+                    VStack(alignment: .leading, spacing: 10) {
                     infoRow("蓝牙", radar.bluetoothText)
                     infoRow("定位权限", radar.locationText)
                     infoRow("实时信号 RSSI",
@@ -712,6 +723,11 @@ struct ProximityRadarPage: View {
                             } ?? "—")
                     Text("判定口径：信号强于 \(Int(radar.nearThreshold)) dBm 连续 3 帧新鲜信号算靠近，弱于 \(Int(radar.nearThreshold) - 10) dBm 连续 3 帧或 10 秒扫不到算远离，平滑值超 10 秒没更新自动作废。实测参考：车内约 -54、左后门约 -61、车尾充电口约 -81，车尾信号天生弱，档位只是粗估。")
                         .font(.caption).foregroundColor(Theme.ink3)
+                    }
+                    } label: {
+                        Text("技术细节（信号数值、判定口径）")
+                            .font(.footnote.bold()).foregroundColor(Theme.ink)
+                    }
                     Divider()
                     // 已选车辆置顶锁定：不管信号多弱/扫没扫到都占第一行，
                     // 周围设备再多也不会把它挤到下面找不到（Yard 2026-12-30）
@@ -770,6 +786,19 @@ struct ProximityRadarPage: View {
             Button("知道了，开启") { autoUnlock = true }
         } message: {
             Text("开启后，判定你靠近车辆就直接发云端解锁指令，不用点通知。\n\n风险：信号判定是粗估，隔墙、楼上楼下、车停在窗外都可能误判靠近，把车自动解锁；解锁后没人上车，车会一直保持解锁状态，直到你手动上锁或开远离提醒。\n\n建议：先用默认的「通知一键解锁」跑几天，确认判定准了再开自动。")
+        }
+    }
+
+    private func stepRow(_ n: Int, _ title: String, _ note: String, done: Bool) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Text(done ? "✓" : "\(n)")
+                .font(.footnote.bold()).foregroundColor(.white)
+                .frame(width: 22, height: 22)
+                .background(done ? Theme.mint : Theme.ink3).cornerRadius(11)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.body).foregroundColor(Theme.ink)
+                Text(note).font(.caption).foregroundColor(Theme.ink3)
+            }
         }
     }
 
@@ -870,13 +899,13 @@ struct ProximityRadarPage: View {
                                 .cornerRadius(7)
                         }
                     }
-                    if !device.serviceUUIDs.isEmpty {
+                    if showTech && !device.serviceUUIDs.isEmpty {
                         Text("服务：\(device.serviceUUIDs.joined(separator: ", "))")
                             .font(.system(size: 10, design: .monospaced))
                             .foregroundColor(Theme.ink2)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    if !device.manufacturerHex.isEmpty {
+                    if showTech && !device.manufacturerHex.isEmpty {
                         Text("厂商数据：\(device.manufacturerHex)")
                             .font(.system(size: 10, design: .monospaced))
                             .foregroundColor(Theme.ink3)
