@@ -871,20 +871,27 @@ struct ProximityRadarPage: View {
                         .opacity(radarOn ? 1 : 0.5)
                 }.card()
 
-                // 详细设置（借鉴车友版）：阈值可调、信号曲线、离开确认、
-                // 动作冷却、省电抑制时段。默认沿用实测值，不懂别乱调。
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("详细设置").font(.headline).foregroundColor(Theme.ink)
-                    thresholdRow(title: "走近阈值", note: "信号强于此值算靠近",
-                                 value: $nearDBm, range: -90...(-40), reset: -72)
-                    thresholdRow(title: "离开阈值", note: "信号弱于此值算离开",
-                                 value: $farDBm, range: -95...(-45), reset: -82)
-                    Text("实测参考：车内约 -54、左后门约 -61、车尾充电口约 -81。走近阈值调太弱（比如 -85）隔几台车就会误解锁，调太强（比如 -55）站车门边都不解。离开阈值会自动保持比走近弱至少 3。")
-                        .font(.caption2).foregroundColor(Theme.ink3)
+                // 判定调校：功能借鉴车友版的思路，排版按 W 自己的
+                // 深浅卡片风格——信号走势打头、薄荷绿判定线、
+                // 圆钮加减调线，不照抄对方的列表版式（Yard 2026-12-30）。
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text("判定调校").font(.headline).foregroundColor(Theme.ink)
+                        Spacer()
+                        Text(radar.isNear ? "已靠近" : "未靠近")
+                            .font(.caption.bold())
+                            .foregroundColor(radar.isNear ? Theme.mint : Theme.ink3)
+                    }
                     signalCurve
+                    thresholdRow(title: "靠近线", note: "信号强过这条线算走到车边",
+                                 value: $nearDBm, range: -90...(-40), reset: -72)
+                    thresholdRow(title: "离开线", note: "信号弱过这条线算已经走远",
+                                 value: $farDBm, range: -95...(-45), reset: -82)
+                    Text("实测参考：车内约 -54、左后门约 -61、车尾充电口约 -81。靠近线调太弱（比如 -85）隔几台车就会误解锁，调太强（比如 -55）站车门边都不解。离开线会自动保持比靠近线弱至少 3。")
+                        .font(.caption2).foregroundColor(Theme.ink3)
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("离开确认").font(.body).foregroundColor(Theme.ink)
-                        Picker("离开确认", selection: $farConfirm) {
+                        Text("离开后再等").font(.body).foregroundColor(Theme.ink)
+                        Picker("离开后再等", selection: $farConfirm) {
                             Text("0 秒").tag(0); Text("3 秒").tag(3)
                             Text("5 秒").tag(5); Text("10 秒").tag(10)
                         }.pickerStyle(.segmented)
@@ -892,8 +899,8 @@ struct ProximityRadarPage: View {
                             .font(.caption2).foregroundColor(Theme.ink3)
                     }
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("动作冷却").font(.body).foregroundColor(Theme.ink)
-                        Picker("动作冷却", selection: $cooldown) {
+                        Text("两次动作间隔").font(.body).foregroundColor(Theme.ink)
+                        Picker("两次动作间隔", selection: $cooldown) {
                             Text("10 秒").tag(10); Text("20 秒").tag(20)
                             Text("60 秒").tag(60); Text("120 秒").tag(120)
                         }.pickerStyle(.segmented)
@@ -901,18 +908,18 @@ struct ProximityRadarPage: View {
                             .font(.caption2).foregroundColor(Theme.ink3)
                     }
                     Divider()
-                    switchRow(title: "省电抑制",
+                    switchRow(title: "省电时段",
                               note: powerSave ? "已开 · 时段内完全停扫，最省电，期间走近不自动解锁" : "已关 · 全天扫描",
                               isOn: $powerSave)
                     if powerSave {
                         HStack {
-                            Text("抑制时段").font(.body).foregroundColor(Theme.ink)
+                            Text("停扫时段").font(.body).foregroundColor(Theme.ink)
                             Spacer()
                             timePicker($powerSaveStart)
                             Text("→").foregroundColor(Theme.ink3)
                             timePicker($powerSaveEnd)
                         }
-                        Text("可跨午夜，如 23:00 → 09:00；起止相同视为不抑制。时段内打开本页仍能看信号调阈值。\(radar.powerSaveActive ? "现在正处于抑制时段。" : "")")
+                        Text("可跨午夜，如 23:00 → 09:00；起止相同视为不抑制。时段内打开本页仍能看信号调阈值。\(radar.powerSaveActive ? "现在正处于停扫时段。" : "")")
                             .font(.caption2).foregroundColor(Theme.ink3)
                     }
                 }.card()
@@ -1040,17 +1047,37 @@ struct ProximityRadarPage: View {
                               reset: Int) -> some View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.body).foregroundColor(Theme.ink)
+                HStack(spacing: 8) {
+                    Text(title).font(.body).foregroundColor(Theme.ink)
+                    if value.wrappedValue != reset {
+                        Button("恢复默认") { value.wrappedValue = reset }
+                            .font(.caption2).foregroundColor(Theme.mint)
+                    }
+                }
                 Text(note).font(.caption2).foregroundColor(Theme.ink3)
             }
             Spacer()
-            Button("重置") { value.wrappedValue = reset }
-                .font(.caption).foregroundColor(Theme.mint)
-            Stepper("", value: value, in: range).labelsHidden()
-            Text("\(value.wrappedValue) dBm")
-                .font(.body.bold()).foregroundColor(Theme.ink)
-                .frame(width: 72, alignment: .trailing)
+            adjustButton("minus") {
+                value.wrappedValue = max(range.lowerBound, value.wrappedValue - 1)
+            }
+            Text("\(value.wrappedValue)")
+                .font(.system(size: 17, weight: .bold, design: .rounded))
+                .foregroundColor(Theme.ink)
+                .frame(width: 44)
+            adjustButton("plus") {
+                value.wrappedValue = min(range.upperBound, value.wrappedValue + 1)
+            }
         }
+    }
+
+    private func adjustButton(_ symbol: String,
+                              action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.footnote.bold()).foregroundColor(Theme.mint)
+                .frame(width: 30, height: 30)
+                .background(Theme.tile).cornerRadius(15)
+        }.buttonStyle(.plain)
     }
 
     private func timePicker(_ minutes: Binding<Int>) -> some View {
@@ -1069,7 +1096,19 @@ struct ProximityRadarPage: View {
 
     /// 信号曲线：最近 2 分钟平滑信号 + 走近/离开两条阈值线
     private var signalCurve: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("信号走势").font(.body).foregroundColor(Theme.ink)
+                Spacer()
+                if let smooth = radar.smoothRSSI {
+                    Text(String(format: "%.0f", smooth))
+                        .font(.system(size: 22, weight: .bold, design: .rounded))
+                        .foregroundColor(Theme.mint)
+                    Text("dBm").font(.caption2).foregroundColor(Theme.ink3)
+                } else {
+                    Text("未扫到").font(.footnote).foregroundColor(Theme.ink3)
+                }
+            }
             Canvas { ctx, size in
                 let top = -30.0, bottom = -100.0
                 func y(_ v: Double) -> CGFloat {
@@ -1098,9 +1137,9 @@ struct ProximityRadarPage: View {
             .frame(height: 90)
             .background(Theme.tile).cornerRadius(10)
             HStack {
-                Text("— 信号（最近 2 分钟）").font(.caption2).foregroundColor(Theme.mint)
+                Text("最近 2 分钟").font(.caption2).foregroundColor(Theme.mint)
                 Spacer()
-                Text("走近 \(nearDBm) · 离开 \(farDBm)")
+                Text("靠近线 \(nearDBm) · 离开线 \(farDBm)")
                     .font(.caption2).foregroundColor(Theme.ink3)
             }
             if radar.signalSamples.count <= 1 {
