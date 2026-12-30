@@ -68,6 +68,12 @@ enum ProximityPrefs {
         get { UserDefaults.standard.bool(forKey: "proximityAutoLock") }
         set { UserDefaults.standard.set(newValue, forKey: "proximityAutoLock") }
     }
+    /// 手动上锁时间（软件/小组件/快捷指令/操作按钮锁的）：
+    /// 范围内手动锁了就不许雷达补解锁打架，离开范围后清除
+    static var manualLockAt: Date? {
+        get { let t = UserDefaults.standard.double(forKey: "proximityManualLockAt"); return t > 0 ? Date(timeIntervalSince1970: t) : nil }
+        set { if let newValue { UserDefaults.standard.set(newValue.timeIntervalSince1970, forKey: "proximityManualLockAt") } else { UserDefaults.standard.removeObject(forKey: "proximityManualLockAt") } }
+    }
     /// 靠近解锁/远离上锁成功震动提示（默认开，口袋里不用掏手机看）
     static var vibrate: Bool {
         get { UserDefaults.standard.object(forKey: "proximityVibrate") as? Bool ?? true }
@@ -220,7 +226,8 @@ final class ProximityRadar: NSObject, ObservableObject,
     private var lastTriggerAt: Date?
     private var previewing = false        // 标定页临时扫描（开关关着也能看）
     private var relockWatch: Task<Void, Never>?   // 解锁后监测车辆超时重锁
-    private var relockUntil: Date?        // 盯重锁的截止时间（解锁后 3 分钟）
+    private var relockUntil: Date?        // 范围保持截止（离开范围/手动锁即停，不再限 3 分钟）
+    private var relockStartedAt: Date?    // 本次范围保持开始时间，手动锁在此之后算手动
     private var relockSawUnlocked = false // 亲眼看到已解锁后才认重锁
     private var relockCount = 0           // 已补解锁次数（最多 3 次）
     private var relockLastCheck: Date?    // 上次查锁状态时间（10 秒节流）
@@ -595,7 +602,7 @@ final class ProximityRadar: NSObject, ObservableObject,
         if ProximityPrefs.autoUnlock {
             Task {
                 do {
-                    _ = try await ShortcutControl.runLock(locked: false)
+                    _ = try await ShortcutControl.runLock(locked: false, manual: false)
                     RadarHaptics.unlocked()
                     self.startRelockWatch()
                 } catch {
@@ -620,15 +627,21 @@ final class ProximityRadar: NSObject, ObservableObject,
     /// 就说明人还在车边，云端重锁就补解锁；广播扫不到（真走远）
     /// 不补，盯到 3 分钟自动停。最多补 3 次，关开关立即停盯。
     func startRelockWatch() {
-        relockUntil = Date().addingTimeInterval(180)
+        // 范围保持（Yard 2026-12-30）：只要人还在信号范围内，
+        // 哪怕没拉车门、车辆超时自己重锁，也立刻补解锁保持
+        // 未锁，不限次数不限时长；离开范围才停并自动上锁。
+        // 车内手动上锁不受影响（见 checkRelock 手动锁抑制）。
+        relockUntil = Date().addingTimeInterval(86400)
+        relockStartedAt = Date()
         relockSawUnlocked = false
         relockCount = 0
         relockLastCheck = nil
         relockWatch?.cancel()
         relockWatch = Task { [weak self] in
-            for _ in 0..<18 {
+            while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 10_000_000_000)
                 guard let self, !Task.isCancelled else { return }
+                if self.relockUntil == nil { return }
                 await self.checkRelock()
             }
         }
@@ -644,7 +657,13 @@ final class ProximityRadar: NSObject, ObservableObject,
               ProximityPrefs.on, ProximityPrefs.autoUnlock,
               let seen = lastSeen,
               Date().timeIntervalSince(seen) < 15,
-              (rawRSSI ?? -999) >= -88 else { return }
+              Double(rawRSSI ?? -999) >= farThreshold else { return }
+        // 手动上锁抑制：本次保持开始后人手动锁过（软件/小组件/
+        // 快捷指令），雷达绝不补解锁跟人打架，停保持等离开范围
+        if let manual = ProximityPrefs.manualLockAt,
+           let started = relockStartedAt, manual > started {
+            stopRelockWatch(); return
+        }
         if let last = relockLastCheck,
            Date().timeIntervalSince(last) < 10 { return }
         guard !relockChecking else { return }
@@ -657,19 +676,18 @@ final class ProximityRadar: NSObject, ObservableObject,
         if !locked { relockSawUnlocked = true; return }
         guard relockSawUnlocked else { return }
         // 人还站在车旁车却自己重锁了，再解锁一次
+        // 车内手动锁（门上按键/钥匙，软件没记录）：信号强到
+        // 车内水平（实测车内 -54，站车门边 -61）时上锁，
+        // 按手动锁处理，不补解锁，免得坐车里锁了又被解开
+        if (smoothRSSI ?? -999) >= -58 {
+            stopRelockWatch(); return
+        }
         relockSawUnlocked = false
         relockCount += 1
-        if relockCount > 3 {
-            stopRelockWatch()
-            notify(title: "车辆反复自动上锁",
-                   body: "靠近自动解锁已补发 3 次车又锁上了，先手动解锁上车",
-                   category: "WCAR_NEAR")
-            return
-        }
         do {
+            // 范围内保持未锁：补解锁不震动不通知，不反复打扰
             _ = try await ShortcutControl.runLock(locked: false,
-                                                  feedback: false)
-            RadarHaptics.unlocked()
+                                                  feedback: false, manual: false)
         } catch {
             // 上次指令还在确认中之类没发出去：恢复标记，
             // 下一轮看到仍上锁再试，不连发
@@ -691,17 +709,19 @@ final class ProximityRadar: NSObject, ObservableObject,
     }
 
     private func onBecameFar() {
+        // 离开范围：停范围保持、清手动锁抑制，下次走近重新解锁
+        stopRelockWatch()
+        ProximityPrefs.manualLockAt = nil
         guard ProximityPrefs.on,
               ProximityPrefs.autoLock || ProximityPrefs.farNotify,
               cooldownOK() else { return }
         if CarSnapshot.load().locked == true { return }   // 已上锁不打扰
         if ProximityPrefs.autoLock {
-            // 走远直接云端上锁，不只发通知；先停盯重锁，
-            // 不然补解锁会把刚上的锁又解开来回打架
-            stopRelockWatch()
+            // 离开范围直接云端上锁（范围保持已在上面停掉，
+            // 不会把刚上的锁又解开来回打架）
             Task {
                 do {
-                    _ = try await ShortcutControl.runLock(locked: true)
+                    _ = try await ShortcutControl.runLock(locked: true, manual: false)
                     RadarHaptics.locked()
                 } catch {
                     notify(title: "远离自动上锁没成功",
@@ -891,7 +911,7 @@ struct ProximityRadarPage: View {
                         .opacity(radarOn ? 1 : 0.5)
                     Divider().padding(.leading, 16)
                     switchRow(title: "远离自动上锁",
-                              note: autoLock ? "已开 · 走远直接云端上锁，成功震一下" : "已关 · 走远只提醒，不自己上锁",
+                              note: autoLock ? "已开 · 在范围内保持未锁，离开范围直接上锁" : "已关 · 走远只提醒，不自己上锁",
                               isOn: Binding(
                                 get: { autoLock },
                                 set: { on in

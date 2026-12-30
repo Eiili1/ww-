@@ -138,7 +138,7 @@ enum ShortcutControl {
     /// 锁车/解锁/切换共用：按下先反馈，防连按，短等 8 秒回执；
     /// 未确认先如实提示已下发，后台续等终态补通知。
     /// feedback=false 给切换意图用（它在查状态前已反馈过）。
-    static func runLock(locked: Bool, feedback: Bool = true) async throws -> String {
+    static func runLock(locked: Bool, feedback: Bool = true, manual: Bool = true) async throws -> String {
         if feedback { pressFeedback() }
         guard !lockPending else {
             throw ApiError("上次锁车指令还在确认中，等一下再按，避免反向执行")
@@ -156,6 +156,9 @@ enum ShortcutControl {
                 continueWaitingReceipt(locked: locked)
             } else {
                 updateSnapshotLock(locked)
+                // 手动上锁记时间，雷达范围保持不许补解锁打架；
+                // 手动解锁清掉，雷达自己发的（manual=false）不记
+                if manual { ProximityPrefs.manualLockAt = locked ? Date() : nil }
                 clearLockPending()
             }
             return msg

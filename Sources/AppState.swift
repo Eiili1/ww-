@@ -1029,6 +1029,8 @@ final class AppState: ObservableObject {
         case .find, .seatHeat, .seatVent, .wheelHeat, .frontDefrost, .rearDefrost, .chargeLimit:
             guardKey = nil; guardValue = nil
         }
+        // 软件内手动锁/解锁同步给雷达：手动锁了范围内不补解锁
+        if case .lock(let l) = control { ProximityPrefs.manualLockAt = l ? Date() : nil }
         if let guardKey, let guardValue {
             controlGuards[guardKey] = ControlGuard(
                 value: guardValue, until: Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970) + 90))
