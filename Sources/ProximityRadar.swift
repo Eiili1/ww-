@@ -945,6 +945,8 @@ struct ProximityRadarPage: View {
     @AppStorage("proximityRadarGuideSeenV1") private var radarGuideSeen = false
     @State private var showRadarGuide = false
     @State private var showTech = false
+    // 判定调校默认折叠：设置完大概率不再动，别占页面（Yard 2026-12-31）
+    @State private var showTuning = false
     @State private var showEnableConfirm = false
     @State private var showAutoConfirm = false
     @State private var showAutoLockConfirm = false
@@ -1017,13 +1019,32 @@ struct ProximityRadarPage: View {
                 // 深浅卡片风格——信号走势打头、薄荷绿判定线、
                 // 圆钮加减调线，不照抄对方的列表版式（Yard 2026-12-30）。
                 VStack(alignment: .leading, spacing: 14) {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text("判定调校").font(.headline).foregroundColor(Theme.ink)
-                        Spacer()
-                        Text(radar.isNear ? "已靠近" : "未靠近")
-                            .font(.caption.bold())
-                            .foregroundColor(radar.isNear ? Theme.mint : Theme.ink3)
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.25)) {
+                            showTuning.toggle()
+                        }
+                    } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(alignment: .firstTextBaseline) {
+                                Text("判定调校").font(.headline).foregroundColor(Theme.ink)
+                                Spacer()
+                                Text(radar.isNear ? "已靠近" : "未靠近")
+                                    .font(.caption.bold())
+                                    .foregroundColor(radar.isNear ? Theme.mint : Theme.ink3)
+                                Image(systemName: "chevron.down")
+                                    .font(.caption.bold())
+                                    .foregroundColor(Theme.ink3)
+                                    .rotationEffect(.degrees(showTuning ? 180 : 0))
+                            }
+                            if !showTuning {
+                                Text("靠近线 \(nearDBm) · 离开线 \(farDBm)，点开调信号判定和省电时段")
+                                    .font(.caption).foregroundColor(Theme.ink3)
+                            }
+                        }
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    if showTuning {
                     signalCurve
                     thresholdRow(title: "靠近线", note: "信号强过这条线算走到车边",
                                  value: $nearDBm, range: -90...(-40), reset: -72)
@@ -1063,6 +1084,7 @@ struct ProximityRadarPage: View {
                         }
                         Text("可跨午夜，如 23:00 → 09:00；起止相同视为不抑制。时段内打开本页仍能看信号调阈值。\(radar.powerSaveActive ? "现在正处于停扫时段。" : "")")
                             .font(.caption2).foregroundColor(Theme.ink3)
+                    }
                     }
                 }.card()
 
