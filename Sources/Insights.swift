@@ -115,9 +115,12 @@ struct TripHistoryPage: View {
                                                  from: Date())) ?? Date()
     }()
     @State private var selectedDay: Date?
+    /// 从车机探针同步页返回时刷新列表（导入的行程立刻可见）
+    @State private var refreshTick = 0
 
     private var trips: [TripRecord] {
         _ = recorder.livePointCount   // 记录中点数变化时刷新列表
+        _ = refreshTick
         let gps = GPSTripStore.records()
         // 已确认开段、未收段的 GPS 行程也先显示；待车辆速度
         // 确认的移动不显示，免得没开车也冒充「记录中」
@@ -211,6 +214,23 @@ struct TripHistoryPage: View {
             } message: {
                 Text("定位权限只用来在后台记录开车轨迹、生成行程路线，数据只存手机本地、不上传。系统会先问「使用期间」，允许后还会问一次，请选「始终」，否则后台记不了。如果是去系统设置里改的「始终」，改完先打开一次 W控车再开车，不然后台记录起不来。")
             }
+            NavigationLink { ProbeSyncPage() } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "qrcode.viewfinder")
+                        .font(.title3).foregroundColor(Theme.mint)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("车机探针同步").font(.body)
+                            .foregroundColor(Theme.ink)
+                        Text("车机记点，扫码拉回行程；只存手机本地")
+                            .font(.caption)
+                            .foregroundColor(Theme.ink2)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundColor(Theme.ink3)
+                }.card()
+            }.buttonStyle(.plain)
             TripCalendarCard(trips: all,
                              displayedMonth: $displayedMonth,
                              selectedDay: $selectedDay)
@@ -255,10 +275,11 @@ struct TripHistoryPage: View {
                         }.card()
                     }.buttonStyle(.plain)
                 }
-                Text("标「GPS记录」的是后台定位记下的真实轨迹；其余是本地快照推算（估算），没打开 App 的时段可能漏记或合并。日历按出发日归类，跨零点的行程算出发那天。")
+                Text("标「GPS记录」的是后台定位记下的真实轨迹，标「车机探针记录」的是车机记点、扫码同步回来的轨迹；其余是本地快照推算（估算），没打开 App 的时段可能漏记或合并。日历按出发日归类，跨零点的行程算出发那天。")
                     .font(.footnote).foregroundColor(Theme.ink3)
             }
         }
+        .onAppear { refreshTick += 1 }
     }
 }
 
@@ -420,10 +441,12 @@ struct TripRoutePage: View {
     @Environment(\.colorScheme) private var scheme
 
     private var coords: [CLLocationCoordinate2D] {
-        // 车端坐标是 WGS-84，要转 GCJ-02；手机 GPS 在中国区
-        // 本来就是 GCJ-02，再转一次路线会偏出几百米
+        // 车端/探针坐标是原始 WGS-84，要转 GCJ-02；手机 GPS
+        // 在中国区本来就是 GCJ-02，再转一次路线会偏出几百米。
+        // 探针行程 gps=true 但点是 WGS-84，按 probe 标记走
+        // 转换分支，只转一次。
         trip.points.map {
-            trip.gps
+            (trip.gps && !trip.probe)
                 ? CLLocationCoordinate2D(latitude: $0.lat,
                                          longitude: $0.lon)
                 : CoordinateTransform.wgs84ToGCJ02(lat: $0.lat,
@@ -450,7 +473,9 @@ struct TripRoutePage: View {
                         }
                         Text("\(trip.detailText) · 轨迹点 \(trip.points.count) 个")
                             .font(.caption).foregroundColor(Theme.ink2)
-                        Text(trip.gps
+                        Text(trip.probe
+                             ? "车机探针记录、扫码同步回来的真实轨迹，只存手机本地、不同步云端。"
+                             : trip.gps
                              ? (trip.live
                                 ? "后台 GPS 正在记录的真实轨迹，只存手机本地；停车锁车后自动收段，也可在行程页手动结束保存。"
                                 : "后台 GPS 记录的真实轨迹，只存手机本地。")

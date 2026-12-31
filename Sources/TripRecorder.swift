@@ -26,6 +26,10 @@ struct GPSTrip: Codable {
     var start: Date; var end: Date
     var distanceKm: Double; var maxSpeedKmh: Double
     var points: [GPSPoint]
+    /// 来源：nil=手机 GPS 记录（点为 GCJ-02），"probe"=车机
+    /// 探针扫码同步（点为原始 WGS-84，路线页显示时转 GCJ-02）。
+    /// 可选字段，旧数据无此字段解码为 nil，兼容。
+    var source: String? = nil
 }
 
 enum GPSTripStore {
@@ -37,7 +41,15 @@ enum GPSTripStore {
         return v
     }
     static func append(_ trip: GPSTrip) {
-        var all = load(); all.append(trip)
+        appendMany([trip])
+    }
+    /// 批量导入（车机探针同步）：与现有行程同一存储；按开始
+    /// 时间排序后只留最近 200 段（探针补的是历史行程，
+    /// 不能按追加顺序砍，会把刚补的旧行程或手机新行程砍错）
+    static func appendMany(_ trips: [GPSTrip]) {
+        guard !trips.isEmpty else { return }
+        var all = load() + trips
+        all.sort { $0.start < $1.start }
         if all.count > 200 { all.removeFirst(all.count - 200) }
         if let d = try? JSONEncoder().encode(all) {
             UserDefaults.standard.set(d, forKey: key)
@@ -52,7 +64,8 @@ enum GPSTripStore {
                            TripTrackPoint(t: $0.t, lat: $0.lat, lon: $0.lon,
                                           speedKmh: $0.speedKmh, soc: $0.soc)
                        },
-                       gps: true, maxSpeedKmh: $0.maxSpeedKmh)
+                       gps: true, maxSpeedKmh: $0.maxSpeedKmh,
+                       probe: $0.source == "probe")
         }
     }
 }
