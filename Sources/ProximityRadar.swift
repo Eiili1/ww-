@@ -269,6 +269,11 @@ final class ProximityRadar: NSObject, ObservableObject,
     private var nearStreakStart: Date?   // 靠近须持续够久，防一闪而过的强帧
     private var weakCandidateID: UUID?   // 空特征认回候选，须持续扫到才认
     private var weakCandidateSince: Date?
+    // 已选旧标识连续弱于离开线的起始时间：车辆广播标识
+    // 几分钟就轮换，旧标识变弱（-90）后新标识强信号出现，
+    // 旧逻辑只看旧标识永不解锁。旧标识弱/消失超 10 秒
+    // 才允许空特征认回新标识，防新旧并存时误认路人设备。
+    private var selectedWeakSince: Date?
 
     private override init() {
         super.init()
@@ -315,6 +320,7 @@ final class ProximityRadar: NSObject, ObservableObject,
         ProximityPrefs.vehicleLastRSSI = device.rssi
         ProximityPrefs.vehicleLastSeen = device.lastSeen
         resetSignal(keepDevices: true)
+        selectedWeakSince = nil
         // 换选时按新车峰值评估近过没有：峰值过靠近线就算
         // 本次近过车，走远消失上锁不被防误锁挡住（刚换选
         // 判定还没切靠近时 wasNear 为 false 就是这么漏的）。
@@ -336,6 +342,7 @@ final class ProximityRadar: NSObject, ObservableObject,
         ProximityPrefs.vehicleLastRSSI = nil
         ProximityPrefs.vehicleLastSeen = nil
         resetSignal(keepDevices: true)
+        selectedWeakSince = nil
         central?.stopScan()
         startScanIfReady()
     }
@@ -438,6 +445,7 @@ final class ProximityRadar: NSObject, ObservableObject,
         rawRSSI = nil; smoothRSSI = nil; isNear = false; lastSeen = nil
         signalSamples.removeAll(); farConfirmTask?.cancel()
         farConfirmPending = false; farBlockedRecorded = false
+        weakCandidateID = nil; weakCandidateSince = nil
         if !keepDevices {
             deviceCache.removeAll()
             devices.removeAll()
@@ -563,40 +571,75 @@ final class ProximityRadar: NSObject, ObservableObject,
         // 下面已选车辆的判定路径仍按每帧实时处理，不节流。
         deviceCache[device.id] = device
         publishDevices()
+        // 已选旧标识弱信号计时：连续弱于离开线超 10 秒，
+        // 或超 10 秒没扫到，才算旧标识已轮换走。
+        if let sel = selectedID, peripheral.identifier == sel {
+            if value <= farThreshold {
+                if selectedWeakSince == nil { selectedWeakSince = now }
+            } else {
+                selectedWeakSince = nil
+            }
+        }
         // 标识轮换认回：已选 UUID 没扫到、但广播特征对得上，
         // 就把新标识认作同一台车，标签/置顶不消失。
-        // 特征全对（名字+仅广播/可连接+服务+厂商数据）直接认；
-        // 车广播常是未命名+仅广播+无服务无厂商数据，这种空特征
-        // 只认信号明显最强的那台（比同类第二名强 6dB 以上且不弱于 -78），
-        // 避免把路人设备误认成车。
+        // 有真特征（名字/服务/厂商数据）对上直接认；车广播常是
+        // 未命名+仅广播+无服务无厂商数据的空特征，实测标识
+        // 几分钟就轮换，旧标识变 -90、新标识 -62 却认不回，
+        // 靠近永不解锁。空特征认回放宽为：旧标识弱/消失超
+        // 10 秒 + 新候选峰值过靠近线 + 持续扫到 3 秒 + 同类
+        // 最强（比第二名强 3dB 以上），且只在雷达页打开或
+        // 后台走近时认；普通打开软件前台全扫描仍不认，
+        // 基线抑制保留，守住在家误解锁。
         if let sel = selectedID, peripheral.identifier != sel,
-           !(deviceCache[sel].map { Date().timeIntervalSince($0.lastSeen) < 10 } ?? false),
            matchesSelectedFingerprint(device) {
-            // 空特征（无服务无厂商数据）认回最容易误认别家
-            // 设备：须同一候选持续扫到 3 秒以上才认，
-            // 一闪而过的强帧不算；有真特征对上的直接认。
-            // 已选车辆有真名字（蓝牙钥匙名）时，名字精确匹配
-            // 本身就是强特征，不算空特征，不受 3 秒/前台限制；
-            // 只有未命名且无服务无厂商数据才走保守认回。
             let namedVehicle = (ProximityPrefs.vehicleName.map {
                 !$0.isEmpty && $0 != "未命名设备"
             } ?? false)
+            // 空特征指已选车辆本身没特征；候选带服务/厂商
+            // 数据的在指纹匹配处已被挡下，不走这条
             let weak = !namedVehicle
-                && device.serviceUUIDs.isEmpty
-                && device.manufacturerHex.isEmpty
-            var adopt = !weak
-            // 空特征认回只在两种情况放行：人主动打开雷达页
-            // 标定（previewing），或后台走近（后台带过滤扫描，
-            // 别家设备进不来）。普通打开软件在前台全扫描时
-            // 不认——在家几百米外误解锁就是这么来的。
-            if weak, previewing
+                && ProximityPrefs.vehicleServiceUUIDs.isEmpty
+                && (ProximityPrefs.vehicleManufacturer ?? "").isEmpty
+            var adopt = false
+            if !weak {
+                // 有真特征：旧标识没扫到才认，防新旧并存误认
+                adopt = !(deviceCache[sel].map {
+                    now.timeIntervalSince($0.lastSeen) < 10
+                } ?? false)
+            } else if previewing
                 || UIApplication.shared.applicationState != .active {
-                if weakCandidateID != peripheral.identifier {
-                    weakCandidateID = peripheral.identifier
-                    weakCandidateSince = Date()
-                } else if let since = weakCandidateSince,
-                          Date().timeIntervalSince(since) >= 3 {
-                    adopt = true
+                let oldGone = !(deviceCache[sel].map {
+                    now.timeIntervalSince($0.lastSeen) < 10
+                } ?? false)
+                let oldWeakLong = selectedWeakSince.map {
+                    now.timeIntervalSince($0) >= 10
+                } ?? false
+                // 同类第二名：未命名仅广播空特征、10 秒内扫到，
+                // 按峰值比，候选须强 3dB 以上才是明显最强
+                let peers = deviceCache.values.filter {
+                    $0.id != device.id && $0.id != sel
+                        && $0.name == device.name
+                        && $0.connectable == device.connectable
+                        && $0.serviceUUIDs.isEmpty
+                        && $0.manufacturerHex.isEmpty
+                        && now.timeIntervalSince($0.lastSeen) < 10
+                }
+                let strongest = peers.allSatisfy {
+                    device.peakRSSI >= $0.peakRSSI + 3
+                }
+                if (oldGone || oldWeakLong),
+                   Double(device.peakRSSI) >= nearThreshold,
+                   now.timeIntervalSince(device.peakAt) <= 60,
+                   strongest {
+                    if weakCandidateID != peripheral.identifier {
+                        weakCandidateID = peripheral.identifier
+                        weakCandidateSince = now
+                    } else if let since = weakCandidateSince,
+                              now.timeIntervalSince(since) >= 3 {
+                        adopt = true
+                    }
+                } else if weakCandidateID == peripheral.identifier {
+                    weakCandidateID = nil; weakCandidateSince = nil
                 }
             }
             if adopt {
@@ -608,7 +651,19 @@ final class ProximityRadar: NSObject, ObservableObject,
                 ProximityPrefs.vehicleServiceUUIDs = device.serviceUUIDs
                 ProximityPrefs.vehicleManufacturer = device.manufacturerHex
                 weakCandidateID = nil; weakCandidateSince = nil
-                if Double(device.peakRSSI) >= nearThreshold {
+                selectedWeakSince = nil
+                if weak {
+                    // 认回后清旧标识的弱信号平滑/帧计数，
+                    // 立刻用新标识信号重新判定靠近；当前帧
+                    // 随后走正常判定路径，强信号满足时间窗
+                    // 即触发解锁（查云端/冷却重试都在原路径）。
+                    window.removeAll(); ema = nil
+                    nearFrameTimes.removeAll(); farFrameTimes.removeAll()
+                    isNear = false
+                    wasNearThisSession = true
+                    farActionDone = false
+                    recordAutoAction("标识轮换已认回新广播（旧标识弱/消失超10秒，新候选最强且持续3秒）")
+                } else if Double(device.peakRSSI) >= nearThreshold {
                     wasNearThisSession = true
                 }
             }
@@ -658,7 +713,7 @@ final class ProximityRadar: NSObject, ObservableObject,
         let conn = ProximityPrefs.vehicleConnectable ?? false
         guard d.name == name, d.connectable == conn else { return false }
         // 有真名字（蓝牙钥匙名）即强指纹：名字+可连接一致
-        // 就认，不受空特征 -65/最强+8 门槛限制（真车站车旁
+        // 就认，不受空特征认回门槛限制（真车站车旁
         // 也可能只有 -79，标识轮换后旧门槛会把真车挡在外面，
         // 置顶行一直显示未扫到）。只留 -90 下限防极弱误认；
         // 靠近解锁仍须过靠近线判定，认回不等于解锁。
@@ -670,17 +725,11 @@ final class ProximityRadar: NSObject, ObservableObject,
         if !svc.isEmpty || !mfr.isEmpty {
             return d.serviceUUIDs == svc && d.manufacturerHex == mfr
         }
-        // 空特征（未命名仅广播）：同类里明显最强才认。
-        // 门槛从 -78 提到 -65：实测站车门边 -61、车内 -54，
-        // 真车在身边不会弱于 -65；-78 太松，在家打开软件
-        // 全扫描时别家设备很容易过线被误认成车。
-        guard d.rssi >= -65 else { return false }
-        let peers = deviceCache.values.filter {
-            $0.id != d.id && $0.name == d.name && $0.connectable == d.connectable
-                && $0.serviceUUIDs.isEmpty && $0.manufacturerHex.isEmpty
-                && Date().timeIntervalSince($0.lastSeen) < 10
-        }
-        return peers.allSatisfy { d.rssi >= $0.rssi + 8 }
+        // 空特征（未命名仅广播）：这里只确认同类，
+        // 认回门槛（旧标识弱/消失超 10 秒、峰值过靠近线、
+        // 持续 3 秒、同类最强强 3dB、只在雷达页/后台）
+        // 在调用处把关，普通打开软件前台不认回。
+        return d.serviceUUIDs.isEmpty && d.manufacturerHex.isEmpty
     }
 
     // MARK: 靠近/远离判定（迟滞 + 去抖）
