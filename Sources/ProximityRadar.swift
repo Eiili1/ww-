@@ -1012,8 +1012,8 @@ struct ProximityRadarPage: View {
                 // 三步引导：第一次用照着做，不用研究（Yard 2026-12-30）
                 VStack(alignment: .leading, spacing: 10) {
                     Text("第一次用，照这三步").font(.headline).foregroundColor(Theme.ink)
-                    stepRow(1, "站到车旁选车", "站车旁点信号最强、写着「仅广播」的那台。不要选带名字「可连接」的，那是钥匙连接用的，连上就停广播，选了会显示未扫到。", done: radar.selectedID != nil)
-                    stepRow(2, "打开开关", "打开「靠近雷达」，想要靠近直接解锁再开「靠近自动解锁」。", done: radarOn)
+                    stepRow(1, "站到车旁选车", "站车旁点信号最强、写着「仅广播」的那台。不要选带名字「可连接」的，那是钥匙连接用的。找不到强仅广播时，先点一次解锁把车唤醒再看。", done: radar.selectedID != nil)
+                    stepRow(2, "打开开关", "官方钥匙正常就不用开自动解锁；官方经常走到车边没反应的再开，W 只在车还锁着时补发解锁，已解锁不发、不打架。", done: radarOn)
                     stepRow(3, "走开再回来测", "锁车走开十来米，再走回车旁，看会不会自动解锁；走远会不会提醒或自动上锁。", done: false)
                     Button("重看设置指引") { showRadarGuide = true }
                         .font(.footnote).foregroundColor(Theme.mint)
@@ -1165,6 +1165,7 @@ struct ProximityRadarPage: View {
                     // 最强仅广播候选置顶：车广播稀疏时强帧一闪而过，
                     // 按最近 60 秒峰值把最像车的那台顶出来方便标定；
                     // 只提示不自动选，点它走现有确认框。
+                    if radar.selectedID == nil {
                     Text("最强仅广播候选").font(.footnote.bold()).foregroundColor(Theme.ink)
                     if let candidate = strongestBroadcastCandidate {
                         Button { pendingDevice = candidate } label: {
@@ -1193,8 +1194,9 @@ struct ProximityRadarPage: View {
                         }
                         .buttonStyle(.plain)
                     } else {
-                        Text("暂无仅广播候选。站到车旁等几秒，车广播出现后这里会顶出最强的那台。")
+                        Text("暂无仅广播候选。站到车旁等几秒；一直没有就先点一次解锁把车唤醒，再回来看候选。")
                             .font(.caption).foregroundColor(Theme.ink3)
+                    }
                     }
                     // 已选车辆置顶锁定：不管信号多弱/扫没扫到都占第一行，
                     // 周围设备再多也不会把它挤到下面找不到（Yard 2026-12-30）
@@ -1214,7 +1216,7 @@ struct ProximityRadarPage: View {
                          : "附近其他蓝牙设备（\(otherDevices.count)）")
                         .font(.footnote.bold()).foregroundColor(Theme.ink)
                     if radar.selectedID == nil {
-                        Text("这一页是全扫描，不过滤。站到车旁选信号最强、写着「仅广播」的那台，走远就变弱或消失的就是车，点它选为车辆。不要选带名字「可连接」的，那是钥匙连接用的，连上就停广播，选了会显示未扫到。没选之前只认带「目标UUID」的设备判定。")
+                        Text("这一页是全扫描，不过滤。站到车旁选信号最强、写着「仅广播」的那台，走远就变弱或消失的就是车，点它选为车辆。不要选带名字「可连接」的，那是钥匙连接用的，连上就停广播，选了会显示未扫到。没选之前只认带「目标UUID」的设备判定。找不到强仅广播时，先点一次解锁把车唤醒再看候选。")
                             .font(.caption).foregroundColor(Theme.ink3)
                     }
                     if otherDevices.isEmpty {
