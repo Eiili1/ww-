@@ -500,7 +500,14 @@ final class ProximityRadar: NSObject, ObservableObject,
             // 空特征（无服务无厂商数据）认回最容易误认别家
             // 设备：须同一候选持续扫到 3 秒以上才认，
             // 一闪而过的强帧不算；有真特征对上的直接认。
-            let weak = device.serviceUUIDs.isEmpty
+            // 已选车辆有真名字（蓝牙钥匙名）时，名字精确匹配
+            // 本身就是强特征，不算空特征，不受 3 秒/前台限制；
+            // 只有未命名且无服务无厂商数据才走保守认回。
+            let namedVehicle = (ProximityPrefs.vehicleName.map {
+                !$0.isEmpty && $0 != "未命名设备"
+            } ?? false)
+            let weak = !namedVehicle
+                && device.serviceUUIDs.isEmpty
                 && device.manufacturerHex.isEmpty
             var adopt = !weak
             // 空特征认回只在两种情况放行：人主动打开雷达页
@@ -519,8 +526,12 @@ final class ProximityRadar: NSObject, ObservableObject,
             }
             if adopt {
                 selectedID = peripheral.identifier
+                selectedName = device.name
                 ProximityPrefs.vehicleID = peripheral.identifier.uuidString
+                ProximityPrefs.vehicleName = device.name
+                ProximityPrefs.vehicleConnectable = device.connectable
                 ProximityPrefs.vehicleServiceUUIDs = device.serviceUUIDs
+                ProximityPrefs.vehicleManufacturer = device.manufacturerHex
                 weakCandidateID = nil; weakCandidateSince = nil
             }
         }
@@ -567,6 +578,14 @@ final class ProximityRadar: NSObject, ObservableObject,
         // 旧版本选的车没存指纹：未命名默认按仅广播空特征认回，认回后补存
         let conn = ProximityPrefs.vehicleConnectable ?? false
         guard d.name == name, d.connectable == conn else { return false }
+        // 有真名字（蓝牙钥匙名）即强指纹：名字+可连接一致
+        // 就认，不受空特征 -65/最强+8 门槛限制（真车站车旁
+        // 也可能只有 -79，标识轮换后旧门槛会把真车挡在外面，
+        // 置顶行一直显示未扫到）。只留 -90 下限防极弱误认；
+        // 靠近解锁仍须过靠近线判定，认回不等于解锁。
+        if !name.isEmpty, name != "未命名设备" {
+            return d.rssi >= -90
+        }
         let svc = ProximityPrefs.vehicleServiceUUIDs
         let mfr = ProximityPrefs.vehicleManufacturer ?? ""
         if !svc.isEmpty || !mfr.isEmpty {
@@ -942,7 +961,7 @@ struct ProximityRadarPage: View {
                 // 三步引导：第一次用照着做，不用研究（Yard 2026-12-30）
                 VStack(alignment: .leading, spacing: 10) {
                     Text("第一次用，照这三步").font(.headline).foregroundColor(Theme.ink)
-                    stepRow(1, "站到车旁选车", "在下面列表里点信号最强、写着「仅广播」的那台，选一次就记住。", done: radar.selectedID != nil)
+                    stepRow(1, "站到车旁选车", "优先选带你车蓝牙钥匙名字的那台（和手机蓝牙里连车的名字一样），认得最稳；列表里没有带名字的，再站车旁点信号最强、写着「仅广播」的那台。", done: radar.selectedID != nil)
                     stepRow(2, "打开开关", "打开「靠近雷达」，想要靠近直接解锁再开「靠近自动解锁」。", done: radarOn)
                     stepRow(3, "走开再回来测", "锁车走开十来米，再走回车旁，看会不会自动解锁；走远会不会提醒或自动上锁。", done: false)
                     Button("重看设置指引") { showRadarGuide = true }
@@ -1090,7 +1109,7 @@ struct ProximityRadarPage: View {
                          : "附近其他蓝牙设备（\(otherDevices.count)）")
                         .font(.footnote.bold()).foregroundColor(Theme.ink)
                     if radar.selectedID == nil {
-                        Text("这一页是全扫描，不过滤。站到车旁看哪台信号最强、走远就变弱或消失，那就是车，点它选为车辆；没选之前只认带「目标UUID」的设备判定。")
+                        Text("这一页是全扫描，不过滤。优先选带你车蓝牙钥匙名字的那台（和手机蓝牙里连车的名字一样）；没有带名字的，再站到车旁看哪台信号最强、走远就变弱或消失，那就是车，点它选为车辆；没选之前只认带「目标UUID」的设备判定。")
                             .font(.caption).foregroundColor(Theme.ink3)
                     }
                     if otherDevices.isEmpty {
