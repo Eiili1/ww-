@@ -963,7 +963,7 @@ struct ProximityRadarPage: View {
                 // 三步引导：第一次用照着做，不用研究（Yard 2026-12-30）
                 VStack(alignment: .leading, spacing: 10) {
                     Text("第一次用，照这三步").font(.headline).foregroundColor(Theme.ink)
-                    stepRow(1, "站到车旁选车", "优先选带你车蓝牙钥匙名字的那台（和手机蓝牙里连车的名字一样），认得最稳；列表里没有带名字的，再站车旁点信号最强、写着「仅广播」的那台。", done: radar.selectedID != nil)
+                    stepRow(1, "站到车旁选车", "站车旁点信号最强、写着「仅广播」的那台。不要选带名字「可连接」的，那是钥匙连接用的，连上就停广播，选了会显示未扫到。", done: radar.selectedID != nil)
                     stepRow(2, "打开开关", "打开「靠近雷达」，想要靠近直接解锁再开「靠近自动解锁」。", done: radarOn)
                     stepRow(3, "走开再回来测", "锁车走开十来米，再走回车旁，看会不会自动解锁；走远会不会提醒或自动上锁。", done: false)
                     Button("重看设置指引") { showRadarGuide = true }
@@ -1131,7 +1131,7 @@ struct ProximityRadarPage: View {
                          : "附近其他蓝牙设备（\(otherDevices.count)）")
                         .font(.footnote.bold()).foregroundColor(Theme.ink)
                     if radar.selectedID == nil {
-                        Text("这一页是全扫描，不过滤。优先选带你车蓝牙钥匙名字的那台（和手机蓝牙里连车的名字一样）；没有带名字的，再站到车旁看哪台信号最强、走远就变弱或消失，那就是车，点它选为车辆；没选之前只认带「目标UUID」的设备判定。")
+                        Text("这一页是全扫描，不过滤。站到车旁选信号最强、写着「仅广播」的那台，走远就变弱或消失的就是车，点它选为车辆。不要选带名字「可连接」的，那是钥匙连接用的，连上就停广播，选了会显示未扫到。没选之前只认带「目标UUID」的设备判定。")
                             .font(.caption).foregroundColor(Theme.ink3)
                     }
                     if otherDevices.isEmpty {
