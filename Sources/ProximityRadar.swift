@@ -197,7 +197,8 @@ final class ProximityRadar: NSObject, ObservableObject,
     var farThreshold: Double { Double(min(ProximityPrefs.farDBm, ProximityPrefs.nearDBm - 3)) }
     private let staleAfter: TimeInterval = 10   // 超 10 秒没扫到 = 过期/远离
     private let freshGap: TimeInterval = 5      // 样本间隔超 5 秒不算连续帧
-    private let framesNeeded = 3          // 连续 3 帧过门限才判定
+    private let framesNeeded = 3          // 远离：3 帧弱于离开线才判定
+    private let nearFramesNeeded = 2      // 靠近：6 秒内 2 帧过靠近线（广播稀疏攒不够 3 帧）
     private var triggerCooldown: TimeInterval { TimeInterval(ProximityPrefs.cooldownSec) }
 
     @Published var bluetoothText = "蓝牙初始化中…"
@@ -234,9 +235,11 @@ final class ProximityRadar: NSObject, ObservableObject,
     private var ema: Double?
     private var nearStreak = 0
     private var farStreak = 0
-    // 最近 3 秒内过靠近线/离开线的帧时刻：广播稀疏时中间
-    // 一帧落在迟滞区间不许把已攒的强帧清零（车旁 -57 仍
-    // 判定未靠近就是这么来的），按时间窗计数代替连续帧。
+    // 最近 6 秒内过靠近线、3 秒内弱于离开线的帧时刻：
+    // 广播稀疏时中间一帧落在迟滞区间不许把已攒的强帧清零
+    // （车旁 -57 仍判定未靠近就是这么来的），按时间窗计数
+    // 代替连续帧。靠近窗放宽到 6 秒/2 帧：实测 120 走回
+    // 车旁 -64 平滑 -70 已过 -71 靠近线，3 秒 3 帧仍攒不够。
     private var nearFrameTimes: [Date] = []
     private var farFrameTimes: [Date] = []
     // 本次会话真扫到过已选车辆强信号（近过）：信号消失
@@ -736,9 +739,14 @@ final class ProximityRadar: NSObject, ObservableObject,
 
     private func judge(_ rssi: Double, raw: Double) {
         let now = Date()
-        // 时间窗计数：最近 3 秒内原始或平滑过靠近线满 3 帧
-        // 即靠近，中间帧落在迟滞区间不清零（广播稀疏/EMA
-        // 滞后时连续帧永远攒不够，车旁强信号也不触发）。
+        // 时间窗计数：最近 6 秒内原始或平滑过靠近线满 2 帧
+        // 即靠近；或单帧原始强于靠近线 6dB 以上（如靠近线
+        // -71 时扫到 -65）且新鲜即靠近。中间帧落在迟滞区间
+        // 不清零（广播稀疏/EMA 滞后时帧数永远攒不够，
+        // 实测 120 车旁 -64 平滑 -70 已过线仍判定未靠近）。
+        // 防家里误解锁不靠帧数：靠基线抑制（打开软件第一次
+        // 靠近不解锁）+ 认回保守 + onBecameNear 新鲜信号
+        // 与原始过线把关，这几道都不放松。
         if raw >= nearThreshold || rssi >= nearThreshold {
             nearFrameTimes.append(now)
             wasNearThisSession = true
@@ -746,16 +754,12 @@ final class ProximityRadar: NSObject, ObservableObject,
             farBlockedRecorded = false
         }
         if rssi <= farThreshold { farFrameTimes.append(now) }
-        nearFrameTimes.removeAll { now.timeIntervalSince($0) > 3 }
+        nearFrameTimes.removeAll { now.timeIntervalSince($0) > 6 }
         farFrameTimes.removeAll { now.timeIntervalSince($0) > 3 }
         nearStreak = nearFrameTimes.count
         farStreak = farFrameTimes.count
-        // 强帧跨度至少 1.2 秒，防一闪而过的假强信号；
-        // 帧本身稀疏时首末帧自然拉开，不再额外卡持续时间。
-        let nearSpan = nearFrameTimes.first.map {
-            now.timeIntervalSince($0) >= 1.2
-        } ?? false
-        if !isNear, nearFrameTimes.count >= framesNeeded, nearSpan {
+        let strongSingleFrame = raw >= nearThreshold + 6
+        if !isNear, nearFrameTimes.count >= nearFramesNeeded || strongSingleFrame {
             isNear = true
             nearFrameTimes.removeAll(); farFrameTimes.removeAll()
             farConfirmTask?.cancel(); farConfirmPending = false   // 又走近了，取消离开确认
@@ -1346,7 +1350,7 @@ struct ProximityRadarPage: View {
                                 let f = DateFormatter(); f.dateFormat = "HH:mm:ss"
                                 return f.string(from: $0)
                             } ?? "—")
-                    Text("判定口径：信号强于 \(Int(radar.nearThreshold)) dBm 连续 3 帧新鲜信号算靠近，弱于 \(Int(radar.farThreshold)) dBm 连续 3 帧或 10 秒扫不到、再等离开确认秒数算远离，平滑值超 10 秒没更新自动作废。实测参考：车内约 -54、左后门约 -61、车尾充电口约 -81，车尾信号天生弱，档位只是粗估。")
+                    Text("判定口径：最近 6 秒内有 2 次信号强于 \(Int(radar.nearThreshold)) dBm、或单次强出 6dB 以上，就算走到车边；信号弱于 \(Int(radar.farThreshold)) dBm 或 10 秒扫不到、再等离开确认秒数，算已经走远。打开软件后的第一次靠近只作基线不解锁，走远一次后回来才自动解锁，防在家误触发。实测参考：车内约 -54、左后门约 -61、车尾充电口约 -81，车尾信号天生弱，档位只是粗估。")
                         .font(.caption).foregroundColor(Theme.ink3)
                     }
                     } label: {
