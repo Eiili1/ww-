@@ -210,6 +210,9 @@ final class ProximityRadar: NSObject, ObservableObject,
     @Published var signalSamples: [(Date, Double)] = []
     /// 省电抑制中（时段内停扫，标定页明示）
     @Published var powerSaveActive = false
+    /// 上次自动动作（成功/失败/被挡原因），技术细节里显示，
+    /// 实测时一眼能看出动作发没发、被什么挡住，不静默吞掉。
+    @Published var lastAutoActionText = "暂无"
     /// 全扫描看到的全部设备，信号强的排前面（标定页找车辆广播用）。
     /// 发布节流：扫描回调只写内部缓存，最多每 0.5 秒发布一次，
     /// 附近几十台设备帧很密，每帧发布会让标定列表跳动重叠。
@@ -254,6 +257,8 @@ final class ProximityRadar: NSObject, ObservableObject,
     private var relockChecking = false    // 正在查/补发，防重入
     private var staleTimer: Timer?
     private var farConfirmTask: Task<Void, Never>?  // 离开确认延时
+    private var farConfirmPending = false  // 离开确认已排队，弱帧反复到达不许重置计时
+    private var farBlockedRecorded = false // 本次信号消失被挡原因只记一次
     private var wasPowerSave = false
     // 打开软件/回前台后的第一次靠近只作基线，不自动解锁：
     // 几百米外在家打开软件曾误解锁（2026-12-30 实测），
@@ -310,6 +315,11 @@ final class ProximityRadar: NSObject, ObservableObject,
         ProximityPrefs.vehicleLastRSSI = device.rssi
         ProximityPrefs.vehicleLastSeen = device.lastSeen
         resetSignal(keepDevices: true)
+        // 换选时按新车峰值评估近过没有：峰值过靠近线就算
+        // 本次近过车，走远消失上锁不被防误锁挡住（刚换选
+        // 判定还没切靠近时 wasNear 为 false 就是这么漏的）。
+        wasNearThisSession = Double(device.peakRSSI) >= nearThreshold
+            && Date().timeIntervalSince(device.peakAt) <= 60
         central?.stopScan()
         startScanIfReady()
     }
@@ -427,6 +437,7 @@ final class ProximityRadar: NSObject, ObservableObject,
         nearRetryTask?.cancel(); farRetryTask?.cancel()
         rawRSSI = nil; smoothRSSI = nil; isNear = false; lastSeen = nil
         signalSamples.removeAll(); farConfirmTask?.cancel()
+        farConfirmPending = false; farBlockedRecorded = false
         if !keepDevices {
             deviceCache.removeAll()
             devices.removeAll()
@@ -597,6 +608,9 @@ final class ProximityRadar: NSObject, ObservableObject,
                 ProximityPrefs.vehicleServiceUUIDs = device.serviceUUIDs
                 ProximityPrefs.vehicleManufacturer = device.manufacturerHex
                 weakCandidateID = nil; weakCandidateSince = nil
+                if Double(device.peakRSSI) >= nearThreshold {
+                    wasNearThisSession = true
+                }
             }
         }
         // 判定只认已点选车辆；没点选只认目标 UUID，不拿路人设备触发
@@ -680,6 +694,7 @@ final class ProximityRadar: NSObject, ObservableObject,
             nearFrameTimes.append(now)
             wasNearThisSession = true
             farActionDone = false   // 又近了，下次离开重新允许远离动作
+            farBlockedRecorded = false
         }
         if rssi <= farThreshold { farFrameTimes.append(now) }
         nearFrameTimes.removeAll { now.timeIntervalSince($0) > 3 }
@@ -694,7 +709,7 @@ final class ProximityRadar: NSObject, ObservableObject,
         if !isNear, nearFrameTimes.count >= framesNeeded, nearSpan {
             isNear = true
             nearFrameTimes.removeAll(); farFrameTimes.removeAll()
-            farConfirmTask?.cancel()   // 又走近了，取消离开确认
+            farConfirmTask?.cancel(); farConfirmPending = false   // 又走近了，取消离开确认
             onBecameNear()
         } else if farFrameTimes.count >= framesNeeded {
             let wasNear = isNear
@@ -740,6 +755,10 @@ final class ProximityRadar: NSObject, ObservableObject,
                 self.scheduleFar()
             } else {
                 self.isNear = false
+                if !self.farBlockedRecorded {
+                    self.farBlockedRecorded = true
+                    self.recordAutoAction("远离上锁被挡：本次未扫到过强信号（防在家误锁）")
+                }
             }
         }
     }
@@ -758,19 +777,34 @@ final class ProximityRadar: NSObject, ObservableObject,
         return max(0, triggerCooldown - Date().timeIntervalSince(last))
     }
 
+    private func recordAutoAction(_ text: String) {
+        let f = DateFormatter(); f.dateFormat = "HH:mm:ss"
+        lastAutoActionText = "\(f.string(from: Date())) \(text)"
+    }
+
     private func onBecameNear() {
         // 只认新鲜靠近事件：触发这一刻必须刚扫到（2 秒内）且
         // 原始信号仍过靠近门限，残留状态/过期平滑不许解锁
         guard let seen = lastSeen, Date().timeIntervalSince(seen) < 2,
-              Double(rawRSSI ?? -999) >= nearThreshold else { return }
+              Double(rawRSSI ?? -999) >= nearThreshold else {
+            recordAutoAction("靠近解锁被挡：信号不新鲜或原始信号未过靠近线")
+            return
+        }
         // 打开软件/回前台后的第一次靠近只作基线，不解锁不通知；
         // 信号消失或判定远离后基线解除（stale/judge 两处清）
-        guard !suppressNearActionUntilFar else { return }
-        guard ProximityPrefs.on else { return }
+        guard !suppressNearActionUntilFar else {
+            recordAutoAction("靠近解锁被挡：打开软件后第一次靠近只作基线")
+            return
+        }
+        guard ProximityPrefs.on else {
+            recordAutoAction("靠近解锁被挡：靠近雷达开关未开")
+            return
+        }
         // 冷却挡住排队重试，不丢弃（判定靠近却没动作
         // 多半是被冷却或快照残留吞了）
         let wait = cooldownRemaining()
         if wait > 0 {
+            recordAutoAction("靠近解锁冷却重试中（约 \(Int(wait.rounded())) 秒后）")
             nearRetryTask?.cancel()
             nearRetryTask = Task { [weak self] in
                 try? await Task.sleep(nanoseconds: UInt64((wait + 0.2) * 1_000_000_000))
@@ -791,21 +825,28 @@ final class ProximityRadar: NSObject, ObservableObject,
         let cloudLocked = await ShortcutControl.queryLocked()
         if let cloudLocked {
             ShortcutControl.updateSnapshotLock(cloudLocked)
-            if !cloudLocked { return }
+            if !cloudLocked {
+                recordAutoAction("靠近未发解锁：云端显示已解锁")
+                return
+            }
         } else if CarSnapshot.load().locked == false {
+            recordAutoAction("靠近未发解锁：云端查不到，快照显示已解锁")
             return
         }
         if ProximityPrefs.autoUnlock {
             do {
                 _ = try await ShortcutControl.runLock(locked: false, manual: false)
                 RadarHaptics.unlocked()
+                recordAutoAction("靠近自动解锁成功")
                 startRelockWatch()
             } catch {
+                recordAutoAction("靠近自动解锁失败：\(error.localizedDescription)")
                 notify(title: "靠近自动解锁没成功",
                        body: "\(error.localizedDescription)，点通知可再试解锁",
                        category: "WCAR_NEAR")
             }
         } else {
+            recordAutoAction("已靠近车辆，已发提醒通知（自动解锁未开）")
             notify(title: "已靠近车辆",
                    body: "点「解锁」即可云端解锁，不用打开软件",
                    category: "WCAR_NEAR")
@@ -894,12 +935,18 @@ final class ProximityRadar: NSObject, ObservableObject,
     /// 避免信号抖一下就误报离开（借鉴车友版）
     private func scheduleFar() {
         guard !farActionDone else { return }
-        farConfirmTask?.cancel()
+        // 已排队就不重置计时：走远后弱帧持续到达，每帧
+        // 重排离开确认会让它永远等不到点（-88 还扫得到、
+        // 判定未靠近却不自动上锁就是这么漏的）。
+        guard !farConfirmPending else { return }
         let wait = ProximityPrefs.farConfirmSec
         if wait <= 0 { onBecameFar(); return }
+        farConfirmPending = true
         farConfirmTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(wait) * 1_000_000_000)
-            guard let self, !Task.isCancelled, !self.isNear else { return }
+            guard let self, !Task.isCancelled else { return }
+            self.farConfirmPending = false
+            guard !self.isNear else { return }
             self.onBecameFar()
         }
     }
@@ -912,10 +959,14 @@ final class ProximityRadar: NSObject, ObservableObject,
         stopRelockWatch()
         ProximityPrefs.manualLockAt = nil
         guard ProximityPrefs.on,
-              ProximityPrefs.autoLock || ProximityPrefs.farNotify else { return }
+              ProximityPrefs.autoLock || ProximityPrefs.farNotify else {
+            recordAutoAction("远离上锁被挡：雷达或远离上锁/提醒开关未开")
+            return
+        }
         // 冷却挡住排队重试到冷却结束，不丢弃远离上锁
         let wait = cooldownRemaining()
         if wait > 0 {
+            recordAutoAction("远离上锁冷却重试中（约 \(Int(wait.rounded())) 秒后）")
             farRetryTask?.cancel()
             farRetryTask = Task { [weak self] in
                 try? await Task.sleep(nanoseconds: UInt64((wait + 0.2) * 1_000_000_000))
@@ -935,20 +986,27 @@ final class ProximityRadar: NSObject, ObservableObject,
         let cloudLocked = await ShortcutControl.queryLocked()
         if let cloudLocked {
             ShortcutControl.updateSnapshotLock(cloudLocked)
-            if cloudLocked { return }
+            if cloudLocked {
+                recordAutoAction("远离未发上锁：云端显示已上锁")
+                return
+            }
         } else if CarSnapshot.load().locked == true {
+            recordAutoAction("远离未发上锁：云端查不到，快照显示已上锁")
             return
         }
         if ProximityPrefs.autoLock {
             do {
                 _ = try await ShortcutControl.runLock(locked: true, manual: false)
                 RadarHaptics.locked()
+                recordAutoAction("远离自动上锁成功")
             } catch {
+                recordAutoAction("远离自动上锁失败：\(error.localizedDescription)")
                 notify(title: "远离自动上锁没成功",
                        body: "\(error.localizedDescription)，点「上锁」再试",
                        category: "WCAR_FAR")
             }
         } else {
+            recordAutoAction("已远离车辆，已发提醒通知（自动上锁未开）")
             notify(title: "已远离车辆",
                    body: "车可能还没上锁，点「上锁」确认",
                    category: "WCAR_FAR")
@@ -1233,6 +1291,7 @@ struct ProximityRadarPage: View {
                             radar.smoothRSSI.map { String(format: "%.0f dBm", $0) } ?? "未扫到")
                     infoRow("距离档位", radar.distanceTier)
                     infoRow("当前判定", radar.isNear ? "已靠近" : "未靠近")
+                    infoRow("上次自动动作", radar.lastAutoActionText)
                     infoRow("最后扫到",
                             radar.lastSeen.map {
                                 let f = DateFormatter(); f.dateFormat = "HH:mm:ss"
