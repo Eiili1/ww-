@@ -39,6 +39,10 @@ struct RadarDevice: Identifiable {
     let id: UUID
     var name: String
     var rssi: Int
+    /// 最近 60 秒峰值信号（车广播稀疏时强帧一闪而过，
+    /// 只看当前值容易错过，标定行同时显示峰值）
+    var peakRSSI: Int
+    var peakAt: Date
     var serviceUUIDs: [String]
     var manufacturerHex: String
     var connectable: Bool
@@ -206,8 +210,12 @@ final class ProximityRadar: NSObject, ObservableObject,
     @Published var signalSamples: [(Date, Double)] = []
     /// 省电抑制中（时段内停扫，标定页明示）
     @Published var powerSaveActive = false
-    /// 全扫描看到的全部设备，信号强的排前面（标定页找车辆广播用）
+    /// 全扫描看到的全部设备，信号强的排前面（标定页找车辆广播用）。
+    /// 发布节流：扫描回调只写内部缓存，最多每 0.5 秒发布一次，
+    /// 附近几十台设备帧很密，每帧发布会让标定列表跳动重叠。
     @Published var devices: [RadarDevice] = []
+    private var deviceCache: [UUID: RadarDevice] = [:]
+    private var lastDevicesPublishAt: Date?
     /// 已点选车辆的设备 id / 名字（没选为 nil，只认目标 UUID）
     @Published var selectedID: UUID? =
         ProximityPrefs.vehicleID.flatMap { UUID(uuidString: $0) }
@@ -404,7 +412,38 @@ final class ProximityRadar: NSObject, ObservableObject,
         nearStreak = 0; farStreak = 0; nearStreakStart = nil
         rawRSSI = nil; smoothRSSI = nil; isNear = false; lastSeen = nil
         signalSamples.removeAll(); farConfirmTask?.cancel()
-        if !keepDevices { devices.removeAll() }
+        if !keepDevices {
+            deviceCache.removeAll()
+            devices.removeAll()
+            lastDevicesPublishAt = nil
+        }
+    }
+
+    /// 把内部设备缓存节流发布到标定列表：清掉 30 秒没扫到的、
+    /// 峰值超 60 秒的回落到当前值；排序按 5dB 分档+峰值+名字，
+    /// 信号小幅抖动不换位，列表不再每帧跳动重叠。
+    private func publishDevices(force: Bool = false) {
+        let now = Date()
+        if !force, let last = lastDevicesPublishAt,
+           now.timeIntervalSince(last) < 0.5 { return }
+        lastDevicesPublishAt = now
+        let cutoff = now.addingTimeInterval(-30)
+        deviceCache = deviceCache.filter { $0.value.lastSeen >= cutoff }
+        devices = deviceCache.values.map { d in
+            var d = d
+            if now.timeIntervalSince(d.peakAt) > 60 {
+                d.peakRSSI = d.rssi
+                d.peakAt = d.lastSeen
+            }
+            return d
+        }.sorted {
+            let a = Int(floor(Double($0.rssi) / 5))
+            let b = Int(floor(Double($1.rssi) / 5))
+            if a != b { return a > b }
+            if $0.peakRSSI != $1.peakRSSI { return $0.peakRSSI > $1.peakRSSI }
+            if $0.name != $1.name { return $0.name < $1.name }
+            return $0.id.uuidString < $1.id.uuidString
+        }
     }
 
     // MARK: 权限
@@ -470,24 +509,34 @@ final class ProximityRadar: NSObject, ObservableObject,
                 .joined(separator: " ")
             if mfr.count > 16 { mfrHex += " …" }
         }
+        let now = Date()
+        // 峰值保留 60 秒：稀疏强帧记下来，标定行显示当前+峰值
+        var peakRSSI = RSSI.intValue
+        var peakAt = now
+        if let old = deviceCache[peripheral.identifier],
+           now.timeIntervalSince(old.peakAt) <= 60,
+           old.peakRSSI > peakRSSI {
+            peakRSSI = old.peakRSSI
+            peakAt = old.peakAt
+        }
         let device = RadarDevice(
             id: peripheral.identifier,
             name: localName ?? peripheral.name ?? "未命名设备",
             rssi: RSSI.intValue,
+            peakRSSI: peakRSSI,
+            peakAt: peakAt,
             serviceUUIDs: svcUUIDs,
             manufacturerHex: mfrHex,
             connectable: (advertisementData[CBAdvertisementDataIsConnectable]
                 as? NSNumber)?.boolValue ?? false,
-            lastSeen: Date(),
+            lastSeen: now,
             isTarget: svcUUIDs.contains {
                 CBUUID(string: $0) == Self.serviceUUID
             })
-        if let idx = devices.firstIndex(where: { $0.id == device.id }) {
-            devices[idx] = device
-        } else {
-            devices.append(device)
-        }
-        devices.sort { $0.rssi > $1.rssi }
+        // 只写内部缓存，列表发布节流到 0.5 秒一次；
+        // 下面已选车辆的判定路径仍按每帧实时处理，不节流。
+        deviceCache[device.id] = device
+        publishDevices()
         // 标识轮换认回：已选 UUID 没扫到、但广播特征对得上，
         // 就把新标识认作同一台车，标签/置顶不消失。
         // 特征全对（名字+仅广播/可连接+服务+厂商数据）直接认；
@@ -495,7 +544,7 @@ final class ProximityRadar: NSObject, ObservableObject,
         // 只认信号明显最强的那台（比同类第二名强 6dB 以上且不弱于 -78），
         // 避免把路人设备误认成车。
         if let sel = selectedID, peripheral.identifier != sel,
-           !devices.contains(where: { $0.id == sel && Date().timeIntervalSince($0.lastSeen) < 10 }),
+           !(deviceCache[sel].map { Date().timeIntervalSince($0.lastSeen) < 10 } ?? false),
            matchesSelectedFingerprint(device) {
             // 空特征（无服务无厂商数据）认回最容易误认别家
             // 设备：须同一候选持续扫到 3 秒以上才认，
@@ -596,7 +645,7 @@ final class ProximityRadar: NSObject, ObservableObject,
         // 真车在身边不会弱于 -65；-78 太松，在家打开软件
         // 全扫描时别家设备很容易过线被误认成车。
         guard d.rssi >= -65 else { return false }
-        let peers = devices.filter {
+        let peers = deviceCache.values.filter {
             $0.id != d.id && $0.name == d.name && $0.connectable == d.connectable
                 && $0.serviceUUIDs.isEmpty && $0.manufacturerHex.isEmpty
                 && Date().timeIntervalSince($0.lastSeen) < 10
@@ -641,9 +690,9 @@ final class ProximityRadar: NSObject, ObservableObject,
         staleTimer?.invalidate()
         staleTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             guard let self else { return }
-            // 设备列表清掉 30 秒没再扫到的，走远的设备自动消失好认车
-            let cutoff = Date().addingTimeInterval(-30)
-            self.devices.removeAll { $0.lastSeen < cutoff }
+            // 设备列表清掉 30 秒没再扫到的、峰值过期的回落，
+            // 走远的设备自动消失好认车（发布仍走节流入口）
+            self.publishDevices(force: true)
             // 省电抑制进出时段：进时段停扫，出时段恢复扫描
             let ps = ProximityPrefs.inPowerSaveNow
             if ps != self.wasPowerSave {
@@ -1113,6 +1162,40 @@ struct ProximityRadarPage: View {
                             .font(.footnote.bold()).foregroundColor(Theme.ink)
                     }
                     Divider()
+                    // 最强仅广播候选置顶：车广播稀疏时强帧一闪而过，
+                    // 按最近 60 秒峰值把最像车的那台顶出来方便标定；
+                    // 只提示不自动选，点它走现有确认框。
+                    Text("最强仅广播候选").font(.footnote.bold()).foregroundColor(Theme.ink)
+                    if let candidate = strongestBroadcastCandidate {
+                        Button { pendingDevice = candidate } label: {
+                            HStack(alignment: .top, spacing: 10) {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(candidate.name)
+                                        .font(.footnote.weight(.medium))
+                                        .foregroundColor(Theme.ink).lineLimit(1)
+                                    Text("仅广播 · 点它选为车辆（会先确认）")
+                                        .font(.caption2).foregroundColor(Theme.ink3)
+                                }
+                                Spacer()
+                                VStack(spacing: 1) {
+                                    Text("\(candidate.rssi)")
+                                        .font(.system(size: 17, weight: .semibold, design: .rounded))
+                                        .foregroundColor(Double(candidate.peakRSSI) >= radar.nearThreshold ? Theme.mint : Theme.ink2)
+                                    Text(candidate.peakRSSI > candidate.rssi
+                                         ? "dBm · 峰值 \(candidate.peakRSSI)" : "dBm")
+                                        .font(.caption2).foregroundColor(Theme.ink3)
+                                }
+                            }
+                            .padding(.vertical, 8).padding(.horizontal, 10)
+                            .background(Theme.tile)
+                            .cornerRadius(10)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    } else {
+                        Text("暂无仅广播候选。站到车旁等几秒，车广播出现后这里会顶出最强的那台。")
+                            .font(.caption).foregroundColor(Theme.ink3)
+                    }
                     // 已选车辆置顶锁定：不管信号多弱/扫没扫到都占第一行，
                     // 周围设备再多也不会把它挤到下面找不到（Yard 2026-12-30）
                     if radar.selectedID != nil {
@@ -1363,6 +1446,17 @@ struct ProximityRadarPage: View {
         return d
     }
 
+    /// 最强仅广播候选：仅广播设备里最近 60 秒峰值最强的那台
+    /// （已选车辆不算候选），只提示不自动选中
+    private var strongestBroadcastCandidate: RadarDevice? {
+        radar.devices
+            .filter { !$0.connectable && $0.id != radar.selectedID }
+            .max {
+                if $0.peakRSSI != $1.peakRSSI { return $0.peakRSSI < $1.peakRSSI }
+                return $0.rssi < $1.rssi
+            }
+    }
+
     /// 除已选车辆外的其余设备（已选只在置顶出现，不重复）
     private var otherDevices: [RadarDevice] {
         radar.devices.filter { $0.id != radar.selectedID }
@@ -1453,7 +1547,9 @@ struct ProximityRadarPage: View {
                     Text("\(device.rssi)")
                         .font(.system(size: 17, weight: .semibold, design: .rounded))
                         .foregroundColor(Double(device.rssi) >= radar.nearThreshold ? Theme.mint : Theme.ink2)
-                    Text("dBm").font(.caption2).foregroundColor(Theme.ink3)
+                    Text(device.peakRSSI > device.rssi
+                         ? "dBm · 峰值 \(device.peakRSSI)" : "dBm")
+                        .font(.caption2).foregroundColor(Theme.ink3)
                 }
             }
             .padding(.vertical, 8).padding(.horizontal, 10)
