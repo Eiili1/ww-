@@ -56,7 +56,7 @@ enum ProximityPrefs {
         get { UserDefaults.standard.bool(forKey: "proximityRadarOn") }
         set { UserDefaults.standard.set(newValue, forKey: "proximityRadarOn") }
     }
-    /// 靠近自动云端解锁（默认关 = 只发通知一键解锁）
+    /// 靠近自动云端解锁（雷达降级：新装默认关，已设置过的不强改；关 = 只发通知一键解锁）
     static var autoUnlock: Bool {
         get { UserDefaults.standard.bool(forKey: "proximityAutoUnlock") }
         set { UserDefaults.standard.set(newValue, forKey: "proximityAutoUnlock") }
@@ -66,7 +66,7 @@ enum ProximityPrefs {
         get { UserDefaults.standard.bool(forKey: "proximityFarNotify") }
         set { UserDefaults.standard.set(newValue, forKey: "proximityFarNotify") }
     }
-    /// 远离自动云端上锁（默认关 = 只发通知；开启后走远直接上锁，
+    /// 远离自动云端上锁（雷达降级：新装默认关，已设置过的不强改；关 = 只发通知，开启后走远直接上锁，
     /// 不用点通知，成功震动提示）
     static var autoLock: Bool {
         get { UserDefaults.standard.bool(forKey: "proximityAutoLock") }
@@ -1201,15 +1201,15 @@ struct ProximityRadarPage: View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 16) {
                 Text("靠近雷达").font(.title2.bold()).foregroundColor(Theme.ink)
-                Text("后台扫描车辆蓝牙广播估距离，靠近时提醒或自动解锁。这是试运行功能，不是官方蓝牙钥匙：不连车、不读钥匙，解锁仍走云端，车休眠时照样要等唤醒。")
+                Text("补位实验功能：官方蓝牙钥匙是主力，靠近解锁、走远上锁先靠它。雷达只作走远提醒和补位，后台扫描车辆蓝牙广播估距离。靠近解锁受车辆信号标识轮换影响，不保证每次成功，不建议当主力用。不是官方蓝牙钥匙：不连车、不读钥匙，解锁仍走云端，车休眠时照样要等唤醒。")
                     .font(.footnote).foregroundColor(Theme.ink2)
 
                 // 三步引导：第一次用照着做，不用研究（Yard 2026-12-30）
                 VStack(alignment: .leading, spacing: 10) {
                     Text("第一次用，照这三步").font(.headline).foregroundColor(Theme.ink)
                     stepRow(1, "站到车旁选车", "站车旁点信号最强、写着「仅广播」的那台。不要选带名字「可连接」的，那是钥匙连接用的。找不到强仅广播时，先点一次解锁把车唤醒再看。", done: radar.selectedID != nil)
-                    stepRow(2, "打开开关", "官方钥匙正常就不用开自动解锁；官方经常走到车边没反应的再开，W 只在车还锁着时补发解锁，已解锁不发、不打架。", done: radarOn)
-                    stepRow(3, "走开再回来测", "锁车走开十来米，再走回车旁，看会不会自动解锁；走远会不会提醒或自动上锁。", done: false)
+                    stepRow(2, "打开开关", "官方钥匙是主力，自动解锁和远离自动上锁默认关、不用开。想试走远提醒的，开「靠近雷达」和「远离提醒上锁」就行。", done: radarOn)
+                    stepRow(3, "走开测提醒", "锁车走开十来米，看走远提醒到不到。靠近自动解锁是实验补位，受信号标识轮换影响，不保证每次成功。", done: false)
                     Button("重看设置指引") { showRadarGuide = true }
                         .font(.footnote).foregroundColor(Theme.mint)
                 }.card()
@@ -1225,7 +1225,7 @@ struct ProximityRadarPage: View {
                                 }))
                     Divider().padding(.leading, 16)
                     switchRow(title: "靠近自动解锁",
-                              note: autoUnlock ? "已开 · 靠近直接云端解锁" : "已关 · 靠近只发通知，点一下解锁",
+                              note: autoUnlock ? "已开 · 实验补位，不保证每次成功" : "已关 · 默认关，官方钥匙是主力",
                               isOn: Binding(
                                 get: { autoUnlock },
                                 set: { on in
@@ -1242,7 +1242,7 @@ struct ProximityRadarPage: View {
                         .opacity(radarOn ? 1 : 0.5)
                     Divider().padding(.leading, 16)
                     switchRow(title: "远离自动上锁",
-                              note: autoLock ? "已开 · 在范围内保持未锁，离开范围直接上锁" : "已关 · 走远只提醒，不自己上锁",
+                              note: autoLock ? "已开 · 离开范围直接上锁" : "已关 · 默认关，走远只提醒",
                               isOn: Binding(
                                 get: { autoLock },
                                 set: { on in
@@ -1458,7 +1458,7 @@ struct ProximityRadarPage: View {
             Button("取消", role: .cancel) {}
             Button("知道了，开启") { radarOn = true; radar.setEnabled(true) }
         } message: {
-            Text("原理：软件在后台扫描车辆的蓝牙广播，用信号强弱粗估你和车的距离，判定靠近后发通知（或按你选的自动解锁）。\n\n需要的权限：蓝牙（扫描车辆广播）、定位「始终」（保证后台判定可靠，只申请权限不持续定位）、通知（靠近提醒和一键解锁）。\n\n耗电：后台蓝牙扫描由系统统一调度，耗电接近官方软件水平，但多少会多耗一点；不要上滑杀掉软件，杀了后台判定就停了。\n\n限制：这不是官方蓝牙钥匙，解锁仍走云端，车休眠时要等唤醒；iOS 后台扫描会被系统节流，靠近判定可能延迟几秒到几十秒；信号受口袋和人体遮挡影响，可能误判。默认关，自己决定开不开。")
+            Text("原理：软件在后台扫描车辆的蓝牙广播，用信号强弱粗估你和车的距离，判定靠近后发通知（或按你选的自动解锁）。\n\n需要的权限：蓝牙（扫描车辆广播）、定位「始终」（保证后台判定可靠，只申请权限不持续定位）、通知（靠近提醒和一键解锁）。\n\n耗电：后台蓝牙扫描由系统统一调度，耗电接近官方软件水平，但多少会多耗一点；不要上滑杀掉软件，杀了后台判定就停了。\n\n限制：官方蓝牙钥匙是主力，雷达只是走远提醒/补位实验。这不是官方蓝牙钥匙，解锁仍走云端，车休眠时要等唤醒；iOS 后台扫描会被系统节流，靠近判定可能延迟；车辆信号标识会轮换，靠近解锁不保证每次成功。默认关，自己决定开不开。")
         }
         .alert("取消标定？", isPresented: $showCancelSelectConfirm) {
             Button("不取消", role: .cancel) {}
@@ -1489,7 +1489,7 @@ struct ProximityRadarPage: View {
             Button("取消", role: .cancel) {}
             Button("知道了，开启") { autoUnlock = true }
         } message: {
-            Text("开启后，判定你靠近车辆就直接发云端解锁指令，不用点通知。\n\n风险：信号判定是粗估，隔墙、楼上楼下、车停在窗外都可能误判靠近，把车自动解锁；解锁后没人上车，车会一直保持解锁状态，直到你手动上锁或开远离提醒。\n\n建议：先用默认的「通知一键解锁」跑几天，确认判定准了再开自动。")
+            Text("开启后，判定你靠近车辆就直接发云端解锁指令，不用点通知。\n\n风险：信号判定是粗估，隔墙、楼上楼下、车停在窗外都可能误判靠近，把车自动解锁；解锁后没人上车，车会一直保持解锁状态，直到你手动上锁或开远离提醒。\n\n实测靠近解锁受车辆信号标识轮换影响，不保证每次成功，官方钥匙正常就不建议开。")
         }
     }
 

@@ -184,16 +184,16 @@ struct RadarFirstGuideView: View {
         ("1", "站到车旁选车",
          "站车旁点信号最强、写着「仅广播」的那台。不要选带名字「可连接」的，那是钥匙连接用的。找不到强仅广播时，先点一次解锁把车唤醒再看候选。车友第一次装也要自己选一次，每台车广播不一样。"),
         ("2", "打开开关",
-         "先开「靠近雷达」。官方钥匙正常就不用开自动解锁；官方经常走到车边没反应的再开「靠近自动解锁」，W 只在车还锁着时补发解锁，已解锁不发、不打架。不开自动解锁时靠近只发通知，点一下才解锁，更稳妥。"),
+         "官方蓝牙钥匙是主力，自动解锁和远离自动上锁默认关、不用开。想试走远提醒的，先开「靠近雷达」和「远离提醒上锁」就行。靠近自动解锁只是实验补位，不保证每次成功。"),
         ("3", "走开再回来测",
-         "锁车走开十来米，再走回车旁，看会不会自动解锁；走远看会不会提醒上锁。灵敏度默认「中」，隔墙误解锁就调「近」，车尾解不开就调「远」。"),
+         "锁车走开十来米，看走远提醒到不到。靠近解锁受车辆信号标识轮换影响，不保证每次成功，别当主力依赖。"),
     ]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("靠近雷达设置指引")
                 .font(.system(size: 26, weight: .bold)).foregroundColor(Theme.ink)
-            Text("第一次用照这三步设置，不用研究。先说清：这不是官方蓝牙钥匙，不连车、不读钥匙，解锁仍走云端，车休眠时要等唤醒，慢几秒正常。")
+            Text("第一次用照这三步设置，不用研究。先说清：官方蓝牙钥匙是主力，雷达只是走远提醒/补位实验。不是官方蓝牙钥匙，不连车、不读钥匙，解锁仍走云端，车休眠时要等唤醒。")
                 .font(.subheadline).foregroundColor(Theme.ink2)
                 .fixedSize(horizontal: false, vertical: true)
             ScrollView(showsIndicators: false) {
@@ -216,7 +216,7 @@ struct RadarFirstGuideView: View {
                         .padding(14)
                         .liquidGlass(cornerRadius: 16)
                     }
-                    Text("权限：蓝牙要开，定位要选「始终」，通知要允许。不要上滑杀掉软件，杀了后台判定就停了。自动解锁有隔墙误判风险，先用通知解锁跑几天，准了再开自动。")
+                    Text("权限：蓝牙要开，定位要选「始终」，通知要允许。不要上滑杀掉软件，杀了后台判定就停了。自动解锁默认关，有隔墙误判风险且不保证每次成功，官方钥匙正常就不建议开。")
                         .font(.footnote).foregroundColor(Theme.ink3)
                         .fixedSize(horizontal: false, vertical: true)
                 }
