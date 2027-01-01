@@ -4,6 +4,7 @@ import WidgetKit
 import CoreLocation
 import MapKit
 import Charts
+import PhotosUI
 
 /// 坐标转换：车端上报原始 GPS（WGS-84）；官方/车机走高德 GCJ-02，
 /// 苹果中国区地图瓦片与逆地理同样是 GCJ-02 口径且 MapKit 不自动转换，
@@ -921,6 +922,10 @@ struct VehiclePage: View {
     // make 把视图挂回来（v1.5.128 修实机录屏问题）
     @State private var garageSceneEpoch = 0
     @State private var garageDriveIn = false // 进页开出动画
+    @State private var garageShowPhotoPicker = false
+    @State private var garagePickerItem: PhotosPickerItem?
+    @State private var garagePhotoImage: UIImage?
+    @State private var garagePhotoVersion = 0
     @State private var lockChoice = false  // 锁状态过期时明确选锁/解锁
     @State private var trunkChoice = false  // 后备箱云端无状态字段，明确选开/关不取反
     @State private var confirmAnchor = ""  // 确认弹窗锚哪个按钮 lock/window/trunk
@@ -1807,6 +1812,29 @@ extension VehiclePage {
         .refreshable { await state.refresh(silent: true, quietFail: true, manual: true) }
         .background(Color(red: 0.043, green: 0.047, blue: 0.063).ignoresSafeArea())
         .environment(\.colorScheme, .dark)
+        .onAppear {
+            if garagePhotoImage == nil { garagePhotoImage = PhotoWrapStore.load() }
+            if garageWrapIndex == WrapPattern.photoId && garagePhotoImage == nil {
+                garageWrapIndex = 0
+            }
+        }
+        .photosPicker(isPresented: $garageShowPhotoPicker,
+                      selection: $garagePickerItem, matching: .images)
+        .onChange(of: garagePickerItem) { _, item in
+            guard let item else { return }
+            Task {
+                guard let data = try? await item.loadTransferable(type: Data.self),
+                      let img = UIImage(data: data),
+                      let saved = PhotoWrapStore.save(img)
+                else { return }
+                await MainActor.run {
+                    garagePhotoImage = saved
+                    garagePhotoVersion += 1
+                    garageWrapIndex = WrapPattern.photoId
+                    garagePickerItem = nil
+                }
+            }
+        }
     }
 
     private var garageHeader: some View {
@@ -1818,6 +1846,8 @@ extension VehiclePage {
             Text("GARAGE").font(.caption.weight(.semibold))
                 .foregroundColor(.white.opacity(0.55))
             Spacer()
+            VStack(alignment: .trailing, spacing: 8) {
+            HStack(spacing: 8) {
             Button { homeStyle = 0 } label: {
                 Image(systemName: "rectangle.grid.2x2")
                     .font(.system(size: 15, weight: .semibold))
@@ -1841,6 +1871,17 @@ extension VehiclePage {
                     .foregroundColor(.white)
             }.disabled(state.busy || state.manualRefreshing)
             .accessibilityLabel(state.manualRefreshing ? "正在刷新" : "刷新车况")
+            }
+            // 刷新按钮下方 3D 车模入口（Yard 指定位置）
+            NavigationLink { Car3DPage() } label: {
+                Image(systemName: "cube.fill")
+                    .font(.system(size: 15, weight: .semibold))
+                    .frame(width: 36, height: 36)
+                    .background(Color.white.opacity(0.10), in: Circle())
+                    .foregroundColor(.white)
+            }
+            .accessibilityLabel("进入3D车模")
+            }
         }
     }
 
@@ -2194,14 +2235,6 @@ extension VehiclePage {
                 .background(Color.white.opacity(0.10),
                             in: RoundedRectangle(cornerRadius: 8))
                 Spacer()
-                NavigationLink { Car3DPage() } label: {
-                    HStack(spacing: 2) {
-                        Text("彩绘").font(.footnote.weight(.semibold))
-                        Image(systemName: "chevron.right")
-                            .font(.caption2.weight(.bold))
-                    }
-                    .foregroundColor(garageYellow)
-                }.buttonStyle(.plain)
             }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
@@ -2209,6 +2242,7 @@ extension VehiclePage {
                             id: \.element) { idx, wrapId in
                         garageWrapCard(index: idx, wrapId: wrapId)
                     }
+                    garageCustomWrapCard
                 }
                 .padding(.vertical, 2)
             }
@@ -2272,6 +2306,53 @@ extension VehiclePage {
         }.buttonStyle(.plain)
     }
 
+    /// 涂装排最后一张「自定义」：点选相册图片作车衣贴图，
+    /// 复用 3D 页 PhotoWrapStore 与 photoId 通道，两边同步
+    private var garageCustomWrapCard: some View {
+        let selected = WrapPattern.effectiveId(garageWrapIndex) == WrapPattern.photoId
+        let cardW = (UIScreen.main.bounds.width - 32 - 30) / 4.8
+        return Button { garageShowPhotoPicker = true } label: {
+            VStack(alignment: .leading, spacing: 0) {
+                ZStack {
+                    (selected ? garageYellow : Color(red: 0.16, green: 0.17, blue: 0.20))
+                    if let garagePhotoImage {
+                        Image(uiImage: garagePhotoImage)
+                            .resizable().scaledToFill()
+                            .frame(width: cardW - 6, height: cardW * 0.78 - 8)
+                            .clipped()
+                            .padding(.horizontal, 4).padding(.top, 4)
+                    } else {
+                        Image(systemName: "photo.badge.plus")
+                            .font(.system(size: 22, weight: .semibold))
+                            .foregroundColor(.white.opacity(0.75))
+                    }
+                }
+                .frame(width: cardW, height: cardW * 0.78)
+                .clipped()
+                HStack(spacing: 5) {
+                    Text("自定义")
+                        .font(.caption2.weight(.semibold))
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                        .fixedSize(horizontal: true, vertical: false)
+                    Spacer(minLength: 0)
+                    if selected {
+                        Image(systemName: "checkmark")
+                            .font(.caption.weight(.heavy))
+                    }
+                }
+                .foregroundColor(selected ? .black : .white)
+                .padding(.horizontal, 7).padding(.vertical, 6)
+                .frame(width: cardW, alignment: .leading)
+                .background(selected ? Color.white : Color(red: 0.13, green: 0.14, blue: 0.17))
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 4))
+            .overlay(RoundedRectangle(cornerRadius: 4)
+                .stroke(selected ? garageYellow : Color.white.opacity(0.14),
+                        lineWidth: selected ? 2 : 1))
+        }.buttonStyle(.plain)
+        .accessibilityLabel("自定义涂装，选相册图片")
+    }
+
     private func garageSceneConfig(_ car: CarState) -> CarSceneConfig {
         var parts = [Bool](repeating: false, count: 9)
         for i in 0..<4 where car.doorOpen[i] == true { parts[i] = true }
@@ -2284,7 +2365,7 @@ extension VehiclePage {
             lightEnvOn: garageLightEnvOn, lightsOn: garageLightsOn,
             bgMode: garageBgMode,
             wrapIndex: WrapPattern.effectiveId(garageWrapIndex),
-            photoVersion: 0, mode: .viewControl,
+            photoVersion: garagePhotoVersion, mode: .viewControl,
             brushIndex: 0, brushSize: 8, sticker: nil,
             locked: car.locked ?? true,
             charging: car.charging ?? false,
@@ -5881,6 +5962,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.5.147", "2027-01-01", "车库页三处调整。车身涂装排最后一张改成自定义卡：点一下选相册图片，直接贴到车模上作车衣，和3D页相册图同一份、两边同步，选过的图卡片上能看到。涂装行右上彩绘入口删掉，不再重复。顶部刷新按钮下方加3D车模入口，点进3D页。待实机确认。"),
         ("v1.5.146", "2027-01-01", "车库页三处修正。开出动画照 Yard 的图改：车从右后方远处小车慢慢开上来，放大到默认大小位置停住，约两秒半；底部镜像倒影去掉（透座椅不好看），只留实接触阴影贴地；左上续航数字和电量百分比换硬朗斜体运动字，不再圆润。待实机确认。"),
         ("v1.5.145", "2027-01-01", "车库页快捷排删掉充电口。远程开/关充电口控制不了，留着只能弹说明，还和分类行充电入口重复。快捷排只剩车门、后备箱、寻车、空调四等分，竖线分隔；看充电只走分类行充电。待实机确认。"),
         ("v1.5.144", "2027-01-01", "修车库页快捷按钮三处。充电口点按不再跳充电页面：远程开/关充电口指令还没核实，改弹明确说明，不假装能控、不猜指令，弹窗里留充电页入口。后备箱弹窗改深色实底白字，毛玻璃浅底灰字看不清的问题没了。空调点按进空调设置页面，不再直接开空调。待实机确认。"),
