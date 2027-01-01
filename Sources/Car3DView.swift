@@ -1527,14 +1527,10 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     private var panMoved = false
     private var windowSwipeFired = false
     private var pinchStartDistance: Float = 11
-    // 车库主页个人锁定视角：大小(distance)、位置(双指拖动
-    // 偏移，单位 pt)、朝向(yaw/pitch)。长按车模保存到本机，
-    // 之后每次进车库页/点复位都按锁定值显示，每人可调自己的。
-    private var garageOffsetX: Float = 0
-    private var garageOffsetY: Float = 0
-    private var moveStartOffsetX: Float = 0
-    private var moveStartOffsetY: Float = 0
-    private var moveStartPoint: CGPoint = .zero
+    // 车库主页个人锁定视角：只锁大小(distance)和朝向
+    // (yaw/pitch)，位置固定不动（v1.5.162 取消双指拖动挪
+    // 位置，Yard 实测不好用）。长按车模保存到本机，之后
+    // 每次进车库页/点复位都按锁定值显示，每人可调自己的。
 
     func setup(view: SCNView) {
         self.view = view
@@ -1597,16 +1593,14 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             view.addGestureRecognizer(tap)
             view.addGestureRecognizer(doubleTap)
         }
-        if !(view.gestureRecognizers ?? []).contains(where: { $0.name == "wcar.movePan" }) {
-            // 双指拖动挪车模位置（单指仍是旋转、双指捏合仍是缩放）
-            let movePan = UIPanGestureRecognizer(
-                target: self, action: #selector(handleMovePan))
-            movePan.name = "wcar.movePan"
-            movePan.minimumNumberOfTouches = 2
-            movePan.maximumNumberOfTouches = 2
-            movePan.delegate = self
-            view.addGestureRecognizer(movePan)
-            // 长按锁定当前大小/位置/朝向（只在车库主页生效）
+        // v1.5.162：位置固定，取消双指拖动挪位置；旧版已装到
+        // 共用 SCNView 上的 movePan 手势要主动摘掉，不然双指
+        // 拖动还会触发已删的 handler。
+        for g in view.gestureRecognizers ?? [] where g.name == "wcar.movePan" {
+            view.removeGestureRecognizer(g)
+        }
+        if !(view.gestureRecognizers ?? []).contains(where: { $0.name == "wcar.longPress" }) {
+            // 长按锁定当前大小/朝向（只在车库主页生效，位置固定）
             let longPress = UILongPressGestureRecognizer(
                 target: self, action: #selector(handleLongPress))
             longPress.name = "wcar.longPress"
@@ -1620,7 +1614,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                            shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
         // 拖动旋转与双指缩放可同时进行；点按仍等双击失败
-        let names: Set<String?> = ["wcar.pan", "wcar.pinch", "wcar.movePan"]
+        let names: Set<String?> = ["wcar.pan", "wcar.pinch"]
         return names.contains(gestureRecognizer.name) && names.contains(other.name)
     }
 
@@ -2543,20 +2537,11 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         // 面板展开时注视点下移（车在画面里上移）+ 等效距离拉远
         // （车缩小），整车落在面板上方的空区，不被面板挡住；
         // 收起恢复原注视点/距离。底部标签栏不动。
-        var target = SCNVector3(0, panelExpanded ? -0.85 : 0.62, 0)
+        // 注视点固定：车库车模位置固定在画面里（SwiftUI 层
+        // offset 定死），只调大小和角度，不再挪位置。
+        let target = SCNVector3(0, panelExpanded ? -0.85 : 0.62, 0)
         let dist = distance * (panelExpanded ? 1.22 : 1)
         let cp = cos(pitch)
-        if garageFraming, garageOffsetX != 0 || garageOffsetY != 0 {
-            // 位置偏移：注视点反向挪，车模在画面里正向挪，
-            // 地面/倒影/阴影一起动不脱节。pt→世界单位按距离换算。
-            let k = dist * 0.0022
-            let right = SCNVector3(cos(yaw), 0, -sin(yaw))
-            let up = SCNVector3(-sin(pitch) * sin(yaw), cp,
-                                -sin(pitch) * cos(yaw))
-            target.x += -right.x * garageOffsetX * k + up.x * garageOffsetY * k
-            target.y += up.y * garageOffsetY * k
-            target.z += -right.z * garageOffsetX * k + up.z * garageOffsetY * k
-        }
         let pos = SCNVector3(
             target.x + dist * cp * sin(yaw),
             target.y + dist * sin(pitch),
@@ -2658,27 +2643,6 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         }
     }
 
-    @objc private func handleMovePan(_ gesture: UIPanGestureRecognizer) {
-        guard garageFraming, config?.mode == .viewControl,
-              let view else { return }
-        let point = gesture.location(in: view)
-        switch gesture.state {
-        case .began:
-            moveStartOffsetX = garageOffsetX
-            moveStartOffsetY = garageOffsetY
-            moveStartPoint = point
-            yawVel = 0
-        case .changed:
-            garageOffsetX = min(160, max(-160, moveStartOffsetX
-                + Float(point.x - moveStartPoint.x)))
-            garageOffsetY = min(160, max(-160, moveStartOffsetY
-                + Float(point.y - moveStartPoint.y)))
-            updateCamera()
-        default:
-            break
-        }
-    }
-
     @objc private func handleLongPress(_ gesture: UILongPressGestureRecognizer) {
         guard gesture.state == .began, garageFraming,
               config?.mode == .viewControl else { return }
@@ -2688,34 +2652,30 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         d.set(Double(yaw), forKey: "garage.lockedYaw.v1")
         d.set(Double(pitch), forKey: "garage.lockedPitch.v1")
         d.set(Double(distance), forKey: "garage.lockedDistance.v1")
-        d.set(Double(garageOffsetX), forKey: "garage.lockedOffsetX.v1")
-        d.set(Double(garageOffsetY), forKey: "garage.lockedOffsetY.v1")
+        // 旧版锁过的位置偏移作废清掉，位置从此固定
+        d.removeObject(forKey: "garage.lockedOffsetX.v1")
+        d.removeObject(forKey: "garage.lockedOffsetY.v1")
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         callbacks.onGarageViewLocked()
     }
 
-    /// 车库默认视角：长按锁定过就按锁定的大小/位置/朝向，
-    /// 没锁定按出厂默认。进车库页、点复位、双击都走这里。
+    /// 车库默认视角：长按锁定过就按锁定的大小/朝向，
+    /// 没锁定按出厂默认；位置固定不动。进车库页、点复位、
+    /// 双击都走这里。旧版锁的位置偏移忽略不用。
     private func applyGarageDefaultView() {
         let d = UserDefaults.standard
         if d.bool(forKey: "garage.lockedView.v1") {
             let y = Float(d.double(forKey: "garage.lockedYaw.v1"))
             let p = Float(d.double(forKey: "garage.lockedPitch.v1"))
             let dist = Float(d.double(forKey: "garage.lockedDistance.v1"))
-            let ox = Float(d.double(forKey: "garage.lockedOffsetX.v1"))
-            let oy = Float(d.double(forKey: "garage.lockedOffsetY.v1"))
-            if y.isFinite, p.isFinite, dist.isFinite,
-               ox.isFinite, oy.isFinite, dist > 0 {
+            if y.isFinite, p.isFinite, dist.isFinite, dist > 0 {
                 yaw = y
                 pitch = min(0.22, max(-0.02, p))
                 distance = min(16, max(2.6, dist))
-                garageOffsetX = min(160, max(-160, ox))
-                garageOffsetY = min(160, max(-160, oy))
                 return
             }
         }
         yaw = Float.pi - 0.45; pitch = 0.12; distance = 9.4
-        garageOffsetX = 0; garageOffsetY = 0
     }
 
     @objc private func handleDoubleTap() {

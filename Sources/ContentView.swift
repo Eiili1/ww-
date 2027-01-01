@@ -7,18 +7,21 @@ import Charts
 import PhotosUI
 import AVFoundation
 
-/// 界面机械音效（v1.5.160）：不用系统提示音，现场合成短促的
-/// 金属咔哒/拨杆开关声——噪声瞬态 + 高频共振衰减，像实体按键
-/// 按下再弹回。走 ambient 音频会话，跟随手机静音、与音乐混播。
+/// 界面机械音效（v1.5.162 调小换清脆）：不用系统提示音，
+/// 现场合成短促清脆的金属开关咔哒——高频共振为主、噪声
+/// 只打一个极短的头，音量压到上一版约三分之一，不吵。
+/// 走 ambient 音频会话，跟随手机静音、与音乐混播。
 enum UiSound {
     private static let engine = AVAudioEngine()
     private static let player = AVAudioPlayerNode()
     private static var ready = false
     private static let lock = NSLock()
 
-    static func click() { play(downHz: 2600, upHz: 3400, gap: 0.028, gain: 0.50) }
-    static func toggle() { play(downHz: 1900, upHz: 2700, gap: 0.042, gain: 0.58) }
-    static func page() { play(downHz: 1200, upHz: 1800, gap: 0.055, gain: 0.62) }
+    // 音量整体压小（上一版太吵）：gain 约为 v1.5.160 的三分之一；
+    // 频率抬高、间隔缩短，听感更清脆利落，像小金属拨杆。
+    static func click() { play(downHz: 3400, upHz: 4600, gap: 0.022, gain: 0.16) }
+    static func toggle() { play(downHz: 2600, upHz: 3600, gap: 0.032, gain: 0.18) }
+    static func page() { play(downHz: 1800, upHz: 2500, gap: 0.040, gain: 0.20) }
 
     private static func play(downHz: Double, upHz: Double, gap: Double, gain: Float) {
         lock.lock()
@@ -35,9 +38,10 @@ enum UiSound {
         if !engine.isRunning { try? engine.start() }
         guard engine.isRunning else { return }
 
-        // 两段咔哒：按下（低一点）+ 弹回（高一点），每段都是
-        // 高通噪声的瞬态打头、金属共振快速衰减，合成为实体开关感。
-        let duration = gap + 0.09
+        // 两段咔哒：按下（低一点）+ 弹回（高一点、更轻）。
+        // 每段以高频金属共振为主快速衰减，噪声只留极短一瞬
+        // 打头定「咔」的起音，不再是哗啦啦的噪声主体。
+        let duration = gap + 0.055
         let frames = AVAudioFrameCount(duration * sampleRate)
         guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames),
               let channel = buffer.floatChannelData?[0] else { return }
@@ -47,17 +51,19 @@ enum UiSound {
         for i in 0..<Int(frames) {
             let t = Double(i) / sampleRate
             var sample: Float = 0
-            for (start, hz, level) in [(0.0, downHz, Float(1.0)), (gap, upHz, Float(0.75))] {
+            for (start, hz, level) in [(0.0, downHz, Float(1.0)), (gap, upHz, Float(0.55))] {
                 let lt = t - start
-                guard lt >= 0, lt < 0.09 else { continue }
+                guard lt >= 0, lt < 0.055 else { continue }
                 seed = seed &* 1664525 &+ 1013904223
                 let noise = Float(Int32(bitPattern: seed)) / Float(Int32.max)
-                let hp = noise - lastNoise * 0.72   // 粗高通，去掉闷感
+                let hp = noise - lastNoise * 0.85   // 高通更狠，只留脆边
                 lastNoise = noise
-                let transient = hp * Float(exp(-lt * 260)) * 0.85
-                let ring = Float(sin(2 * Double.pi * hz * lt) * exp(-lt * 95)
-                                 + 0.45 * sin(2 * Double.pi * hz * 1.51 * lt) * exp(-lt * 140))
-                sample += level * (transient + ring * 0.38)
+                // 噪声瞬态大幅压低、衰减加快：只定起音，不吵
+                let transient = hp * Float(exp(-lt * 520)) * 0.30
+                // 金属共振作主体：基频 + 一点高次泛音，衰减快而干净
+                let ring = Float(sin(2 * Double.pi * hz * lt) * exp(-lt * 170)
+                                 + 0.30 * sin(2 * Double.pi * hz * 2.76 * lt) * exp(-lt * 260))
+                sample += level * (transient + ring * 0.55)
             }
             channel[i] = max(-1, min(1, sample * gain))
         }
@@ -1977,7 +1983,7 @@ extension VehiclePage {
                          onGarageViewLocked: {
                              UiSound.click()
                              state.showTransientStatus(
-                                 "视角已锁定，下次打开按这个大小位置角度显示")
+                                 "视角已锁定，下次打开按这个大小角度显示")
                          })
                 .frame(maxWidth: .infinity)
                 .frame(height: garageSceneHeight)
@@ -6032,6 +6038,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.5.162", "2027-01-01", "车模位置固定、按键音调小。问题：双指按住能把车模拖着跑，位置不固定不好用；按键音太大、吵，不够机械清脆。改法：取消双指拖动挪位置，车模位置固定在画面里，只留单指拖动转角度、双指捏合调大小，调好长按锁定大小和角度，下次打开、点复位都按锁定的显示，旧版锁过的位置作废。按键音音量压到约三分之一，换成更短更清脆的金属开关咔哒声，仍跟随手机静音。待实机确认：双指拖动不再挪车模、长按锁定大小角度生效、按键音不吵且有机械感。"),
         ("v1.5.161", "2027-01-01", "T5涂装卡换T5车模。问题：切到T5后车库页下面一排涂装卡还是S5车图，和上面的T5车模对不上。改法：用T5七种彩绘截图抠出T5车身图（原车漆、幻彩渐变、赛道条纹、丛林迷彩、星空、火焰、极光波纹），切T5显示T5卡、切S5显示S5卡。待实机确认：T5涂装卡车图对、边缘干净。"),
         ("v1.5.160", "2027-01-01", "音效换机械感。问题：上一版系统音效难听，像提示音不像按键。改法：不用系统声音，改成合成的机械咔哒声——按下一下、弹回一下，像实体拨杆开关；点击、切换、页面三种深浅不同，仍跟随手机静音。待实机确认手感和音量。"),
         ("v1.5.159", "2027-01-01", "车库车模可以自己调、长按锁定。问题：默认大小位置角度不合每个人喜好。改法：单指拖动转角度、双指捏合调大小、双指拖动挪位置，调好后长按车模锁定，震一下并提示已锁定；之后每次打开车库页、点复位都按锁定的样子显示，再长按一次可更新锁定。背景切换改只点涂装行右上背景按钮。另外删掉右侧3D按钮，和分类行外观内饰重复，进3D只走外观内饰。待实机确认：长按锁定后重开软件仍是锁定样子、双指挪位置不和缩放打架。"),
