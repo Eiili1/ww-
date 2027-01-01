@@ -1371,6 +1371,10 @@ struct CarSceneView: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: SCNView, context: Context) {
+        // 共用 SCNView：被导航盖住的页面仍会刷新 apply，
+        // framing 来回切换会把 3D 页旋转扯回默认。只让
+        // 在窗口里的页面套用配置，转到哪停哪。
+        guard uiView.window != nil else { return }
         context.coordinator.apply(config, callbacks: callbacks)
     }
 
@@ -1702,19 +1706,18 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         guard on != garageLightingOn else { return }
         garageLightingOn = on
         for n in [garageRimLight, garageStripLight] {
-            n.isHidden = !on
+            n.isHidden = true // 车库光影对齐3D页，不额外打光染色
         }
         garageRedLight.isHidden = true // 红光晕去掉，不染车身
         if let cam = cameraNode.camera {
-            cam.exposureOffset = CGFloat(log2(on ? 0.80 : 0.98))
-            cam.bloomIntensity = on ? 0.22 : 0
+            cam.exposureOffset = CGFloat(log2(0.98))
+            cam.bloomIntensity = 0
             cam.bloomThreshold = 0.82
-            cam.vignettingIntensity = on ? 0.32 : 0
+            cam.vignettingIntensity = 0
             cam.vignettingPower = 0.6
         }
         if on {
-            scene.lightingEnvironment.contents = Self.garageEnvImage()
-            scene.lightingEnvironment.intensity = 0.95
+            lastLightEnv = -999 // 环境图走3D页同一光影档
         } else {
             garageMirrorNode?.removeFromParentNode()
             garageMirrorNode = nil
@@ -1729,9 +1732,9 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         guard garageFraming, garageMirrorNode == nil,
               !carNode.childNodes.isEmpty else { return }
         let mirror = carNode.clone()
-        mirror.scale = SCNVector3(1, -0.45, 1)
+        mirror.scale = SCNVector3(1, -0.32, 1)
         mirror.position = SCNVector3(0, 0.015, 0)
-        mirror.opacity = 0.08
+        mirror.opacity = 0.035
         mirror.renderingOrder = -8
         mirror.enumerateChildNodes { node, _ in
             node.renderingOrder = -8
@@ -2102,11 +2105,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         // 光影环境开关：关（或五段充电光影开）时主/补光回中性白、
         // 环境反射压低，只留基础照明，不带三档光影色温
         let envKey = cfg.lightEnvOn ? cfg.lightEnvIndex : -2
-        if garageFraming {
-            // 车库环境图由 applyGarageLighting 管，不被光影档覆盖；
-            // 离开车库时 lastLightEnv=-999 强制重套恢复
-            lastLightEnv = envKey
-        } else if envKey != lastLightEnv {
+        if envKey != lastLightEnv {
             lastLightEnv = envKey
             if cfg.lightEnvOn {
                 applyLightEnv(StudioLightEnv(rawValue: cfg.lightEnvIndex)

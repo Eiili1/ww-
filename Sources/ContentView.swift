@@ -1892,7 +1892,7 @@ extension VehiclePage {
                 VStack(alignment: .trailing, spacing: 10) {
                     garageLockBadge(car)
                     // 右侧竖排只做 3D 相关（与下面分类/快捷行不重复）：
-                    // 车灯开关/旋转复位/保存车图/进 3D 页，全真功能
+                    // 车灯开关/旋转复位/保存车图，全真功能；进3D只留外观内饰
                     // 照图右上双圆钮起头（直径约 9.5% 屏宽），
                     // 其下单列右对齐
                     HStack(spacing: 8) {
@@ -1910,10 +1910,6 @@ extension VehiclePage {
                                      label: "保存车图") {
                         garageSaveToken += 1
                     }
-                    NavigationLink { Car3DPage() } label: {
-                        garageRailIcon(icon: "rotate.3d")
-                    }.buttonStyle(.plain)
-                        .accessibilityLabel("进 3D 页")
                 }
             }
             .padding(.horizontal, 14).padding(.top, 22)
@@ -2112,16 +2108,16 @@ extension VehiclePage {
                 .lineLimit(1).minimumScaleFactor(0.8)
         }
         .foregroundColor(.white)
-        .frame(maxWidth: .infinity).padding(.vertical, 7)
-        .background(Color.black.opacity(0.55),
-                    in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8)
-            .stroke(Color.white.opacity(0.18), lineWidth: 1))
+        .frame(maxWidth: .infinity).frame(height: 40)
+        .background(Color.black.opacity(0.72),
+                    in: RoundedRectangle(cornerRadius: 2))
+        .overlay(RoundedRectangle(cornerRadius: 2)
+            .stroke(Color.white.opacity(0.35), lineWidth: 1))
         .contentShape(Rectangle())
     }
 
     private func garageShortcuts(_ car: CarState) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 0) {
             garageShortcut(icon: car.locked == true ? "lock.fill" : "lock.open.fill",
                            title: "车门",
                            tint: state.lockStateStale ? .orange
@@ -2153,10 +2149,6 @@ extension VehiclePage {
                 Task { await state.operate(.ac(on: !(car.acOn ?? false),
                                                temp: state.acTemp)) }
             }
-            NavigationLink { MorePage() } label: {
-                garageShortcutLabel(icon: "slider.horizontal.3", title: "更多",
-                                    tint: garageYellow)
-            }.buttonStyle(.plain).frame(maxWidth: .infinity)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 6)
@@ -2165,16 +2157,14 @@ extension VehiclePage {
     private func garageShortcutLabel(icon: String, title: String,
                                      tint: Color) -> some View {
         VStack(spacing: 5) {
-            Image(systemName: icon).font(.system(size: 20, weight: .semibold))
+            Image(systemName: icon).font(.system(size: 20, weight: .semibold)).frame(width: 28, height: 28)
             Text(title).font(.caption).lineLimit(1).minimumScaleFactor(0.8)
         }
         .foregroundColor(tint)
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 9)
-        .background(Color(red: 0.10, green: 0.11, blue: 0.14),
-                    in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10)
-            .stroke(Color.white.opacity(0.16), lineWidth: 1))
+        .frame(maxWidth: .infinity).frame(height: 62)
+        .overlay(alignment: .trailing) {
+            Rectangle().fill(Color.white.opacity(0.14)).frame(width: 1, height: 44)
+        }
         .contentShape(Rectangle())
     }
 
@@ -5889,6 +5879,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.5.142", "2027-01-01", "车库页照参考图风格：分类行四钮方角机械边框等宽等高；快捷排去掉更多，车门充电口后备箱寻车空调五等分竖线分隔无方框图标统一；右侧去掉进3D按钮只留车灯复位保存，进3D只走外观内饰；倒影降到极淡只留车身轮廓不映座椅。修3D页滑动旋转被扯回默认角度，转到哪停哪；车库光影对齐3D页正常色，去掉额外染色打光，车漆不再发粉过亮。待实机确认。"),
         ("v1.5.140", "2027-01-01", "车库页开出动画加串页修复。进车库页车模从场景深处开出、减速停到默认位置，约一点二秒，只播一次不影响拖动旋转；车身红色光晕去掉，车底接触阴影加实、轮胎贴地不飘；续航数字和电量百分比换斜体粗字；复位按钮恢复大小位置角度默认。修车库与3D页共用车模串页：进3D页重置相机和背景不再巨大白闪，返回车库恢复车库背景光影和相机默认不再变黑变小反向；保存车图修好，个人签名没有共享容器时存进软件目录也算成功，不再误报保存失败。待实机确认。"),
         ("v1.5.138", "2027-01-01", "车库页修正：选原车漆车模恢复白色（之前残留绿色车漆）；地面倒影恢复淡淡一层贴地，不再透视；快捷按钮一排照效果图每个加深色底细边框；彩绘卡编号已去掉。待实机确认。"),
         ("v1.5.137", "2027-01-01", "车库页彩绘卡去掉左上角编号。卡片只留车图和名字，画面更干净。待实机确认。"),
