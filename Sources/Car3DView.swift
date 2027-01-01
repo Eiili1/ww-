@@ -2055,7 +2055,10 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
                 yawVel = 0
                 panelExpanded = cfg.panelExpanded
                 updateCamera()
-                let start = SCNVector3(3.6, 0, -0.8)
+                // 相机在车头左前(+X/-Z)，画面右方是 -X/-Z、
+                // 远处是 -X/+Z；右后方远处取 -X 为主、Z 微正。
+                // 旧值 (+3.6,-0.8) 符号反了，车从左边跑出来。
+                let start = SCNVector3(-3.4, 0, 0.7)
                 carNode.position = start
                 carNode.scale = SCNVector3(0.5, 0.5, 0.5)
                 shadowNode.position = SCNVector3(start.x, 0.004, start.z)
@@ -2133,7 +2136,8 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
                 scene.lightingEnvironment.intensity = 0
             }
         }
-        // 镜像倒影已去掉：透座椅做不好，只留实接触阴影
+        // 实倒影：车身轮廓镜像贴地（见 ensureGarageMirror）
+        if garageFraming { ensureGarageMirror(mats: mats) }
         chargeLightNode.isHidden = !cfg.charging
         applyParts(cfg.partsOpen)
         if cfg.clearToken != lastClearToken {
@@ -2150,6 +2154,48 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             lastSaveToken = cfg.saveToken
             saveCustomCarImage()
         }
+    }
+
+    /// 车库实倒影：克隆车身部件挂在 carNode 下、Y 向压扁翻转
+    /// 贴地，跟随开出动画/拖动一起动。车漆材质共享（颜色彩绘
+    /// 同步），其余部件（座椅/内饰/玻璃/轮胎等）统一换暗色
+    /// 材质，只剩车身轮廓，不透座椅。适度不透明+接触阴影，
+    /// 车扎实落地不飘。离页在 apply 里移除。
+    private func ensureGarageMirror(mats: CarModelData.StudioMaterials) {
+        guard garageMirrorNode == nil else { return }
+        let dark = SCNMaterial()
+        dark.lightingModel = .constant
+        dark.diffuse.contents = UIColor(white: 0.08, alpha: 1)
+        dark.isDoubleSided = true
+        dark.writesToDepthBuffer = false
+        let mirror = SCNNode()
+        mirror.name = "garageMirror"
+        for child in carNode.childNodes {
+            let clone = child.clone()
+            clone.enumerateChildNodes { node, _ in
+                if let geo = node.geometry {
+                    let copy = geo.copy() as! SCNGeometry
+                    copy.materials = geo.materials.map {
+                        $0 === mats.paint ? $0 : dark
+                    }
+                    node.geometry = copy
+                }
+            }
+            if let geo = clone.geometry {
+                let copy = geo.copy() as! SCNGeometry
+                copy.materials = geo.materials.map {
+                    $0 === mats.paint ? $0 : dark
+                }
+                clone.geometry = copy
+            }
+            mirror.addChildNode(clone)
+        }
+        mirror.scale = SCNVector3(1, -0.45, 1)
+        mirror.position = SCNVector3(0, 0.01, 0)
+        mirror.opacity = 0.38
+        mirror.renderingOrder = -8
+        carNode.addChildNode(mirror)
+        garageMirrorNode = mirror
     }
 
     /// 后台预解码几何进缓存，completion 回主线程

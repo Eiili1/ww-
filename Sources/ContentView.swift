@@ -4299,11 +4299,12 @@ struct CabinAirflow: View {
                             let cx = apex.x + (endC.x - apex.x) * u
                             let cy = apex.y + (endC.y - apex.y) * u
                             let halfW = (0.015 + 0.20 * u) * size.width
-                            let sway = 4.5 * sin(u * 6.0 - t * 1.7
-                                                 + Double(stripe) * 1.25
-                                                 + Double(vi) * 2.0) * sin(.pi * u)
-                            let churn = 2.2 * sin(u * 11.0 + t * 2.3
-                                                  + Double(stripe) * 2.1) * u
+                            let phase: Double = u * 6.0 - t * 1.7
+                                + Double(stripe) * 1.25 + Double(vi) * 2.0
+                            let sway: Double = 4.5 * sin(phase) * sin(.pi * u)
+                            let churnPhase: Double = u * 11.0 + t * 2.3
+                                + Double(stripe) * 2.1
+                            let churn: Double = 2.2 * sin(churnPhase) * u
                             let x = cx + CGFloat(frac) * halfW
                                 + dir * CGFloat(sway + churn) * 0.4
                                 + CGFloat(sway)
@@ -5962,6 +5963,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.5.148", "2027-01-01", "车库页开出动画方向修正加实倒影。问题：车从左边跑出来（方向反了），车底没倒影像飘在空中。改法：开出起点改到右后方远处，车小小地慢慢开上来放大到默认位置停住；恢复实倒影，车身轮廓倒影压扁贴地、颜色跟车漆同步，座椅内饰不透出来，再加接触阴影，车扎实落地。待实机确认。"),
         ("v1.5.147", "2027-01-01", "车库页三处调整。车身涂装排最后一张改成自定义卡：点一下选相册图片，直接贴到车模上作车衣，和3D页相册图同一份、两边同步，选过的图卡片上能看到。涂装行右上彩绘入口删掉，不再重复。顶部刷新按钮下方加3D车模入口，点进3D页。待实机确认。"),
         ("v1.5.146", "2027-01-01", "车库页三处修正。开出动画照 Yard 的图改：车从右后方远处小车慢慢开上来，放大到默认大小位置停住，约两秒半；底部镜像倒影去掉（透座椅不好看），只留实接触阴影贴地；左上续航数字和电量百分比换硬朗斜体运动字，不再圆润。待实机确认。"),
         ("v1.5.145", "2027-01-01", "车库页快捷排删掉充电口。远程开/关充电口控制不了，留着只能弹说明，还和分类行充电入口重复。快捷排只剩车门、后备箱、寻车、空调四等分，竖线分隔；看充电只走分类行充电。待实机确认。"),
