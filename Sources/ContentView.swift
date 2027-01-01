@@ -1794,7 +1794,7 @@ extension VehiclePage {
 
     private var garagePage: some View {
         ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 12) {
                 garageHeader.padding(.horizontal, 16)
                 if let car = state.car {
                     // 场景全幅铺满（无卡片边框圆角），分类行贴场景底部
@@ -1987,7 +1987,7 @@ extension VehiclePage {
 
     /// 场景区高约屏高 52%（定版预览量图：场景 11.5%→69.5% 屏高）
     private var garageSceneHeight: CGFloat {
-        UIScreen.main.bounds.height * 0.44
+        UIScreen.main.bounds.height * 0.52
     }
 
     private var garageBackdrop: some View {
@@ -2207,7 +2207,7 @@ extension VehiclePage {
             Text(title).font(.caption).lineLimit(1).minimumScaleFactor(0.8)
         }
         .foregroundColor(tint)
-        .frame(maxWidth: .infinity).frame(height: 50)
+        .frame(maxWidth: .infinity).frame(height: 62)
         .overlay(alignment: .trailing) {
             Rectangle().fill(Color.white.opacity(0.14)).frame(width: 1, height: 44)
         }
@@ -5972,6 +5972,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.5.154", "2027-01-01", "车库背景恢复同风格。问题：1.5.152的城市夜景等背景太丑、布局压缩也不要。改法：删掉豪华展厅、城市夜景、霓虹隧道，布局恢复原样，只保留3D字样按钮；背景只换图案，新增蓝眼、绿龙、紫虎三张同车库风格变体，点背景按钮或长按场景切换，其他不动。待实机确认。"),
         ("v1.5.153", "2027-01-01", "车库页右上进车模按钮调整。问题：立方体图标看不出是进3D车模。改法：按钮对齐在刷新按钮正下方，图标换成3D字样，一眼能认。待实机确认。"),
         ("v1.5.152", "2027-01-01", "车库页上移压缩加多背景。问题：涂装卡名字被底部导航挡住。改法：场景区缩高、间距压缩、底部留白，名字完整露出；背景新增豪华展厅、城市夜景、霓虹隧道三张，点涂装行右上背景按钮或长按场景切换，记住选择。待实机确认。"),
         ("v1.5.151", "2027-01-01", "3D车模页默认角度改左前。问题：进3D页车头朝右前，和车库页方向不一致。改法：进3D页默认左前45°、车头朝左前，复位（双击/复位按钮）也回这个角度。待实机确认。"),
