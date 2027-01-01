@@ -1781,19 +1781,19 @@ extension VehiclePage {
     private var garagePage: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 12) {
-                garageHeader
+                garageHeader.padding(.horizontal, 16)
                 if let car = state.car {
+                    // 场景全幅铺满（无卡片边框圆角），分类行贴场景底部
                     garageScene(car)
-                    garageCategories(car)
-                    garageShortcuts(car)
-                    garagePaintRow
-                    homeFeedbackLine
+                    garageShortcuts(car).padding(.horizontal, 12)
+                    garagePaintRow.padding(.horizontal, 16)
+                    homeFeedbackLine.padding(.horizontal, 16)
                 } else {
-                    emptyCard
-                    homeFeedbackLine
+                    emptyCard.padding(.horizontal, 16)
+                    homeFeedbackLine.padding(.horizontal, 16)
                 }
             }
-            .padding(.horizontal, 16).padding(.vertical, 8)
+            .padding(.vertical, 8)
             .frame(maxWidth: .infinity)
         }
         .refreshable { await state.refresh(silent: true, quietFail: true, manual: true) }
@@ -1852,8 +1852,8 @@ extension VehiclePage {
                                  : "保存失败，再试一次")
                          })
                 .frame(maxWidth: .infinity)
-                .frame(height: 340)
-                .padding(.top, 34)
+                .frame(height: garageSceneHeight)
+                .padding(.top, 70)
             HStack(alignment: .top, spacing: 8) {
                 garageDataPanel(car)
                 Spacer(minLength: 0)
@@ -1880,12 +1880,22 @@ extension VehiclePage {
                         .accessibilityLabel("进 3D 页")
                 }
             }
-            .padding(12)
+            .padding(.horizontal, 12).padding(.top, 10)
+            // 分类行贴场景底部（参考图比例）
+            VStack {
+                Spacer()
+                garageCategories(car)
+            }
+            .padding(.horizontal, 10).padding(.bottom, 10)
         }
         .frame(maxWidth: .infinity)
-        .clipShape(RoundedRectangle(cornerRadius: 18))
-        .overlay(RoundedRectangle(cornerRadius: 18)
-            .stroke(Color.white.opacity(0.10), lineWidth: 1))
+        .frame(height: garageSceneHeight)
+        .clipped()
+    }
+
+    /// 场景区高约屏高 45%（参考图比例）
+    private var garageSceneHeight: CGFloat {
+        UIScreen.main.bounds.height * 0.45
     }
 
     private var garageBackdrop: some View {
@@ -1893,7 +1903,7 @@ extension VehiclePage {
         // 数据面板与按钮浮在上面；图缺失时回退深色底
         Color(red: 0.06, green: 0.07, blue: 0.10)
         .frame(maxWidth: .infinity)
-        .frame(height: 374)
+        .frame(height: garageSceneHeight)
         .overlay {
             if let img = GarageBgImage.image {
                 Image(uiImage: img)
@@ -1954,10 +1964,11 @@ extension VehiclePage {
                 .lineLimit(1).minimumScaleFactor(0.85)
         }
         .padding(12)
-        .background(Color.black.opacity(0.45),
-                    in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12)
-            .stroke(Color.white.opacity(0.10), lineWidth: 1))
+        .background(Color.black.opacity(0.38),
+                    in: RoundedRectangle(cornerRadius: 4))
+        .overlay(alignment: .top) {
+            Rectangle().fill(Color.white.opacity(0.7)).frame(height: 1)
+        }
     }
 
     private func garageDataRow(_ label: String, _ value: String) -> some View {
@@ -2174,26 +2185,29 @@ extension VehiclePage {
 
     private func garageWrapCard(index: Int, wrapId: Int) -> some View {
         let selected = WrapPattern.effectiveId(garageWrapIndex) == wrapId
+        // 一排露 3 张半（参考图比例）
+        let cardW = (UIScreen.main.bounds.width - 32 - 16) / 3.5
+        let swatches: [Color] = [.white, .pink, .red, .green, .indigo, .orange, .teal]
         return Button { garageWrapIndex = wrapId } label: {
             VStack(alignment: .leading, spacing: 0) {
                 ZStack(alignment: .topLeading) {
-                    Color(red: 0.16, green: 0.17, blue: 0.20)
+                    (selected ? garageYellow : Color(red: 0.16, green: 0.17, blue: 0.20))
                     // S5 车图缩略 + 彩绘图案叠加示意（原车漆显当前车漆色）
                     if let carImg = CarImages.front45 {
                         Image(uiImage: carImg)
                             .resizable().scaledToFit()
-                            .padding(.horizontal, 3).padding(.top, 8)
+                            .padding(.horizontal, 6).padding(.top, 14)
                         if wrapId == 0 {
                             swiftColor(studioPaints[min(max(garagePaintIndex, 0), 8)].hex)
                                 .blendMode(.multiply).opacity(0.55)
                                 .mask(Image(uiImage: carImg).resizable().scaledToFit()
-                                    .padding(.horizontal, 3).padding(.top, 8))
+                                    .padding(.horizontal, 6).padding(.top, 14))
                         } else if let img = WrapPattern.image(id: wrapId) {
                             Image(uiImage: img)
                                 .resizable().scaledToFill()
                                 .blendMode(.multiply).opacity(0.9)
                                 .mask(Image(uiImage: carImg).resizable().scaledToFit()
-                                    .padding(.horizontal, 3).padding(.top, 8))
+                                    .padding(.horizontal, 6).padding(.top, 14))
                         }
                     }
                     Text(String(format: "%02d", index + 1))
@@ -2202,24 +2216,30 @@ extension VehiclePage {
                         .shadow(color: .black.opacity(0.6), radius: 2)
                         .padding(5)
                 }
-                .frame(width: 58, height: 38)
+                .frame(width: cardW, height: cardW * 0.66)
                 .clipped()
-                HStack(spacing: 4) {
+                HStack(spacing: 5) {
+                    RoundedRectangle(cornerRadius: 2)
+                        .fill(swatches[min(index, swatches.count - 1)])
+                        .frame(width: 14, height: 10)
+                        .overlay(RoundedRectangle(cornerRadius: 2)
+                            .stroke(Color.black.opacity(0.25), lineWidth: 0.5))
                     Text(WrapPattern.names[wrapId])
                         .font(.caption.weight(.semibold))
                         .lineLimit(1).minimumScaleFactor(0.8)
+                    Spacer(minLength: 0)
                     if selected {
                         Image(systemName: "checkmark")
-                            .font(.caption2.weight(.heavy))
+                            .font(.caption.weight(.heavy))
                     }
                 }
                 .foregroundColor(selected ? .black : .white)
-                .padding(.horizontal, 5).padding(.vertical, 4)
-                .frame(width: 58, alignment: .leading)
+                .padding(.horizontal, 7).padding(.vertical, 6)
+                .frame(width: cardW, alignment: .leading)
                 .background(selected ? Color.white : Color.white.opacity(0.08))
             }
-            .clipShape(RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10)
+            .clipShape(RoundedRectangle(cornerRadius: 4))
+            .overlay(RoundedRectangle(cornerRadius: 4)
                 .stroke(selected ? garageYellow : Color.white.opacity(0.14),
                         lineWidth: selected ? 2 : 1))
         }.buttonStyle(.plain)
@@ -5834,6 +5854,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.5.127", "2027-01-01", "车库主页对照参考图调比例：场景全幅铺满不再是带边框的卡片，车模区更高、车模放大占满宽度车头朝左前，数据面板半透明浮在左上，分类行贴在场景底部；下面彩绘卡放大到一排露三张半，卡里车图更大、底部白条带色块和名字，选中黄底黄框打勾。待实机确认：车模大小角度、轮子压地面标线、整页比例像不像参考图。"),
         ("v1.5.126", "2027-01-01", "修车库主页整页横向溢出。问题：背景图按高度缩放后宽度超出屏幕，把整页撑宽，左边数据面板和下面几排按钮都被裁掉。改法：背景图改成在固定区域内铺满裁剪，不再撑宽页面；分类行四等分、快捷行六等分严格在屏幕宽度内，彩绘卡只在自己那一排里横滑。车模默认改回左前 45 度（车头朝左前）并放大占满。待实机确认：整页不再被裁、数据面板完整、车模角度大小对。"),
         ("v1.5.125", "2027-01-01", "车库主页右侧竖排按钮改成 3D 相关，不再和下面分类、快捷行重复：车灯开关（开关 3D 车模车灯）、旋转复位（车模回到前 45 度）、保存车图（保存当前车模图为主页和小组件车图）、进 3D 页。下面寻车、空调、后备箱、定位入口不变。"),
         ("v1.5.124", "2027-01-01", "修车库主页和预览的差距：车库背景换成真场景图（墙面涂鸦、红色工具柜、反光地面），不再是空线条；车模放大到占满车模区、前 45 度平视居中偏下压地面，不再是俯视小车；底部彩绘卡缩小到一排露五张半，卡里放 S5 车图缩略叠彩绘图案，不再是纯色大块。其余布局、数据、按钮和 v1.5.123 一样。待实机确认车模大小角度、背景观感和彩绘卡。"),
