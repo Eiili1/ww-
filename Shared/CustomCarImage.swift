@@ -45,6 +45,7 @@ enum CustomCarImage {
         guard let data = image.pngData() else { return false }
         let name = fileName(isT5: isT5)
         var inGroup = false
+        var inDocs = false
         for dir in groupDirs {
             if (try? data.write(to: dir.appendingPathComponent(name),
                                  options: .atomic)) != nil {
@@ -52,11 +53,12 @@ enum CustomCarImage {
             }
         }
         if let docs = documentsDir {
-            try? data.write(to: docs.appendingPathComponent(name),
-                            options: .atomic)
+            inDocs = (try? data.write(to: docs.appendingPathComponent(name),
+                            options: .atomic)) != nil
         }
         bumpRevision()
-        return inGroup
+        // 个人签名无共享容器时存进软件目录也算成功，主页能读
+        return inGroup || inDocs
     }
 
     static func delete(isT5: Bool) {

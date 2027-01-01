@@ -1678,8 +1678,8 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             c.setFillColor(UIColor(red: 0.85, green: 0.92, blue: 1,
                                    alpha: 1).cgColor)
             c.fill(CGRect(x: 70, y: 58, width: 372, height: 10))
-            // 背面红色氛围带
-            c.setFillColor(UIColor(red: 0.85, green: 0.08, blue: 0.14,
+            // 背面中性暗带（原红色氛围带染车身，已去掉）
+            c.setFillColor(UIColor(red: 0.10, green: 0.11, blue: 0.14,
                                    alpha: 1).cgColor)
             c.fill(CGRect(x: 300, y: 96, width: 212, height: 52))
             // 侧面冷光带
@@ -1701,9 +1701,10 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     private func applyGarageLighting(_ on: Bool) {
         guard on != garageLightingOn else { return }
         garageLightingOn = on
-        for n in [garageRimLight, garageRedLight, garageStripLight] {
+        for n in [garageRimLight, garageStripLight] {
             n.isHidden = !on
         }
+        garageRedLight.isHidden = true // 红光晕去掉，不染车身
         if let cam = cameraNode.camera {
             cam.exposureOffset = CGFloat(log2(on ? 0.80 : 0.98))
             cam.bloomIntensity = on ? 0.22 : 0
@@ -2052,18 +2053,29 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         if cfg.homeFraming != homeFraming || cfg.garageFraming != garageFraming {
             homeFraming = cfg.homeFraming
             garageFraming = cfg.garageFraming
-            if homeFraming {
-                // 车库：前45度平视大车（距离7.4占宽85%+、pitch低）；
-                // 经典主页维持原距离。之后可拖动旋转
-                // 车库左前45°（车头+X、左=-Z，相机在车头左前方
-                // yaw=π-0.72，车头朝画面左侧）；经典主页维持原样
-                yaw = garageFraming ? Float.pi - 0.72 : 0.72
-                pitch = garageFraming ? 0.07 : 0.24
-                distance = garageFraming ? 6.9 : 12.4
-                yawVel = 0
-                updateCamera()
+            // 共用 SCNView 串页修复：每次换页都重置相机到该页
+            // 默认并清场景背景。之前进 3D 页（homeFraming 关）
+            // 不重置，车库近距离相机带过去车模巨大；保存车图
+            // 的黑白底也可能残留成白闪/黑底。
+            scene.background.contents = nil
+            view?.backgroundColor = .clear
+            view?.isOpaque = false
+            if garageFraming {
+                yaw = Float.pi - 0.72; pitch = 0.07; distance = 6.9
+            } else if homeFraming {
+                yaw = 0.72; pitch = 0.24; distance = 12.4
+            } else {
+                yaw = 0.52; pitch = 0.24; distance = 11.0
             }
+            yawVel = 0
+            panelExpanded = cfg.panelExpanded
+            updateCamera()
             applyGarageLighting(garageFraming)
+            if !garageFraming {
+                garageMirrorNode?.removeFromParentNode()
+                garageMirrorNode = nil
+            }
+            shadowNode.isHidden = false
         }
         if cfg.panelExpanded != panelExpanded {
             panelExpanded = cfg.panelExpanded
@@ -2608,6 +2620,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         yaw = .pi - 0.72; pitch = 0.30; distance = 12.6
         updateCamera()
         shadowNode.isHidden = true
+        garageMirrorNode?.isHidden = true
         poolFront.isHidden = true
         poolRear.isHidden = true
         chargeLightNode.isHidden = true
@@ -2623,6 +2636,8 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             let onWhite = view.snapshot()
             self.scene.background.contents = nil
             self.shadowNode.isHidden = false
+            self.garageMirrorNode?.isHidden = false
+            self.scene.background.contents = nil
             self.chargeLightNode.isHidden = !(self.config?.charging ?? false)
             if let cfg = self.config, let mats = self.mats {
                 self.applyLights(cfg, mats: mats)

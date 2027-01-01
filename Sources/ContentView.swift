@@ -920,6 +920,7 @@ struct VehiclePage: View {
     // 背景。每次车库页出现递增 epoch 换 identity，强制重新
     // make 把视图挂回来（v1.5.128 修实机录屏问题）
     @State private var garageSceneEpoch = 0
+    @State private var garageDriveIn = false // 进页开出动画
     @State private var lockChoice = false  // 锁状态过期时明确选锁/解锁
     @State private var trunkChoice = false  // 后备箱云端无状态字段，明确选开/关不取反
     @State private var confirmAnchor = ""  // 确认弹窗锚哪个按钮 lock/window/trunk
@@ -1851,12 +1852,18 @@ extension VehiclePage {
             // 不明显，补一层椭圆暗影，车模角度大小不变）
             VStack {
                 Spacer()
-                Ellipse()
-                    .fill(Color.black.opacity(0.55))
-                    .frame(width: UIScreen.main.bounds.width * 0.78, height: 42)
-                    .blur(radius: 14)
-                    .offset(x: 12)
-                    .padding(.bottom, garageSceneHeight * 0.13)
+                ZStack {
+                    Ellipse().fill(Color.black.opacity(0.72))
+                        .frame(width: UIScreen.main.bounds.width * 0.86, height: 36)
+                        .blur(radius: 10)
+                    Ellipse().fill(Color.black.opacity(0.60))
+                        .frame(width: UIScreen.main.bounds.width * 0.64, height: 22)
+                        .blur(radius: 6)
+                }
+                .scaleEffect(garageDriveIn ? 1 : 0.45, anchor: .center)
+                .opacity(garageDriveIn ? 1 : 0.35)
+                .offset(x: garageDriveIn ? 12 : 72)
+                .padding(.bottom, garageSceneHeight * 0.11)
             }
             .frame(maxWidth: .infinity)
             .allowsHitTesting(false)
@@ -1876,7 +1883,8 @@ extension VehiclePage {
                 // 顶部和分类行底部一起被裁（v1.5.128 修）。
                 // 比例照定版预览：车缩小（距离 7.6）右移下移，
                 // 完全避开左上数据面板，车在面板下方右侧
-                .offset(x: 12, y: 72)
+                .scaleEffect(garageDriveIn ? 1 : 0.52, anchor: .bottom)
+                .offset(x: garageDriveIn ? 12 : 78, y: garageDriveIn ? 72 : 6)
                 .id(garageSceneEpoch)
             HStack(alignment: .top, spacing: 8) {
                 garageDataPanel(car)
@@ -1922,7 +1930,16 @@ extension VehiclePage {
         .frame(maxWidth: .infinity)
         .frame(height: garageSceneHeight)
         .clipped()
-        .onAppear { garageSceneEpoch += 1 }
+        .onAppear {
+            garageSceneEpoch += 1
+            garageDriveIn = false
+            DispatchQueue.main.async {
+                withAnimation(.timingCurve(0.16, 0.84, 0.30, 1.0, duration: 1.2)) {
+                    garageDriveIn = true
+                }
+            }
+        }
+        .onDisappear { garageDriveIn = false }
     }
 
     /// 场景区高约屏高 52%（定版预览量图：场景 11.5%→69.5% 屏高）
@@ -1957,19 +1974,19 @@ extension VehiclePage {
                 .lineLimit(1).minimumScaleFactor(0.8)
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(intText(car.rangeKm))
-                    .font(.system(size: 40, weight: .heavy, design: .rounded))
+                    .font(.system(size: 40, weight: .heavy, design: .rounded)).italic()
                     .foregroundColor(.white)
                     .contentTransition(.numericText(value: car.rangeKm ?? 0))
                     .animation(.spring(response: 0.45, dampingFraction: 0.90),
                                value: car.rangeKm)
-                Text("km").font(.subheadline.weight(.semibold))
+                Text("km").font(.subheadline.weight(.semibold)).italic()
                     .foregroundColor(.white.opacity(0.7))
             }
             HStack(spacing: 8) {
                 Text("电池电量").font(.caption)
                     .foregroundColor(.white.opacity(0.75))
                 Text("\(intText(car.soc))%")
-                    .font(.caption.weight(.heavy))
+                    .font(.caption.weight(.heavy)).italic()
                     .foregroundColor(.black)
                     .padding(.horizontal, 6).padding(.vertical, 1)
                     .background(garageYellow)
@@ -5872,6 +5889,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.5.140", "2027-01-01", "车库页开出动画加串页修复。进车库页车模从场景深处开出、减速停到默认位置，约一点二秒，只播一次不影响拖动旋转；车身红色光晕去掉，车底接触阴影加实、轮胎贴地不飘；续航数字和电量百分比换斜体粗字；复位按钮恢复大小位置角度默认。修车库与3D页共用车模串页：进3D页重置相机和背景不再巨大白闪，返回车库恢复车库背景光影和相机默认不再变黑变小反向；保存车图修好，个人签名没有共享容器时存进软件目录也算成功，不再误报保存失败。待实机确认。"),
         ("v1.5.138", "2027-01-01", "车库页修正：选原车漆车模恢复白色（之前残留绿色车漆）；地面倒影恢复淡淡一层贴地，不再透视；快捷按钮一排照效果图每个加深色底细边框；彩绘卡编号已去掉。待实机确认。"),
         ("v1.5.137", "2027-01-01", "车库页彩绘卡去掉左上角编号。卡片只留车图和名字，画面更干净。待实机确认。"),
         ("v1.5.136", "2027-01-01", "车库页车模灯光降下来。问题：灯太亮、涂装颜色失真，黄黑火焰过曝发白。改法：轮廓光、顶部灯条、红色氛围光和环境反射全部降低，曝光下调，红光不再染车身，恢复车漆本色。3D 页光影不变。待实机确认颜色真实不过曝。"),
