@@ -1468,6 +1468,13 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     private var currentIsT5: Bool?
     private var mainLight = SCNNode()
     private var fillLight = SCNNode()
+    // 车库页专用光影（不影响 3D 页口径）：轮廓光/红色氛围光/
+    // 顶部灯条聚光/地面镜像倒影，离开车库全部撤掉恢复原样
+    private var garageRimLight = SCNNode()
+    private var garageRedLight = SCNNode()
+    private var garageStripLight = SCNNode()
+    private var garageMirrorNode: SCNNode?
+    private var garageLightingOn = false
     private var shadowNode = SCNNode()
     private var poolFront = SCNNode()
     private var poolRear = SCNNode()
@@ -1618,6 +1625,118 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         fillLight.position = SCNVector3(-6, 4.5, 6)
         fillLight.look(at: SCNVector3(0, 0, 0))
         scene.rootNode.addChildNode(fillLight)
+        buildGarageLights()
+    }
+
+    /// 车库专用灯（默认隐藏）：后上轮廓光勾车顶/车尾线条、
+    /// 红色氛围光融背景墙绘、顶部聚光打展厅灯条高光
+    private func buildGarageLights() {
+        let rim = SCNLight()
+        rim.type = .directional
+        rim.color = uiColor(0xDCEAFF)
+        rim.intensity = 2400
+        garageRimLight.light = rim
+        garageRimLight.position = SCNVector3(-7, 5.5, 6)
+        garageRimLight.look(at: SCNVector3(0, 0.6, 0))
+        let red = SCNLight()
+        red.type = .directional
+        red.color = uiColor(0xFF2A3C)
+        red.intensity = 850
+        garageRedLight.light = red
+        garageRedLight.position = SCNVector3(-4, 3.2, 8)
+        garageRedLight.look(at: SCNVector3(0, 0.5, 0))
+        let strip = SCNLight()
+        strip.type = .spot
+        strip.color = uiColor(0xFFFFFF)
+        strip.intensity = 1900
+        strip.spotInnerAngle = 28
+        strip.spotOuterAngle = 58
+        strip.spotFalloffExponent = 1.6
+        garageStripLight.light = strip
+        garageStripLight.position = SCNVector3(0.6, 9, -2.2)
+        garageStripLight.look(at: SCNVector3(0, 0, 0))
+        for n in [garageRimLight, garageRedLight, garageStripLight] {
+            n.isHidden = true
+            scene.rootNode.addChildNode(n)
+        }
+    }
+
+    /// 车库环境图：暗底+顶部两条亮灯带（车漆长条反光）+
+    /// 背面红色带（墙绘氛围）+侧面冷光带
+    private static var garageEnvCache: UIImage?
+    private static func garageEnvImage() -> UIImage {
+        if let c = garageEnvCache { return c }
+        let size = CGSize(width: 512, height: 256)
+        let img = UIGraphicsImageRenderer(size: size).image { ctx in
+            let c = ctx.cgContext
+            c.setFillColor(UIColor(red: 0.03, green: 0.035, blue: 0.05,
+                                   alpha: 1).cgColor)
+            c.fill(CGRect(origin: .zero, size: size))
+            // 顶部主灯带（展厅反光条）
+            c.setFillColor(UIColor.white.cgColor)
+            c.fill(CGRect(x: 40, y: 26, width: 432, height: 20))
+            c.setFillColor(UIColor(red: 0.85, green: 0.92, blue: 1,
+                                   alpha: 1).cgColor)
+            c.fill(CGRect(x: 70, y: 58, width: 372, height: 10))
+            // 背面红色氛围带
+            c.setFillColor(UIColor(red: 0.85, green: 0.08, blue: 0.14,
+                                   alpha: 1).cgColor)
+            c.fill(CGRect(x: 300, y: 96, width: 212, height: 52))
+            // 侧面冷光带
+            c.setFillColor(UIColor(red: 0.55, green: 0.75, blue: 1,
+                                   alpha: 1).cgColor)
+            c.fill(CGRect(x: 0, y: 88, width: 26, height: 70))
+            c.fill(CGRect(x: 486, y: 88, width: 26, height: 70))
+            // 地面微光
+            c.setFillColor(UIColor(red: 0.10, green: 0.09, blue: 0.10,
+                                   alpha: 1).cgColor)
+            c.fill(CGRect(x: 0, y: 216, width: 512, height: 40))
+        }
+        garageEnvCache = img
+        return img
+    }
+
+    /// 开/关车库光影：曝光压一点防白车过曝、轻 bloom 与暗角、
+    /// 环境图换车库灯带版；关时全部恢复 3D 页原口径
+    private func applyGarageLighting(_ on: Bool) {
+        guard on != garageLightingOn else { return }
+        garageLightingOn = on
+        for n in [garageRimLight, garageRedLight, garageStripLight] {
+            n.isHidden = !on
+        }
+        if let cam = cameraNode.camera {
+            cam.exposureOffset = CGFloat(log2(on ? 0.90 : 0.98))
+            cam.bloomIntensity = on ? 0.22 : 0
+            cam.bloomThreshold = 0.82
+            cam.vignettingIntensity = on ? 0.32 : 0
+            cam.vignettingPower = 0.6
+        }
+        if on {
+            scene.lightingEnvironment.contents = Self.garageEnvImage()
+            scene.lightingEnvironment.intensity = 1.35
+        } else {
+            garageMirrorNode?.removeFromParentNode()
+            garageMirrorNode = nil
+            // 强制下一次 apply 重套光影档环境图，恢复 3D 页口径
+            lastLightEnv = -999
+        }
+    }
+
+    /// 地面倒影：镜像克隆车模压扁+低透明，车漆材质共享
+    /// 随换色/彩绘同步；门窗开合不跟（倒影淡，看不出）
+    private func ensureGarageMirror() {
+        guard garageFraming, garageMirrorNode == nil,
+              !carNode.childNodes.isEmpty else { return }
+        let mirror = carNode.clone()
+        mirror.scale = SCNVector3(1, -0.88, 1)
+        mirror.position = SCNVector3(0, 0.015, 0)
+        mirror.opacity = 0.15
+        mirror.renderingOrder = -8
+        mirror.enumerateChildNodes { node, _ in
+            node.renderingOrder = -8
+        }
+        scene.rootNode.addChildNode(mirror)
+        garageMirrorNode = mirror
     }
 
     private func applyLightEnv(_ env: StudioLightEnv) {
@@ -1940,10 +2059,11 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
                 // yaw=π-0.72，车头朝画面左侧）；经典主页维持原样
                 yaw = garageFraming ? Float.pi - 0.72 : 0.72
                 pitch = garageFraming ? 0.07 : 0.24
-                distance = garageFraming ? 6.1 : 12.4
+                distance = garageFraming ? 7.6 : 12.4
                 yawVel = 0
                 updateCamera()
             }
+            applyGarageLighting(garageFraming)
         }
         if cfg.panelExpanded != panelExpanded {
             panelExpanded = cfg.panelExpanded
@@ -1970,7 +2090,11 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         // 光影环境开关：关（或五段充电光影开）时主/补光回中性白、
         // 环境反射压低，只留基础照明，不带三档光影色温
         let envKey = cfg.lightEnvOn ? cfg.lightEnvIndex : -2
-        if envKey != lastLightEnv {
+        if garageFraming {
+            // 车库环境图由 applyGarageLighting 管，不被光影档覆盖；
+            // 离开车库时 lastLightEnv=-999 强制重套恢复
+            lastLightEnv = envKey
+        } else if envKey != lastLightEnv {
             lastLightEnv = envKey
             if cfg.lightEnvOn {
                 applyLightEnv(StudioLightEnv(rawValue: cfg.lightEnvIndex)
@@ -1990,6 +2114,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
                 scene.lightingEnvironment.intensity = 0
             }
         }
+        ensureGarageMirror()
         chargeLightNode.isHidden = !cfg.charging
         applyParts(cfg.partsOpen)
         if cfg.clearToken != lastClearToken {
@@ -2024,6 +2149,8 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
 
     private func buildCar(isT5: Bool) {
         currentIsT5 = isT5
+        garageMirrorNode?.removeFromParentNode()
+        garageMirrorNode = nil
         carNode.childNodes.forEach { $0.removeFromParentNode() }
         doorPivots = [:]; windowNodes = [:]; trunkPivot = nil
         lastParts = nil
@@ -2138,6 +2265,14 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             clearCoat = 0; clearCoatRough = 0.60; envInt = 0.28
         default: // 标准清漆 = preset 本值
             break
+        }
+        if garageFraming {
+            // 车库展厅感：清漆托底出灯带反光、粗糙封顶、
+            // 环境反射加强；只在车库页，3D 页膜面口径不变
+            clearCoat = max(clearCoat, 0.55)
+            clearCoatRough = min(clearCoatRough, 0.12)
+            rough = min(rough, 0.42)
+            envInt *= 1.3
         }
         m.metalness.contents = metal
         m.roughness.contents = rough
@@ -2356,7 +2491,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     @objc private func handleDoubleTap() {
         yaw = garageFraming ? Float.pi - 0.72 : (homeFraming ? 0.72 : 0.52)
         pitch = garageFraming ? 0.07 : 0.24
-        distance = garageFraming ? 6.1 : (homeFraming ? 12.4 : 11.0)
+        distance = garageFraming ? 7.6 : (homeFraming ? 12.4 : 11.0)
         yawVel = 0
         updateCamera()
     }

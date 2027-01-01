@@ -1853,9 +1853,10 @@ extension VehiclePage {
                 Spacer()
                 Ellipse()
                     .fill(Color.black.opacity(0.55))
-                    .frame(width: UIScreen.main.bounds.width * 0.82, height: 44)
+                    .frame(width: UIScreen.main.bounds.width * 0.66, height: 38)
                     .blur(radius: 14)
-                    .padding(.bottom, garageSceneHeight * 0.16)
+                    .offset(x: 36)
+                    .padding(.bottom, garageSceneHeight * 0.10)
             }
             .frame(maxWidth: .infinity)
             .allowsHitTesting(false)
@@ -1872,8 +1873,10 @@ extension VehiclePage {
                 .frame(height: garageSceneHeight)
                 // 车模下移压地面用 offset 不用 padding：padding 会把
                 // ZStack 总高撑过场景框，frame 居中裁切后数据面板
-                // 顶部和分类行底部一起被裁（v1.5.128 修）
-                .offset(y: 36)
+                // 顶部和分类行底部一起被裁（v1.5.128 修）。
+                // 比例照定版预览：车缩小（距离 7.6）右移下移，
+                // 完全避开左上数据面板，车在面板下方右侧
+                .offset(x: 36, y: 74)
                 .id(garageSceneEpoch)
             HStack(alignment: .top, spacing: 8) {
                 garageDataPanel(car)
@@ -2217,35 +2220,13 @@ extension VehiclePage {
             VStack(alignment: .leading, spacing: 0) {
                 ZStack(alignment: .topLeading) {
                     (selected ? garageYellow : Color(red: 0.16, green: 0.17, blue: 0.20))
-                    // S5 车图按彩绘着色：图案层用 overlay 挂在车图
-                    // 同一 frame 上、mask 与车图同尺寸同位置，严格
-                    // 对齐成一层，不再上下双层重影（v1.5.128 修；
-                    // 原车漆显当前车漆色）
-                    if let carImg = CarImages.front45 {
-                        let thumbW = cardW - 12
-                        let thumbH = cardW * 0.66 - 18
+                    // 卡片车图：从 Yard 发的 3D 页彩绘截图抠出的
+                    // 真车身图（原车漆白车图），静态不动不自绘涂装
+                    if let carImg = GarageWrapCardImages.image(wrapId: wrapId) {
                         Image(uiImage: carImg)
                             .resizable().scaledToFit()
-                            .frame(width: thumbW, height: thumbH)
-                            .overlay {
-                                Group {
-                                    if wrapId == 0 {
-                                        swiftColor(studioPaints[min(max(garagePaintIndex, 0), 8)].hex)
-                                            .opacity(0.35)
-                                    } else if let img = WrapPattern.image(id: wrapId) {
-                                        Image(uiImage: img)
-                                            .resizable().scaledToFill()
-                                            .opacity(0.9)
-                                    }
-                                }
-                                .blendMode(.multiply)
-                                .frame(width: thumbW, height: thumbH)
-                                .clipped()
-                                .mask(Image(uiImage: carImg)
-                                    .resizable().scaledToFit()
-                                    .frame(width: thumbW, height: thumbH))
-                            }
-                            .padding(.horizontal, 6).padding(.top, 14)
+                            .frame(width: cardW - 8, height: cardW * 0.66 - 16)
+                            .padding(.horizontal, 4).padding(.top, 14)
                     }
                     Text(String(format: "%02d", index + 1))
                         .font(.caption2.weight(.bold))
@@ -5891,6 +5872,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.5.131", "2027-01-01", "车库主页按 Yard 纠正修比例和涂装卡，再调光影贴近定版预览。比例：车模缩小并右移下移，完全避开左上数据面板，车在面板下方右侧，不再和面板遮挡。涂装卡：不再自绘涂装，底部每张卡的车图换成从 3D 页彩绘截图里抠出的真车身图（幻彩渐变、赛道条纹、丛林迷彩、星空、火焰、极光波纹各一张，原车漆是白车图），静态显示，点选换彩绘照旧。光影只动车库页、不动 3D 页：加后上轮廓光勾车顶车尾线条、轻微红色氛围光融背景墙绘、顶部灯条聚光和环境灯带让车漆有展厅长条反光、地面加镜像倒影、曝光压一点白车不过曝、暗部留层次。待实机确认：车与面板不再遮挡、涂装卡车图对不对、光影像不像预览、进 3D 页光影恢复原样。"),
         ("v1.5.130", "2027-01-01", "修车机探针扫码同步「探针返回的数据看不懂」。问题：探针个别轨迹点带 NaN 等非法数值时整包数据解不开，838 个点一个坏点全军覆没，红字也不说卡在哪一步。改法：手机端逐点容错解析，坏点跳过、好点照常导入，旧探针输出的非法数值先清洗再解析；失败红字写明卡在确认探针还是拉轨迹点、收到多少字节、HTTP 错误码。探针 APK 同步升 0.1.1：输出前清洗非法数值为 null、大响应分块写防截断、状态页按钮按真实服务状态显示（未运行就显启动记点）。下载链接已换新版。待实机确认：连车机热点扫码同步成功、导入点数和行程对得上。"),
         ("v1.5.129", "2027-01-01", "车库主页对照定版预览修观感。左上数据面板改深色半透明实底加顶部白线，文字不再透出背景、看得清；彩绘卡选中是黄底黄框加底部白条打勾、没选中深灰底，卡里车图图案叠加变淡、保留车身细节不再是纯色剪影；车模脚下加接触阴影压住地面，不再像浮在背景上；分类行按钮改深色半透明底。车模默认角度和大小不变。待实机确认：面板可读、彩绘卡选中态和车图细节、阴影自然。"),
         ("v1.5.128", "2027-01-01", "修车库主页实机录屏的四个问题。从 3D 页返回车库后车模消失只剩背景：车库和 3D 页共用同一台车模视图，进 3D 页时被那边拿走、回来没挂回，现在每次回到车库页强制重新挂载，车模恢复显示。左上数据面板车型名被顶部裁掉一半、分类行被场景底部挡住只剩边：车模下移的留白把场景框撑高了、上下一起被裁，改成不占布局的偏移，面板下移完整显示、分类行完整露出可点。彩绘卡里车图上下双层重影：图案层改成与车图同尺寸同位置对齐着色，只剩一层。车模默认左前 45 度和大小不变。待实机确认：进出 3D 页车模都在、面板和分类行完整、彩绘卡无重影。"),
