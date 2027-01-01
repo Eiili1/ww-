@@ -1346,6 +1346,7 @@ struct CarSceneConfig {
     var partsOpen: [Bool] = [Bool](repeating: false, count: 9)
     var panelExpanded: Bool = false
     var homeFraming: Bool = false // 主页：初始前45度、占宽约88%
+    var garageFraming: Bool = false // 车库主页：平视大车占宽85%+
 }
 
 struct CarSceneView: UIViewRepresentable {
@@ -1482,6 +1483,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     private var lastGraffitiPos: SCNVector3?
     private var panelExpanded = false
     private var homeFraming = false
+    private var garageFraming = false
 
     // 相机：竖屏 fov50，默认距离按车长占屏宽 92% 反算约 11m
     private var yaw: Float = 0.52
@@ -1926,12 +1928,16 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         self.callbacks = callbacks
         // 底部面板展开/收起：车模上移缩小避开面板，收起回正。
         // 只动相机注视点与等效距离，不改用户旋转/缩放状态。
-        if cfg.homeFraming != homeFraming {
+        if cfg.homeFraming != homeFraming || cfg.garageFraming != garageFraming {
             homeFraming = cfg.homeFraming
+            garageFraming = cfg.garageFraming
             if homeFraming {
-                // 每次进主页固定前 45 度初始（车头朝左前），
-                // 距离按主页舞台宽反算约占 88%；之后可拖动旋转
-                yaw = 0.785; pitch = 0.24; distance = 12.4; yawVel = 0
+                // 车库：前45度平视大车（距离7.4占宽85%+、pitch低）；
+                // 经典主页维持原距离。之后可拖动旋转
+                yaw = 0.72
+                pitch = garageFraming ? 0.07 : 0.24
+                distance = garageFraming ? 7.4 : 12.4
+                yawVel = 0
                 updateCamera()
             }
         }
@@ -2340,9 +2346,9 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     }
 
     @objc private func handleDoubleTap() {
-        yaw = homeFraming ? 0.785 : 0.52
-        pitch = 0.24
-        distance = homeFraming ? 12.4 : 11.0
+        yaw = homeFraming ? 0.72 : 0.52
+        pitch = garageFraming ? 0.07 : 0.24
+        distance = garageFraming ? 7.4 : (homeFraming ? 12.4 : 11.0)
         yawVel = 0
         updateCamera()
     }

@@ -1843,8 +1843,8 @@ extension VehiclePage {
                          onPartTap: { _, _ in },
                          onWindowSwipe: { _, _ in },
                          onGraffitiSaved: {})
-                .frame(height: 320)
-                .padding(.top, 54)
+                .frame(height: 340)
+                .padding(.top, 34)
             HStack(alignment: .top, spacing: 8) {
                 garageDataPanel(car)
                 Spacer(minLength: 0)
@@ -1879,54 +1879,22 @@ extension VehiclePage {
     }
 
     private var garageBackdrop: some View {
-        Canvas { ctx, size in
-            // 墙面：深灰蓝渐变 + 竖分格线 + 顶部灯带
-            let wallH = size.height * 0.62
-            ctx.fill(Path(CGRect(x: 0, y: 0, width: size.width, height: wallH)),
-                     with: .linearGradient(
-                        Gradient(colors: [Color(red: 0.10, green: 0.11, blue: 0.15),
-                                          Color(red: 0.06, green: 0.07, blue: 0.10)]),
-                        startPoint: .zero,
-                        endPoint: CGPoint(x: 0, y: wallH)))
-            for i in 1..<6 {
-                let x = size.width * CGFloat(i) / 6
-                var p = Path()
-                p.move(to: CGPoint(x: x, y: 0))
-                p.addLine(to: CGPoint(x: x, y: wallH))
-                ctx.stroke(p, with: .color(.white.opacity(0.05)), lineWidth: 1)
-            }
-            for frac in [0.10, 0.20] {
-                let y = size.height * frac
-                ctx.fill(Path(roundedRect: CGRect(x: size.width * 0.55, y: y,
-                                                  width: size.width * 0.38, height: 3),
-                              cornerRadius: 1.5),
-                         with: .color(.white.opacity(0.35)))
-            }
-            // 地面：更深 + 透视缝线 + 黄色停车线
-            ctx.fill(Path(CGRect(x: 0, y: wallH, width: size.width,
-                                 height: size.height - wallH)),
-                     with: .linearGradient(
-                        Gradient(colors: [Color(red: 0.09, green: 0.10, blue: 0.13),
-                                          Color(red: 0.04, green: 0.045, blue: 0.06)]),
-                        startPoint: CGPoint(x: 0, y: wallH),
-                        endPoint: CGPoint(x: 0, y: size.height)))
-            let vx = size.width * 0.5
-            for i in -3...3 {
-                var p = Path()
-                p.move(to: CGPoint(x: vx + CGFloat(i) * size.width * 0.06, y: wallH))
-                p.addLine(to: CGPoint(x: vx + CGFloat(i) * size.width * 0.34,
-                                      y: size.height))
-                ctx.stroke(p, with: .color(.white.opacity(0.06)), lineWidth: 1)
-            }
-            for (x0, x1) in [(0.06, 0.30), (0.70, 0.94)] {
-                var p = Path()
-                p.move(to: CGPoint(x: size.width * x0, y: size.height * 0.97))
-                p.addLine(to: CGPoint(x: size.width * x1, y: wallH + 14))
-                ctx.stroke(p, with: .color(garageYellow.opacity(0.75)),
-                           style: StrokeStyle(lineWidth: 4, lineCap: .round))
+        // 真车库场景图铺满（墙面涂鸦/工具柜/反光地面），
+        // 数据面板与按钮浮在上面；图缺失时回退深色底
+        Group {
+            if let img = GarageBgImage.image {
+                Image(uiImage: img)
+                    .resizable().scaledToFill()
+            } else {
+                Color(red: 0.06, green: 0.07, blue: 0.10)
             }
         }
         .frame(height: 374)
+        .clipped()
+        .overlay(LinearGradient(
+            colors: [Color.black.opacity(0.35), Color.clear,
+                     Color.black.opacity(0.25)],
+            startPoint: .top, endPoint: .bottom))
     }
 
     private func garageDataPanel(_ car: CarState) -> some View {
@@ -2167,7 +2135,7 @@ extension VehiclePage {
                 }.buttonStyle(.plain)
             }
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 10) {
+                HStack(spacing: 8) {
                     ForEach(Array(WrapPattern.visibleIds.prefix(7).enumerated()),
                             id: \.element) { idx, wrapId in
                         garageWrapCard(index: idx, wrapId: wrapId)
@@ -2196,13 +2164,24 @@ extension VehiclePage {
         return Button { garageWrapIndex = wrapId } label: {
             VStack(alignment: .leading, spacing: 0) {
                 ZStack(alignment: .topLeading) {
-                    if wrapId == 0 {
-                        swiftColor(studioPaints[min(max(garagePaintIndex, 0), 8)].hex)
-                    } else if let img = WrapPattern.image(id: wrapId) {
-                        Image(uiImage: img)
-                            .resizable().scaledToFill()
-                    } else {
-                        Color.white.opacity(0.15)
+                    Color(red: 0.16, green: 0.17, blue: 0.20)
+                    // S5 车图缩略 + 彩绘图案叠加示意（原车漆显当前车漆色）
+                    if let carImg = CarImages.front45 {
+                        Image(uiImage: carImg)
+                            .resizable().scaledToFit()
+                            .padding(.horizontal, 3).padding(.top, 8)
+                        if wrapId == 0 {
+                            swiftColor(studioPaints[min(max(garagePaintIndex, 0), 8)].hex)
+                                .blendMode(.multiply).opacity(0.55)
+                                .mask(Image(uiImage: carImg).resizable().scaledToFit()
+                                    .padding(.horizontal, 3).padding(.top, 8))
+                        } else if let img = WrapPattern.image(id: wrapId) {
+                            Image(uiImage: img)
+                                .resizable().scaledToFill()
+                                .blendMode(.multiply).opacity(0.9)
+                                .mask(Image(uiImage: carImg).resizable().scaledToFit()
+                                    .padding(.horizontal, 3).padding(.top, 8))
+                        }
                     }
                     Text(String(format: "%02d", index + 1))
                         .font(.caption2.weight(.bold))
@@ -2210,7 +2189,7 @@ extension VehiclePage {
                         .shadow(color: .black.opacity(0.6), radius: 2)
                         .padding(5)
                 }
-                .frame(width: 104, height: 62)
+                .frame(width: 58, height: 38)
                 .clipped()
                 HStack(spacing: 4) {
                     Text(WrapPattern.names[wrapId])
@@ -2222,8 +2201,8 @@ extension VehiclePage {
                     }
                 }
                 .foregroundColor(selected ? .black : .white)
-                .padding(.horizontal, 7).padding(.vertical, 5)
-                .frame(width: 104, alignment: .leading)
+                .padding(.horizontal, 5).padding(.vertical, 4)
+                .frame(width: 58, alignment: .leading)
                 .background(selected ? Color.white : Color.white.opacity(0.08))
             }
             .clipShape(RoundedRectangle(cornerRadius: 10))
@@ -2250,7 +2229,7 @@ extension VehiclePage {
             locked: car.locked ?? true,
             charging: car.charging ?? false,
             clearToken: 0, saveToken: 0,
-            partsOpen: parts, panelExpanded: false, homeFraming: true)
+            partsOpen: parts, panelExpanded: false, homeFraming: true, garageFraming: true)
     }
 }
 
@@ -5841,6 +5820,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.5.124", "2027-01-01", "修车库主页和预览的差距：车库背景换成真场景图（墙面涂鸦、红色工具柜、反光地面），不再是空线条；车模放大到占满车模区、前 45 度平视居中偏下压地面，不再是俯视小车；底部彩绘卡缩小到一排露五张半，卡里放 S5 车图缩略叠彩绘图案，不再是纯色大块。其余布局、数据、按钮和 v1.5.123 一样。待实机确认车模大小角度、背景观感和彩绘卡。"),
         ("v1.5.123", "2027-01-01", "主页新增第三种样式「车库」。照 Yard 定版的车库风预览做：暗色车库场景、左上数据面板（续航大数字、电量黄色分段条、车内温度，车外温度云端有上报才显示、没上报改显总里程，不编数）、右上已上锁/未上锁徽标、右侧竖排寻车/空调/后备箱/定位按钮，车模居中是 3D 页同一台车、能拖动旋转，车底自然阴影没有紫色灯带。底部横排分类入口（外观内饰进 3D 页、充电、车窗座椅进空调页、定位）和快捷行（车门锁、充电口、后备箱、寻车、空调、更多）全接真指令等回执；车灯没有远程指令，不摆假按钮。车身涂装行：亮光/哑光切换膜面，彩绘卡横滑（原车漆、幻彩渐变、赛道条纹、丛林迷彩、星空、火焰、极光波纹）点选直接换车模彩绘，和 3D 页状态同步。样式切换钮轮换大数字→经典→车库，选择记住，旧两种样式保留。待实机确认：车库场景观感、车模大小与拖动旋转和页面滚动会不会打架、数据面板与按钮不重叠、彩绘点选换装、快捷行指令回执、浅色模式下文字可读。"),
         ("v1.5.122", "2026-12-31", "雷达降级，不再当卖点。实测官方账号退出后走远自动上锁稳定，但走回车旁自动解锁受车辆信号标识几分钟就轮换、广播帧稀疏影响，修了几版还是不稳。官方蓝牙钥匙本来就能靠近解锁、走远上锁，是主力；雷达改成走远提醒和补位实验功能。新装默认靠近自动解锁关、远离自动上锁关，远离提醒保留可开；已经设置过的开关不强改，功能代码保留，已开的还能继续用。"),
         ("v1.5.121", "2026-12-31", "再修雷达走回车旁不自动解锁。实测走远自动上锁已成功，走回车旁信号 -64、平滑 -70 明明已过 -71 靠近线，判定却还是未靠近，原因是车辆广播帧稀疏，原来要短时间内攒够 3 帧强信号才算靠近，帧不够就一直不触发。现在最近 6 秒内有 2 次信号过靠近线就算走到车边，单次信号特别强（强出靠近线 6dB 以上）也直接算靠近。防在家误解锁不变：打开软件后的第一次靠近只作基线不解锁、走远一次后回来才自动解锁，标识认回仍保守，解锁前仍查云端真锁状态、真锁着才发。"),
