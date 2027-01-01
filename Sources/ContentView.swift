@@ -783,18 +783,19 @@ struct HomeCarRoadView: View {
     // 自定义车图保存/恢复后版本戳变化，触发主页重绘换图
     @AppStorage("customCarImageRev") private var customRev = 0
     var body: some View {
-        // S5/T5 画布同为660x350、固定150x78框等比适配，两车型显示同尺寸不拉伸；
+        // S5/T5 画布同为660x350、固定138x72框等比适配，两车型显示同尺寸不拉伸；
+        // 框宽138：胎压块(左移40+两列)加车图不超整列宽，车图完整显示不被右边缘裁掉；
         // 深色共用同一张（半透明阴影深底自然变淡，轮下白已清）
         // 用户自制车图（3D 页皮肤/涂鸦保存）按车型优先，没有才用默认图
         if let img = CustomCarImage.load(isT5: Prefs.isT5)
             ?? (Prefs.isT5 ? CarT5Image.front45
                 : (dark ? CarFront45Image.front45Dark : CarFront45Image.front45)) {
             Image(uiImage: img).resizable().aspectRatio(contentMode: .fit)
-                .frame(width: 150, height: 78)
+                .frame(width: 138, height: 72)
                 .id(customRev)
         } else {
             Image(systemName: "car.fill").font(.system(size: 60))
-                .foregroundColor(Theme.ink3).frame(width: 150, height: 78)
+                .foregroundColor(Theme.ink3).frame(width: 138, height: 72)
         }
     }
 }
@@ -2346,14 +2347,16 @@ extension VehiclePage {
         return Button { garageWrapIndex = wrapId; if wrapId == 0 { garagePaintIndex = 4 } } label: {
             VStack(alignment: .leading, spacing: 0) {
                 ZStack(alignment: .topLeading) {
-                    Color(red: 0.16, green: 0.17, blue: 0.20)
+                    // 选中黄底衬透明抠图车身，未选中深灰底
+                    selected ? garageYellow : Color(red: 0.16, green: 0.17, blue: 0.20)
                     // 卡片车图：从 Yard 发的 3D 页彩绘截图抠出的
-                    // 真车身图（原车漆白车图），静态不动不自绘涂装
+                    // 透明底完整车身图，静态不动不自绘涂装；等比
+                    // 适配留边，整车完整显示不裁车头车尾
                     if let carImg = GarageWrapCardImages.image(wrapId: wrapId, isT5: Prefs.isT5) {
                         Image(uiImage: carImg)
-                            .resizable().scaledToFill()
-                            .frame(width: cardW, height: cardW * 0.78)
-                            .clipped()
+                            .resizable().scaledToFit()
+                            .frame(width: cardW - 6, height: cardW * 0.78 - 6)
+                            .padding(3)
                     }
                 }
                 .frame(width: cardW, height: cardW * 0.78)
@@ -2367,12 +2370,15 @@ extension VehiclePage {
                     if selected {
                         Image(systemName: "checkmark")
                             .font(.caption.weight(.heavy))
+                            .fixedSize()
+                            .padding(.trailing, 2)
                     }
                 }
-                .foregroundColor(selected ? garageYellow : .white)
+                .foregroundColor(selected ? .black : .white)
                 .padding(.horizontal, 7).padding(.vertical, 6)
                 .frame(width: cardW, alignment: .leading)
-                .background(Color(red: 0.13, green: 0.14, blue: 0.17))
+                .background(selected ? Color.white
+                            : Color(red: 0.13, green: 0.14, blue: 0.17))
             }
             .clipShape(RoundedRectangle(cornerRadius: 4))
             .overlay(RoundedRectangle(cornerRadius: 4)
@@ -2389,7 +2395,7 @@ extension VehiclePage {
         return Button { UiSound.click(); garageShowPhotoPicker = true } label: {
             VStack(alignment: .leading, spacing: 0) {
                 ZStack {
-                    Color(red: 0.16, green: 0.17, blue: 0.20)
+                    selected ? garageYellow : Color(red: 0.16, green: 0.17, blue: 0.20)
                     if let garagePhotoImage {
                         Image(uiImage: garagePhotoImage)
                             .resizable().scaledToFill()
@@ -2413,12 +2419,15 @@ extension VehiclePage {
                     if selected {
                         Image(systemName: "checkmark")
                             .font(.caption.weight(.heavy))
+                            .fixedSize()
+                            .padding(.trailing, 2)
                     }
                 }
-                .foregroundColor(selected ? garageYellow : .white)
+                .foregroundColor(selected ? .black : .white)
                 .padding(.horizontal, 7).padding(.vertical, 6)
                 .frame(width: cardW, alignment: .leading)
-                .background(Color(red: 0.13, green: 0.14, blue: 0.17))
+                .background(selected ? Color.white
+                            : Color(red: 0.13, green: 0.14, blue: 0.17))
             }
             .clipShape(RoundedRectangle(cornerRadius: 4))
             .overlay(RoundedRectangle(cornerRadius: 4)
@@ -6038,6 +6047,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.5.164", "2027-01-02", "车图完整、背景换真实场景、涂装卡抠透明、去掉倒影。问题：大数字页右下车图被右边缘裁掉显示不全；车库背景青龙白虎、锦鲤、水墨太丑；下面一排涂装卡车图连米色背景都没抠，选中黄底和对勾也显示不全；车模底部倒影看着怪。改法：大数字页车图框收窄到整列放得下，整车完整显示。背景保留红鸟，其余三张换成真实场景——日式停车场、改装车间、玻璃展柜，点涂装行右上按钮切换。涂装卡 S5/T5 十四张全部抠成透明底完整车身，选中时黄底衬车图、名字变白条黑字、对勾完整显示。车模底部镜像倒影整套去掉，只留一点点透黑接触阴影贴地。待实机确认：大数字页车图完整、三张新背景观感、涂装卡选中看得清、车底只有淡淡阴影不飘。"),
         ("v1.5.163", "2027-01-01", "涂装卡车图重做、车库背景换新。问题：下面一排涂装卡抠图把车身抠没了，选中时黄色底又把车图冲得看不清；背景除红色鸟那张外，蓝眼、绿龙、紫虎太丑。改法：S5六种和T5七种涂装卡全部重新裁出完整车身图，不再抠透明，车身完整显示；选中只加黄色边框和黄色名字，不再黄底。背景保留红鸟，其余三张换成青龙白虎（左青龙右白虎）、锦鲤海浪、水墨山水，点涂装行右上按钮切换。待实机确认：涂装卡车身完整、选中看得清、三张新背景观感。"),
         ("v1.5.162", "2027-01-01", "车模位置固定、按键音调小。问题：双指按住能把车模拖着跑，位置不固定不好用；按键音太大、吵，不够机械清脆。改法：取消双指拖动挪位置，车模位置固定在画面里，只留单指拖动转角度、双指捏合调大小，调好长按锁定大小和角度，下次打开、点复位都按锁定的显示，旧版锁过的位置作废。按键音音量压到约三分之一，换成更短更清脆的金属开关咔哒声，仍跟随手机静音。待实机确认：双指拖动不再挪车模、长按锁定大小角度生效、按键音不吵且有机械感。"),
         ("v1.5.161", "2027-01-01", "T5涂装卡换T5车模。问题：切到T5后车库页下面一排涂装卡还是S5车图，和上面的T5车模对不上。改法：用T5七种彩绘截图抠出T5车身图（原车漆、幻彩渐变、赛道条纹、丛林迷彩、星空、火焰、极光波纹），切T5显示T5卡、切S5显示S5卡。待实机确认：T5涂装卡车图对、边缘干净。"),

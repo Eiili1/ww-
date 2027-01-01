@@ -1483,9 +1483,6 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     private var garageRimLight = SCNNode()
     private var garageRedLight = SCNNode()
     private var garageStripLight = SCNNode()
-    private var garageMirrorNode: SCNNode?
-    private var garageMirrorPaint: SCNMaterial?
-    private var garageMirrorHalo: SCNNode?
     private var garageLightingOn = false
     private var shadowNode = SCNNode()
     private var poolFront = SCNNode()
@@ -1753,13 +1750,11 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             cam.vignettingIntensity = 0
             cam.vignettingPower = 0.6
         }
+        // 车库页车底只留一点点透黑阴影，离页恢复原接触阴影
+        shadowNode.opacity = on ? 0.42 : 1
         if on {
             lastLightEnv = -999 // 环境图走3D页同一光影档
         } else {
-            garageMirrorNode?.removeFromParentNode()
-            garageMirrorNode = nil
-            garageMirrorHalo?.removeFromParentNode()
-            garageMirrorHalo = nil
             // 强制下一次 apply 重套光影档环境图，恢复 3D 页口径
             lastLightEnv = -999
         }
@@ -2131,10 +2126,6 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
                 carNode.scale = SCNVector3(1, 1, 1)
                 shadowNode.position = SCNVector3(0, 0.004, 0)
                 shadowNode.scale = SCNVector3(1, 1, 1)
-                garageMirrorNode?.removeFromParentNode()
-                garageMirrorNode = nil
-                garageMirrorHalo?.removeFromParentNode()
-                garageMirrorHalo = nil
             }
             shadowNode.isHidden = false
             if !garageFraming { SCNTransaction.commit() }
@@ -2184,8 +2175,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
                 scene.lightingEnvironment.intensity = 0
             }
         }
-        // 实倒影：车身轮廓镜像贴地（见 ensureGarageMirror）
-        if garageFraming { ensureGarageMirror(mats: mats) }
+        // 车库页不做镜像倒影，车底只留一点点透黑接触阴影
         chargeLightNode.isHidden = !cfg.charging
         applyParts(cfg.partsOpen)
         if cfg.clearToken != lastClearToken {
@@ -2204,77 +2194,6 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         }
     }
 
-    /// 车库实倒影：克隆车身部件挂在 carNode 下、Y 向压扁翻转
-    /// 贴地，跟随开出动画/拖动一起动。车漆材质共享（颜色彩绘
-    /// 同步），其余部件（座椅/内饰/玻璃/轮胎等）统一换暗色
-    /// 材质，只剩车身轮廓，不透座椅。适度不透明+接触阴影，
-    /// 车扎实落地不飘。离页在 apply 里移除。
-    private func ensureGarageMirror(mats: CarModelData.StudioMaterials) {
-        // 倒影车漆单独一份材质并压暗（multiply 深灰），每次
-        // 刷新同步真车漆颜色/彩绘贴图，换色换彩绘倒影跟着变；
-        // 不再与真车共享亮材质，避免倒影亮得像空车壳
-        if garageMirrorNode != nil {
-            if let mp = garageMirrorPaint {
-                mp.diffuse.contents = mats.paint.diffuse.contents
-                mp.multiply.contents = UIColor(white: 0.32, alpha: 1)
-            }
-            return
-        }
-        let dark = SCNMaterial()
-        dark.lightingModel = .constant
-        dark.diffuse.contents = UIColor(white: 0.03, alpha: 1)
-        dark.isDoubleSided = true
-        dark.writesToDepthBuffer = false
-        let mirrorPaint = mats.paint.copy() as! SCNMaterial
-        mirrorPaint.lightingModel = .constant
-        mirrorPaint.multiply.contents = UIColor(white: 0.32, alpha: 1)
-        mirrorPaint.isDoubleSided = true
-        mirrorPaint.writesToDepthBuffer = false
-        garageMirrorPaint = mirrorPaint
-        let mirror = SCNNode()
-        mirror.name = "garageMirror"
-        for child in carNode.childNodes {
-            let clone = child.clone()
-            clone.enumerateChildNodes { node, _ in
-                if let geo = node.geometry {
-                    let copy = geo.copy() as! SCNGeometry
-                    copy.materials = geo.materials.map {
-                        $0 === mats.paint ? mirrorPaint : dark
-                    }
-                    node.geometry = copy
-                }
-            }
-            if let geo = clone.geometry {
-                let copy = geo.copy() as! SCNGeometry
-                copy.materials = geo.materials.map {
-                    $0 === mats.paint ? mirrorPaint : dark
-                }
-                clone.geometry = copy
-            }
-            mirror.addChildNode(clone)
-        }
-        mirror.scale = SCNVector3(1, -0.40, 1)
-        mirror.position = SCNVector3(0, 0.01, 0)
-        mirror.opacity = 0.62
-        mirror.renderingOrder = -8
-        carNode.addChildNode(mirror)
-        garageMirrorNode = mirror
-        // 柔边暗晕盖在倒影上：中心压深、边缘渐隐到地面，
-        // 阴影过渡柔和，倒影融进地面不硬边
-        let haloImg = radialImage(stops: [
-            (0, UIColor.black.withAlphaComponent(0.52)),
-            (0.5, UIColor.black.withAlphaComponent(0.30)),
-            (0.82, UIColor.black.withAlphaComponent(0.10)),
-            (1, .clear),
-        ])
-        let halo = groundPlane(width: 7.6, depth: 4.6,
-                               image: haloImg, additive: false)
-        halo.position = SCNVector3(0, 0.006, 0)
-        halo.renderingOrder = -7
-        carNode.addChildNode(halo)
-        garageMirrorHalo = halo
-    }
-
     /// 后台预解码几何进缓存，completion 回主线程
     func preloadGeometry(isT5: Bool, completion: @escaping () -> Void) {
         if geometryCache[isT5] != nil { completion(); return }
@@ -2291,10 +2210,6 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
 
     private func buildCar(isT5: Bool) {
         currentIsT5 = isT5
-        garageMirrorNode?.removeFromParentNode()
-        garageMirrorNode = nil
-        garageMirrorHalo?.removeFromParentNode()
-        garageMirrorHalo = nil
         carNode.childNodes.forEach { $0.removeFromParentNode() }
         doorPivots = [:]; windowNodes = [:]; trunkPivot = nil
         lastParts = nil
@@ -2802,8 +2717,6 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         yaw = .pi - 0.72; pitch = 0.30; distance = 12.6
         updateCamera()
         shadowNode.isHidden = true
-        garageMirrorNode?.isHidden = true
-        garageMirrorHalo?.isHidden = true
         poolFront.isHidden = true
         poolRear.isHidden = true
         chargeLightNode.isHidden = true
@@ -2819,8 +2732,6 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             let onWhite = view.snapshot()
             self.scene.background.contents = nil
             self.shadowNode.isHidden = false
-            self.garageMirrorNode?.isHidden = false
-            self.garageMirrorHalo?.isHidden = false
             self.scene.background.contents = nil
             self.chargeLightNode.isHidden = !(self.config?.charging ?? false)
             if let cfg = self.config, let mats = self.mats {
