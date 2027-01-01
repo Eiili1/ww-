@@ -923,6 +923,7 @@ struct VehiclePage: View {
     @State private var garageDriveIn = false // 进页开出动画
     @State private var lockChoice = false  // 锁状态过期时明确选锁/解锁
     @State private var trunkChoice = false  // 后备箱云端无状态字段，明确选开/关不取反
+    @State private var chargePortInfo = false  // 充电口无核实远程指令，弹说明不假装
     @State private var confirmAnchor = ""  // 确认弹窗锚哪个按钮 lock/window/trunk
     @State private var countedBottomFeedback = false  // 本页已计入底部反馈计数（防重复加减）
     var body: some View {
@@ -1044,9 +1045,9 @@ struct VehiclePage: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("后备箱")
                 .font(.subheadline.weight(.semibold))
-                .foregroundColor(Theme.ink)
+                .foregroundColor(.white)
             Text("当前显示\(state.trunkOpen == true ? "已开" : "已关")（云端有上报时以云端为准）。请直接选要执行的操作，并确认车后无障碍物。")
-                .font(.caption).foregroundColor(Theme.ink3)
+                .font(.caption).foregroundColor(.white.opacity(0.85))
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 10) {
                 Button {
@@ -1065,19 +1066,45 @@ struct VehiclePage: View {
                 } label: {
                     Text("关后备箱")
                         .font(.body.weight(.semibold))
-                        .foregroundColor(Theme.ink)
+                        .foregroundColor(.white)
                         .frame(maxWidth: .infinity).padding(.vertical, 10)
-                        .background(Theme.tile,
+                        .background(Color.white.opacity(0.16),
                                     in: RoundedRectangle(cornerRadius: 10))
                 }
             }
             Button { trunkChoice = false } label: {
-                Text("取消").font(.caption).foregroundColor(Theme.ink3)
+                Text("取消").font(.caption).foregroundColor(.white.opacity(0.8))
                     .frame(maxWidth: .infinity)
             }
         }
         .padding(14)
         .frame(width: 252)
+        .background(Color(red: 0.08, green: 0.09, blue: 0.11))
+        .presentationBackground(Color(red: 0.08, green: 0.09, blue: 0.11))
+        .presentationCompactAdaptation(.popover)
+    }
+
+    /// 充电口说明弹窗：云端远程开/关充电口指令未核实，
+    /// 不猜编码、不假装能控；明确说明并给充电页入口。
+    private var chargePortPopover: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("充电口").font(.subheadline.weight(.semibold)).foregroundColor(.white)
+            Text("远程开/关充电口的指令还没核实，这里不假装能控、也不猜指令。充电口请在车旁按压开启；看电量和充电状态点下面。")
+                .font(.caption).foregroundColor(.white.opacity(0.85))
+                .fixedSize(horizontal: false, vertical: true)
+            NavigationLink { ChargePage() } label: {
+                Text("去充电页").font(.body.weight(.semibold)).foregroundColor(.black)
+                    .frame(maxWidth: .infinity).padding(.vertical, 10)
+                    .background(garageYellow, in: RoundedRectangle(cornerRadius: 10))
+            }.buttonStyle(.plain)
+            Button { chargePortInfo = false } label: {
+                Text("知道了").font(.caption).foregroundColor(.white.opacity(0.8))
+                    .frame(maxWidth: .infinity)
+            }
+        }
+        .padding(14).frame(width: 252)
+        .background(Color(red: 0.08, green: 0.09, blue: 0.11))
+        .presentationBackground(Color(red: 0.08, green: 0.09, blue: 0.11))
         .presentationCompactAdaptation(.popover)
     }
 
@@ -2130,10 +2157,12 @@ extension VehiclePage {
             .popover(isPresented: lockPopoverBinding, arrowEdge: .bottom) {
                 if lockChoice { lockChoicePopover } else { confirmPopover }
             }
-            NavigationLink { ChargePage() } label: {
-                garageShortcutLabel(icon: "bolt.fill", title: "充电口",
-                                    tint: .white)
-            }.buttonStyle(.plain).frame(maxWidth: .infinity)
+            garageShortcut(icon: "bolt.fill", title: "充电口", tint: .white) {
+                chargePortInfo = true
+            }
+            .popover(isPresented: $chargePortInfo, arrowEdge: .bottom) {
+                chargePortPopover
+            }
             garageShortcut(icon: "car.rear.fill", title: "后备箱",
                            tint: state.trunkOpen == true ? garageYellow : .white) {
                 trunkChoice = true
@@ -2145,11 +2174,10 @@ extension VehiclePage {
                            tint: .white) {
                 Task { await state.operate(.find) }
             }
-            garageShortcut(icon: "fan.fill", title: "空调",
-                           tint: car.acOn == true ? garageYellow : .white) {
-                Task { await state.operate(.ac(on: !(car.acOn ?? false),
-                                               temp: state.acTemp)) }
-            }
+            NavigationLink { AcPage() } label: {
+                garageShortcutLabel(icon: "fan.fill", title: "空调",
+                                    tint: car.acOn == true ? garageYellow : .white)
+            }.buttonStyle(.plain).frame(maxWidth: .infinity)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 6)
@@ -5880,6 +5908,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.5.144", "2027-01-01", "修车库页快捷按钮三处。充电口点按不再跳充电页面：远程开/关充电口指令还没核实，改弹明确说明，不假装能控、不猜指令，弹窗里留充电页入口。后备箱弹窗改深色实底白字，毛玻璃浅底灰字看不清的问题没了。空调点按进空调设置页面，不再直接开空调。待实机确认。"),
         ("v1.5.143", "2027-01-01", "车库页开出动画重做，照参考视频：进页面车从远处小、车头朝前慢慢开近，逐渐转到左前45°停住，约两秒减速缓停，阴影同步放大，明显可见不再一闪而过，只进车库页播一次。白色车头光再压一点，不过曝。待实机确认。"),
         ("v1.5.142", "2027-01-01", "车库页照参考图风格：分类行四钮方角机械边框等宽等高；快捷排去掉更多，车门充电口后备箱寻车空调五等分竖线分隔无方框图标统一；右侧去掉进3D按钮只留车灯复位保存，进3D只走外观内饰；倒影降到极淡只留车身轮廓不映座椅。修3D页滑动旋转被扯回默认角度，转到哪停哪；车库光影对齐3D页正常色，去掉额外染色打光，车漆不再发粉过亮。待实机确认。"),
         ("v1.5.140", "2027-01-01", "车库页开出动画加串页修复。进车库页车模从场景深处开出、减速停到默认位置，约一点二秒，只播一次不影响拖动旋转；车身红色光晕去掉，车底接触阴影加实、轮胎贴地不飘；续航数字和电量百分比换斜体粗字；复位按钮恢复大小位置角度默认。修车库与3D页共用车模串页：进3D页重置相机和背景不再巨大白闪，返回车库恢复车库背景光影和相机默认不再变黑变小反向；保存车图修好，个人签名没有共享容器时存进软件目录也算成功，不再误报保存失败。待实机确认。"),
