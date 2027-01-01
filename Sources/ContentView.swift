@@ -900,8 +900,19 @@ struct VehiclePage: View {
     @AppStorage("homeAutoRefresh") private var autoRefresh = true  // 自动/手动刷新开关（在「更多→设置」里），默认自动
     @Environment(\.colorScheme) private var scheme
     @Namespace private var car3DZoom   // 主页车图 → 全屏3D车模 zoom 转场
-    // 主页双风格：0=现行大数字，1=旧版卡片（Yard 2026-12-18 要求加回）
+    // 主页三风格：0=大数字，1=经典卡片，2=车库（v1.5.123 新增，
+    // 切换钮轮换 0→1→2→0，选择记住，旧样式不删）
     @AppStorage("homeStyle") private var homeStyle = 0
+    // 车库主页 3D 车模状态：与 3D 页同一套键，两边同步
+    @AppStorage("car3d.paint.v4") private var garagePaintIndex = 4
+    @AppStorage("car3d.finish.v1") private var garageFinishIndex = 5
+    @AppStorage("car3d.caliper.v2") private var garageCaliperIndex = 0
+    @AppStorage("car3d.wheel.v2") private var garageWheelIndex = 1
+    @AppStorage("car3d.lightEnv.v2") private var garageLightEnvIndex = 0
+    @AppStorage("car3d.lightEnvOn.v1") private var garageLightEnvOn = true
+    @AppStorage("car3d.lights.v1") private var garageLightsOn = true
+    @AppStorage("car3d.bgMode.v1") private var garageBgMode = 0
+    @AppStorage("car3d.wrap.v1") private var garageWrapIndex = 0
     @State private var lockChoice = false  // 锁状态过期时明确选锁/解锁
     @State private var trunkChoice = false  // 后备箱云端无状态字段，明确选开/关不取反
     @State private var confirmAnchor = ""  // 确认弹窗锚哪个按钮 lock/window/trunk
@@ -910,6 +921,8 @@ struct VehiclePage: View {
         Group {
             if homeStyle == 1 {
                 classicPage
+            } else if homeStyle == 2 {
+                garagePage
             } else {
                 currentPage
             }
@@ -1267,7 +1280,7 @@ struct VehiclePage: View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 14) {
                 PageHeader(title: "车况",
-                           onToggleHomeStyle: { homeStyle = 0 },
+                           onToggleHomeStyle: { homeStyle = 2 },
                            liveRefresh: true)
                 liveRefreshLine()
                 if let car = state.car {
@@ -1750,6 +1763,497 @@ struct VehiclePage: View {
         }.frame(maxWidth: .infinity).padding(.vertical, 40).card()
     }
 }
+
+
+// MARK: - 车库主页（第三风格，v1.5.123，照 Yard 定版预览）
+// 暗色车库场景自绘（墙面分格+灯带+地面透视线+黄色停车线，
+// 不搬极氪素材、不画墙绘）；车模用 3D 页同一套 CarSceneView
+// 与同一套 AppStorage 状态（车漆/膜面/彩绘/卡钳/轮毂），
+// 在这里换彩绘/膜面，3D 页同步；数据全接真车况，车外温度
+// 云端有上报才显示（无数据服务端回 0 已在解析层过滤），
+// 没上报改显总里程，不编数。车灯无远程指令不摆假按钮，
+// 右侧竖排换定位真入口；分类「灯光雨刮」无真功能换充电。
+extension VehiclePage {
+    private var garageYellow: Color { Color(red: 1.0, green: 0.84, blue: 0.0) }
+
+    private var garagePage: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 12) {
+                garageHeader
+                if let car = state.car {
+                    garageScene(car)
+                    garageCategories(car)
+                    garageShortcuts(car)
+                    garagePaintRow
+                    homeFeedbackLine
+                } else {
+                    emptyCard
+                    homeFeedbackLine
+                }
+            }
+            .padding(.horizontal, 16).padding(.vertical, 8)
+        }
+        .refreshable { await state.refresh(silent: true, quietFail: true, manual: true) }
+        .background(Color(red: 0.043, green: 0.047, blue: 0.063).ignoresSafeArea())
+        .environment(\.colorScheme, .dark)
+    }
+
+    private var garageHeader: some View {
+        HStack(spacing: 8) {
+            Text("///").font(.system(size: 20, weight: .black, design: .rounded))
+                .foregroundColor(garageYellow)
+            Text("车库").font(.system(size: 22, weight: .bold))
+                .foregroundColor(.white)
+            Text("GARAGE").font(.caption.weight(.semibold))
+                .foregroundColor(.white.opacity(0.55))
+            Spacer()
+            Button { homeStyle = 0 } label: {
+                Image(systemName: "rectangle.grid.2x2")
+                    .font(.system(size: 15, weight: .semibold))
+                    .frame(width: 40, height: 40)
+                    .background(Color.white.opacity(0.10), in: Circle())
+                    .foregroundColor(.white)
+            }
+            .accessibilityLabel("切换主页风格")
+            Button {
+                Task { await state.manualRefresh() }
+            } label: {
+                Image(systemName: "arrow.clockwise")
+                    .font(.system(size: 15, weight: .semibold))
+                    .rotationEffect(.degrees(state.manualRefreshing ? 360 : 0))
+                    .animation(state.manualRefreshing
+                               ? .linear(duration: 0.8).repeatForever(autoreverses: false)
+                               : .default,
+                               value: state.manualRefreshing)
+                    .frame(width: 40, height: 40)
+                    .background(Color.white.opacity(0.10), in: Circle())
+                    .foregroundColor(.white)
+            }.disabled(state.busy || state.manualRefreshing)
+            .accessibilityLabel(state.manualRefreshing ? "正在刷新" : "刷新车况")
+        }
+    }
+
+    /// 车库场景区：自绘背景 + 左上数据面板 + 右上锁徽标 +
+    /// 右侧竖排按钮 + 3D 车模（可拖动旋转，车底接触阴影
+    /// 由场景自带，无紫色灯带）
+    private func garageScene(_ car: CarState) -> some View {
+        ZStack(alignment: .topLeading) {
+            garageBackdrop
+            CarSceneView(config: garageSceneConfig(car),
+                         onPartTap: { _, _ in },
+                         onWindowSwipe: { _, _ in },
+                         onGraffitiSaved: {})
+                .frame(height: 320)
+                .padding(.top, 54)
+            HStack(alignment: .top, spacing: 8) {
+                garageDataPanel(car)
+                Spacer(minLength: 0)
+                VStack(alignment: .trailing, spacing: 10) {
+                    garageLockBadge(car)
+                    garageRailButton(icon: "speaker.wave.2.fill", label: "寻车") {
+                        Task { await state.operate(.find) }
+                    }
+                    NavigationLink { AcPage() } label: {
+                        garageRailIcon(icon: "fan.fill")
+                    }.buttonStyle(.plain)
+                        .accessibilityLabel("空调")
+                    garageRailButton(icon: "car.rear.fill", label: "后备箱") {
+                        trunkChoice = true
+                    }
+                    if let lat = car.latitude, let lon = car.longitude {
+                        NavigationLink {
+                            VehicleMapPage(latitude: lat, longitude: lon,
+                                           address: address)
+                        } label: {
+                            garageRailIcon(icon: "mappin.and.ellipse")
+                        }.buttonStyle(.plain)
+                            .accessibilityLabel("定位")
+                    }
+                }
+            }
+            .padding(12)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 18))
+        .overlay(RoundedRectangle(cornerRadius: 18)
+            .stroke(Color.white.opacity(0.10), lineWidth: 1))
+    }
+
+    private var garageBackdrop: some View {
+        Canvas { ctx, size in
+            // 墙面：深灰蓝渐变 + 竖分格线 + 顶部灯带
+            let wallH = size.height * 0.62
+            ctx.fill(Path(CGRect(x: 0, y: 0, width: size.width, height: wallH)),
+                     with: .linearGradient(
+                        Gradient(colors: [Color(red: 0.10, green: 0.11, blue: 0.15),
+                                          Color(red: 0.06, green: 0.07, blue: 0.10)]),
+                        startPoint: .zero,
+                        endPoint: CGPoint(x: 0, y: wallH)))
+            for i in 1..<6 {
+                let x = size.width * CGFloat(i) / 6
+                var p = Path()
+                p.move(to: CGPoint(x: x, y: 0))
+                p.addLine(to: CGPoint(x: x, y: wallH))
+                ctx.stroke(p, with: .color(.white.opacity(0.05)), lineWidth: 1)
+            }
+            for frac in [0.10, 0.20] {
+                let y = size.height * frac
+                ctx.fill(Path(roundedRect: CGRect(x: size.width * 0.55, y: y,
+                                                  width: size.width * 0.38, height: 3),
+                              cornerRadius: 1.5),
+                         with: .color(.white.opacity(0.35)))
+            }
+            // 地面：更深 + 透视缝线 + 黄色停车线
+            ctx.fill(Path(CGRect(x: 0, y: wallH, width: size.width,
+                                 height: size.height - wallH)),
+                     with: .linearGradient(
+                        Gradient(colors: [Color(red: 0.09, green: 0.10, blue: 0.13),
+                                          Color(red: 0.04, green: 0.045, blue: 0.06)]),
+                        startPoint: CGPoint(x: 0, y: wallH),
+                        endPoint: CGPoint(x: 0, y: size.height)))
+            let vx = size.width * 0.5
+            for i in -3...3 {
+                var p = Path()
+                p.move(to: CGPoint(x: vx + CGFloat(i) * size.width * 0.06, y: wallH))
+                p.addLine(to: CGPoint(x: vx + CGFloat(i) * size.width * 0.34,
+                                      y: size.height))
+                ctx.stroke(p, with: .color(.white.opacity(0.06)), lineWidth: 1)
+            }
+            for (x0, x1) in [(0.06, 0.30), (0.70, 0.94)] {
+                var p = Path()
+                p.move(to: CGPoint(x: size.width * x0, y: size.height * 0.97))
+                p.addLine(to: CGPoint(x: size.width * x1, y: wallH + 14))
+                ctx.stroke(p, with: .color(garageYellow.opacity(0.75)),
+                           style: StrokeStyle(lineWidth: 4, lineCap: .round))
+            }
+        }
+        .frame(height: 374)
+    }
+
+    private func garageDataPanel(_ car: CarState) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(garageModelName)
+                .font(.system(size: 21, weight: .heavy))
+                .foregroundColor(.white)
+                .lineLimit(1).minimumScaleFactor(0.8)
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(intText(car.rangeKm))
+                    .font(.system(size: 44, weight: .heavy, design: .rounded))
+                    .foregroundColor(.white)
+                    .contentTransition(.numericText(value: car.rangeKm ?? 0))
+                    .animation(.spring(response: 0.45, dampingFraction: 0.90),
+                               value: car.rangeKm)
+                Text("km").font(.subheadline.weight(.semibold))
+                    .foregroundColor(.white.opacity(0.7))
+            }
+            HStack(spacing: 8) {
+                Text("电池电量").font(.caption)
+                    .foregroundColor(.white.opacity(0.75))
+                Text("\(intText(car.soc))%")
+                    .font(.caption.weight(.heavy))
+                    .foregroundColor(.black)
+                    .padding(.horizontal, 6).padding(.vertical, 1)
+                    .background(garageYellow)
+                    .clipShape(RoundedRectangle(cornerRadius: 3))
+            }
+            // 黄色分段电量条：10 段按电量点亮
+            HStack(spacing: 3) {
+                ForEach(0..<10, id: \.self) { i in
+                    RoundedRectangle(cornerRadius: 1.5)
+                        .fill((car.soc ?? 0) >= Double(i + 1) * 10 - 5
+                              ? garageYellow : Color.white.opacity(0.18))
+                        .frame(width: 13, height: 6)
+                }
+            }
+            garageDataRow("车内温度",
+                          car.insideTemp.map { "\(Int($0.rounded()))°C" } ?? "--")
+            if let out = car.outsideTemp {
+                garageDataRow("车外温度", "\(Int(out.rounded()))°C")
+            } else {
+                garageDataRow("总里程", "\(intText(car.odoKm)) km")
+            }
+            Text(liveRefreshNote)
+                .font(.caption2).foregroundColor(.white.opacity(0.5))
+                .lineLimit(1).minimumScaleFactor(0.85)
+        }
+        .padding(12)
+        .background(Color.black.opacity(0.45),
+                    in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12)
+            .stroke(Color.white.opacity(0.10), lineWidth: 1))
+    }
+
+    private func garageDataRow(_ label: String, _ value: String) -> some View {
+        HStack(spacing: 14) {
+            Text(label).font(.caption).foregroundColor(.white.opacity(0.75))
+            Spacer(minLength: 0)
+            Text(value).font(.caption.weight(.semibold))
+                .foregroundColor(.white)
+        }
+        .frame(width: 148)
+    }
+
+    private var garageModelName: String {
+        let model = Prefs.carModelChoice.isEmpty
+            ? (Prefs.modelName.isEmpty ? "阿尔法S5" : Prefs.modelName)
+            : Prefs.displayModelName
+        return model
+    }
+
+    private var liveRefreshNote: String {
+        if state.lockStateStale { return "锁车状态异常 · 请确认" }
+        return (autoRefresh ? "实时刷新中" : "手动刷新") + liveUpdatedText
+    }
+
+    private func garageLockBadge(_ car: CarState) -> some View {
+        let locked = car.locked == true
+        return HStack(spacing: 5) {
+            Image(systemName: locked ? "lock.fill" : "lock.open.fill")
+                .font(.caption.weight(.semibold))
+            Text(state.lockStateStale ? "待确认"
+                 : (locked ? "已上锁" : "未上锁"))
+                .font(.caption.weight(.semibold))
+        }
+        .foregroundColor(state.lockStateStale ? .orange
+                         : (locked ? Color(red: 0.25, green: 0.85, blue: 0.45)
+                            : .orange))
+        .padding(.horizontal, 10).padding(.vertical, 6)
+        .background(Color.black.opacity(0.5),
+                    in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8)
+            .stroke(Color.white.opacity(0.14), lineWidth: 1))
+    }
+
+    private func garageRailIcon(icon: String) -> some View {
+        Image(systemName: icon)
+            .font(.system(size: 17, weight: .semibold))
+            .foregroundColor(.white)
+            .frame(width: 44, height: 44)
+            .background(Color.black.opacity(0.45), in: Circle())
+            .overlay(Circle().stroke(Color.white.opacity(0.16), lineWidth: 1))
+    }
+
+    private func garageRailButton(icon: String, label: String,
+                                  action: @escaping () -> Void) -> some View {
+        Button(action: action) { garageRailIcon(icon: icon) }
+            .buttonStyle(SpringPressStyle())
+            .disabled(state.busy)
+            .accessibilityLabel(label)
+    }
+
+    private func garageCategories(_ car: CarState) -> some View {
+        HStack(spacing: 8) {
+            NavigationLink { Car3DPage() } label: {
+                garageCategory(icon: "paintpalette.fill", title: "外观内饰")
+            }.buttonStyle(.plain)
+            NavigationLink { ChargePage() } label: {
+                garageCategory(icon: "bolt.car.fill", title: "充电")
+            }.buttonStyle(.plain)
+            NavigationLink { AcPage() } label: {
+                garageCategory(icon: "carseat.right.fill", title: "车窗座椅")
+            }.buttonStyle(.plain)
+            if let lat = car.latitude, let lon = car.longitude {
+                NavigationLink {
+                    VehicleMapPage(latitude: lat, longitude: lon,
+                                   address: address)
+                } label: {
+                    garageCategory(icon: "mappin.and.ellipse", title: "定位")
+                }.buttonStyle(.plain)
+            } else {
+                garageCategory(icon: "mappin.and.ellipse", title: "定位")
+                    .opacity(0.45)
+            }
+        }
+    }
+
+    private func garageCategory(icon: String, title: String) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: icon).font(.system(size: 13, weight: .semibold))
+            Text(title).font(.footnote.weight(.semibold))
+                .lineLimit(1).minimumScaleFactor(0.8)
+        }
+        .foregroundColor(.white)
+        .frame(maxWidth: .infinity).padding(.vertical, 11)
+        .background(Color.white.opacity(0.07),
+                    in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8)
+            .stroke(Color.white.opacity(0.12), lineWidth: 1))
+        .contentShape(Rectangle())
+    }
+
+    private func garageShortcuts(_ car: CarState) -> some View {
+        HStack(spacing: 0) {
+            garageShortcut(icon: car.locked == true ? "lock.fill" : "lock.open.fill",
+                           title: "车门",
+                           tint: state.lockStateStale ? .orange
+                               : (car.locked == true
+                                  ? Color(red: 0.25, green: 0.85, blue: 0.45)
+                                  : .orange)) {
+                tapLock(car)
+            }
+            .popover(isPresented: lockPopoverBinding, arrowEdge: .bottom) {
+                if lockChoice { lockChoicePopover } else { confirmPopover }
+            }
+            NavigationLink { ChargePage() } label: {
+                garageShortcutLabel(icon: "bolt.fill", title: "充电口",
+                                    tint: .white)
+            }.buttonStyle(.plain)
+            garageShortcut(icon: "car.rear.fill", title: "后备箱",
+                           tint: state.trunkOpen == true ? garageYellow : .white) {
+                trunkChoice = true
+            }
+            .popover(isPresented: $trunkChoice, arrowEdge: .bottom) {
+                trunkChoicePopover
+            }
+            garageShortcut(icon: "speaker.wave.2.fill", title: "寻车",
+                           tint: .white) {
+                Task { await state.operate(.find) }
+            }
+            garageShortcut(icon: "fan.fill", title: "空调",
+                           tint: car.acOn == true ? garageYellow : .white) {
+                Task { await state.operate(.ac(on: !(car.acOn ?? false),
+                                               temp: state.acTemp)) }
+            }
+            NavigationLink { MorePage() } label: {
+                garageShortcutLabel(icon: "slider.horizontal.3", title: "更多",
+                                    tint: garageYellow)
+            }.buttonStyle(.plain)
+        }
+        .padding(.vertical, 10)
+        .background(Color.white.opacity(0.05),
+                    in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func garageShortcutLabel(icon: String, title: String,
+                                     tint: Color) -> some View {
+        VStack(spacing: 5) {
+            Image(systemName: icon).font(.system(size: 19, weight: .semibold))
+            Text(title).font(.caption)
+        }
+        .foregroundColor(tint)
+        .frame(maxWidth: .infinity)
+        .contentShape(Rectangle())
+    }
+
+    private func garageShortcut(icon: String, title: String, tint: Color,
+                                action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            garageShortcutLabel(icon: icon, title: title, tint: tint)
+        }
+        .buttonStyle(SpringPressStyle())
+        .disabled(state.busy)
+    }
+
+    /// 车身涂装行：亮光/哑光对应膜面（超亮镜面/磨砂质感），
+    /// 彩绘卡横滑点选直接换车模彩绘，与 3D 页同一状态
+    private var garagePaintRow: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                Text("▎车身涂装").font(.headline.weight(.bold))
+                    .foregroundColor(.white)
+                HStack(spacing: 0) {
+                    garageFinishButton(title: "亮光", finish: 1)
+                    garageFinishButton(title: "哑光", finish: 5)
+                }
+                .background(Color.white.opacity(0.10),
+                            in: RoundedRectangle(cornerRadius: 8))
+                Spacer()
+                NavigationLink { Car3DPage() } label: {
+                    HStack(spacing: 2) {
+                        Text("彩绘").font(.footnote.weight(.semibold))
+                        Image(systemName: "chevron.right")
+                            .font(.caption2.weight(.bold))
+                    }
+                    .foregroundColor(garageYellow)
+                }.buttonStyle(.plain)
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    ForEach(Array(WrapPattern.visibleIds.prefix(7).enumerated()),
+                            id: \.element) { idx, wrapId in
+                        garageWrapCard(index: idx, wrapId: wrapId)
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+        }
+    }
+
+    private func garageFinishButton(title: String, finish: Int) -> some View {
+        Button { garageFinishIndex = finish } label: {
+            Text(title)
+                .font(.footnote.weight(.semibold))
+                .foregroundColor(garageFinishIndex == finish
+                                 ? .black : .white.opacity(0.75))
+                .padding(.horizontal, 16).padding(.vertical, 6)
+                .background(garageFinishIndex == finish
+                            ? garageYellow : Color.clear,
+                            in: RoundedRectangle(cornerRadius: 8))
+        }.buttonStyle(.plain)
+    }
+
+    private func garageWrapCard(index: Int, wrapId: Int) -> some View {
+        let selected = WrapPattern.effectiveId(garageWrapIndex) == wrapId
+        return Button { garageWrapIndex = wrapId } label: {
+            VStack(alignment: .leading, spacing: 0) {
+                ZStack(alignment: .topLeading) {
+                    if wrapId == 0 {
+                        swiftColor(studioPaints[min(max(garagePaintIndex, 0), 8)].hex)
+                    } else if let img = WrapPattern.image(id: wrapId) {
+                        Image(uiImage: img)
+                            .resizable().scaledToFill()
+                    } else {
+                        Color.white.opacity(0.15)
+                    }
+                    Text(String(format: "%02d", index + 1))
+                        .font(.caption2.weight(.bold))
+                        .foregroundColor(.white)
+                        .shadow(color: .black.opacity(0.6), radius: 2)
+                        .padding(5)
+                }
+                .frame(width: 104, height: 62)
+                .clipped()
+                HStack(spacing: 4) {
+                    Text(WrapPattern.names[wrapId])
+                        .font(.caption.weight(.semibold))
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                    if selected {
+                        Image(systemName: "checkmark")
+                            .font(.caption2.weight(.heavy))
+                    }
+                }
+                .foregroundColor(selected ? .black : .white)
+                .padding(.horizontal, 7).padding(.vertical, 5)
+                .frame(width: 104, alignment: .leading)
+                .background(selected ? Color.white : Color.white.opacity(0.08))
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10)
+                .stroke(selected ? garageYellow : Color.white.opacity(0.14),
+                        lineWidth: selected ? 2 : 1))
+        }.buttonStyle(.plain)
+    }
+
+    private func garageSceneConfig(_ car: CarState) -> CarSceneConfig {
+        var parts = [Bool](repeating: false, count: 9)
+        for i in 0..<4 where car.doorOpen[i] == true { parts[i] = true }
+        for i in 0..<4 where car.windowOpenEach[i] == true { parts[4 + i] = true }
+        if state.trunkOpen == true { parts[8] = true }
+        return CarSceneConfig(
+            paintIndex: garagePaintIndex, finishIndex: garageFinishIndex,
+            caliperIndex: garageCaliperIndex, wheelIndex: garageWheelIndex,
+            lightEnvIndex: garageLightEnvIndex,
+            lightEnvOn: garageLightEnvOn, lightsOn: garageLightsOn,
+            bgMode: garageBgMode,
+            wrapIndex: WrapPattern.effectiveId(garageWrapIndex),
+            photoVersion: 0, mode: .viewControl,
+            brushIndex: 0, brushSize: 8, sticker: nil,
+            locked: car.locked ?? true,
+            charging: car.charging ?? false,
+            clearToken: 0, saveToken: 0,
+            partsOpen: parts, panelExpanded: false, homeFraming: true)
+    }
+}
+
 
 
 /// 手机定位（仅车辆位置页用）：进页请求授权、持续更新算与车的
@@ -5337,6 +5841,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.5.123", "2027-01-01", "主页新增第三种样式「车库」。照 Yard 定版的车库风预览做：暗色车库场景、左上数据面板（续航大数字、电量黄色分段条、车内温度，车外温度云端有上报才显示、没上报改显总里程，不编数）、右上已上锁/未上锁徽标、右侧竖排寻车/空调/后备箱/定位按钮，车模居中是 3D 页同一台车、能拖动旋转，车底自然阴影没有紫色灯带。底部横排分类入口（外观内饰进 3D 页、充电、车窗座椅进空调页、定位）和快捷行（车门锁、充电口、后备箱、寻车、空调、更多）全接真指令等回执；车灯没有远程指令，不摆假按钮。车身涂装行：亮光/哑光切换膜面，彩绘卡横滑（原车漆、幻彩渐变、赛道条纹、丛林迷彩、星空、火焰、极光波纹）点选直接换车模彩绘，和 3D 页状态同步。样式切换钮轮换大数字→经典→车库，选择记住，旧两种样式保留。待实机确认：车库场景观感、车模大小与拖动旋转和页面滚动会不会打架、数据面板与按钮不重叠、彩绘点选换装、快捷行指令回执、浅色模式下文字可读。"),
         ("v1.5.122", "2026-12-31", "雷达降级，不再当卖点。实测官方账号退出后走远自动上锁稳定，但走回车旁自动解锁受车辆信号标识几分钟就轮换、广播帧稀疏影响，修了几版还是不稳。官方蓝牙钥匙本来就能靠近解锁、走远上锁，是主力；雷达改成走远提醒和补位实验功能。新装默认靠近自动解锁关、远离自动上锁关，远离提醒保留可开；已经设置过的开关不强改，功能代码保留，已开的还能继续用。"),
         ("v1.5.121", "2026-12-31", "再修雷达走回车旁不自动解锁。实测走远自动上锁已成功，走回车旁信号 -64、平滑 -70 明明已过 -71 靠近线，判定却还是未靠近，原因是车辆广播帧稀疏，原来要短时间内攒够 3 帧强信号才算靠近，帧不够就一直不触发。现在最近 6 秒内有 2 次信号过靠近线就算走到车边，单次信号特别强（强出靠近线 6dB 以上）也直接算靠近。防在家误解锁不变：打开软件后的第一次靠近只作基线不解锁、走远一次后回来才自动解锁，标识认回仍保守，解锁前仍查云端真锁状态、真锁着才发。"),
         ("v1.5.120", "2026-12-31", "修雷达标识轮换后靠近不解锁。实测离开自动上锁已成功，但车辆广播标识几分钟就轮换，旧标识变弱到 -90、新标识强信号出现却认不回，判定只看旧标识，走回车旁也不解锁。现在旧标识连续弱于离开线或消失超过 10 秒后，新出现的未命名仅广播候选只要峰值过靠近线、持续扫到 3 秒、是同类最强，就认回成同一台车并立刻用新信号重新判定靠近，满足条件就自动解锁；认回事件会记在技术细节「上次自动动作」里。防误认边界不变：普通打开软件时不认回、打开软件后第一次靠近只作基线，在家不会把别家设备认成车误解锁。"),
