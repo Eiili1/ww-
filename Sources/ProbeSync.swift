@@ -13,7 +13,7 @@ import UIKit
 /// - 二维码 JSON：{"v":1,"type":"wcar-probe",
 ///   "url":"http://<局域网IP>:8899","token":"...","name":"W车机探针"}
 /// - GET {url}/api/v1/health?token=TOKEN
-///   → {"ok":true,"version":"0.1.0","points":N,
+///   → {"ok":true,"version":"0.1.1","points":N,
 ///      "oldest":ms或null,"latest":ms或null}
 /// - GET {url}/api/v1/points?token=TOKEN&since=ms&until=ms
 ///   → {"ok":true,"points":[{"ts":ms,"lat":..,"lon":..,"acc":..,
@@ -29,7 +29,7 @@ import UIKit
 /// W车机探针 APK 下载链接（集中一处，方便换链接）。
 /// TODO: 主代理上传 APK 后把占位字符串替换成真实下载链接；
 /// 占位期间下载/复制按钮禁用并提示，不打开无效地址。
-let probeAPKDownloadURL = "https://cdn.jsdelivr.net/gh/Eiili1/-@54ca2e3/WProbe-0.1.0.apk"
+let probeAPKDownloadURL = "https://cdn.jsdelivr.net/gh/Eiili1/-@main/WProbe-0.1.1.apk"
 
 // MARK: - 协议模型
 
@@ -82,8 +82,8 @@ enum ProbeSyncError: LocalizedError {
     case unauthorized
     case timeout
     case unreachable
-    case http(Int)
-    case badResponse
+    case http(String, Int)
+    case badResponse(String, Int)   // 哪一步, 收到字节数
 
     var errorDescription: String? {
         switch self {
@@ -95,10 +95,10 @@ enum ProbeSyncError: LocalizedError {
             return "连接探针超时。多半是手机还没连上车机热点，或探针服务没开；连好热点、确认探针在运行后再试。"
         case .unreachable:
             return "连不上车机探针。请确认手机已连上车机热点、探针服务已开启；如果系统问过本地网络权限被拒绝，去系统设置里给 W控车 打开「本地网络」。"
-        case .http(let code):
-            return "探针返回了错误（\(code)），这次没有同步。确认探针在运行后再试。"
-        case .badResponse:
-            return "探针返回的数据看不懂，这次没有同步。请确认扫的是 W车机探针的二维码、探针版本没问题。"
+        case .http(let stage, let code):
+            return "探针在\(stage)这一步返回了错误（HTTP \(code)），这次没有同步。确认探针在运行、已更新到最新版后再试。"
+        case .badResponse(let stage, let bytes):
+            return "探针返回的数据看不懂（卡在\(stage)这一步，收到 \(bytes) 字节），这次没有同步。请把车机探针更新到最新版、确认服务在运行后再扫一次。"
         }
     }
 }
@@ -207,6 +207,60 @@ enum ProbeSyncLogic {
     }
 }
 
+
+// MARK: - 容错解析（旧探针可能输出 NaN/Infinity 等非法 JSON，
+// 或个别点字段异常；逐点解析，坏点跳过不整包失败）
+
+enum ProbeTolerantParse {
+    static func jsonObject(_ data: Data) -> [String: Any]? {
+        var text = String(decoding: data, as: UTF8.self)
+        for bad in [":NaN", ":Infinity", ":-Infinity",
+                    ": NaN", ": Infinity", ": -Infinity"] {
+            text = text.replacingOccurrences(of: bad, with: ":null")
+        }
+        guard let cleaned = text.data(using: .utf8),
+              let obj = try? JSONSerialization.jsonObject(
+                with: cleaned),
+              let dict = obj as? [String: Any] else { return nil }
+        return dict
+    }
+
+    static func num(_ v: Any?) -> Double? {
+        if let n = v as? NSNumber {
+            let d = n.doubleValue
+            return d.isFinite ? d : nil
+        }
+        if let str = v as? String, let d = Double(str), d.isFinite {
+            return d
+        }
+        return nil
+    }
+
+    /// 返回 (好点, 坏点数)；顶层结构不对返回 nil
+    static func points(_ data: Data) -> ([ProbePoint], Int)? {
+        guard let dict = jsonObject(data),
+              (dict["ok"] as? Bool) == true,
+              let arr = dict["points"] as? [Any] else { return nil }
+        var out: [ProbePoint] = []
+        var bad = 0
+        for item in arr {
+            guard let d = item as? [String: Any],
+                  let ts = num(d["ts"]),
+                  let lat = num(d["lat"]),
+                  let lon = num(d["lon"]) else {
+                bad += 1
+                continue
+            }
+            out.append(ProbePoint(
+                ts: Int64(ts), lat: lat, lon: lon,
+                acc: num(d["acc"]), speed: num(d["speed"]),
+                bearing: num(d["bearing"]), soc: num(d["soc"]),
+                carSpeedKmh: num(d["carSpeedKmh"])))
+        }
+        return (out, bad)
+    }
+}
+
 // MARK: - 同步客户端
 
 enum ProbeSyncClient {
@@ -218,7 +272,7 @@ enum ProbeSyncClient {
             as? NSNumber)?.int64Value
     }
 
-    private static func get(_ url: URL) async throws -> Data {
+    private static func get(_ url: URL, stage: String) async throws -> Data {
         var req = URLRequest(url: url)
         req.timeoutInterval = 10
         let config = URLSessionConfiguration.ephemeral
@@ -230,7 +284,7 @@ enum ProbeSyncClient {
             let (data, resp) = try await session.data(for: req)
             let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
             if code == 401 { throw ProbeSyncError.unauthorized }
-            guard code == 200 else { throw ProbeSyncError.http(code) }
+            guard code == 200 else { throw ProbeSyncError.http(stage, code) }
             return data
         } catch let e as ProbeSyncError {
             throw e
@@ -253,11 +307,13 @@ enum ProbeSyncClient {
             query: [("token", qr.token)]) else {
             throw ProbeSyncError.badQR
         }
-        let healthData = try await get(healthURL)
-        guard let health = try? JSONDecoder().decode(
-            ProbeHealth.self, from: healthData), health.ok else {
-            throw ProbeSyncError.badResponse
+        let healthData = try await get(healthURL, stage: "确认探针")
+        guard let healthDict = ProbeTolerantParse.jsonObject(
+                healthData),
+              (healthDict["ok"] as? Bool) == true else {
+            throw ProbeSyncError.badResponse("确认探针", healthData.count)
         }
+        let healthVersion = healthDict["version"] as? String
 
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
         let since = lastSyncTs ?? (nowMs - 30 * 24 * 3600 * 1000)
@@ -268,15 +324,16 @@ enum ProbeSyncClient {
                     ("until", String(nowMs))]) else {
             throw ProbeSyncError.badQR
         }
-        let pointsData = try await get(pointsURL)
-        guard let resp = try? JSONDecoder().decode(
-            ProbePointsResponse.self, from: pointsData), resp.ok else {
-            throw ProbeSyncError.badResponse
+        let pointsData = try await get(pointsURL, stage: "拉轨迹点")
+        guard let (parsedPoints, badPoints) =
+                ProbeTolerantParse.points(pointsData) else {
+            throw ProbeSyncError.badResponse("拉轨迹点", pointsData.count)
         }
 
         var result = ProbeSyncResult()
-        result.fetched = resp.points.count
-        result.probeVersion = health.version
+        result.fetched = parsedPoints.count + badPoints
+        result.skipped += badPoints
+        result.probeVersion = healthVersion
 
         // 与现有行程库全部点去重（同 ts 同坐标），批内也去重
         var seen = Set<String>()
@@ -289,7 +346,7 @@ enum ProbeSyncClient {
             }
         }
         var fresh: [ProbePoint] = []
-        for p in resp.points.sorted(by: { $0.ts < $1.ts }) {
+        for p in parsedPoints.sorted(by: { $0.ts < $1.ts }) {
             guard abs(p.lat) <= 90, abs(p.lon) <= 180,
                   !(p.lat == 0 && p.lon == 0), p.ts > 0 else {
                 result.skipped += 1
@@ -318,7 +375,7 @@ enum ProbeSyncClient {
         GPSTripStore.appendMany(trips)
 
         // 成功才推进游标
-        if let latest = resp.points.map(\.ts).max() {
+        if let latest = parsedPoints.map(\.ts).max() {
             UserDefaults.standard.set(
                 NSNumber(value: max(since, latest)),
                 forKey: cursorKey)
