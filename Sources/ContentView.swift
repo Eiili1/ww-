@@ -1883,8 +1883,9 @@ extension VehiclePage {
                 // 顶部和分类行底部一起被裁（v1.5.128 修）。
                 // 比例照定版预览：车缩小（距离 7.6）右移下移，
                 // 完全避开左上数据面板，车在面板下方右侧
-                .scaleEffect(garageDriveIn ? 1 : 0.52, anchor: .bottom)
-                .offset(x: garageDriveIn ? 12 : 78, y: garageDriveIn ? 72 : 6)
+                // 开出动画走 3D 相机（远处正面开近转左前45°），
+                // 这里不再叠缩放假动画，只保留默认位置偏移
+                .offset(x: 12, y: 72)
                 .id(garageSceneEpoch)
             HStack(alignment: .top, spacing: 8) {
                 garageDataPanel(car)
@@ -1930,7 +1931,7 @@ extension VehiclePage {
             garageSceneEpoch += 1
             garageDriveIn = false
             DispatchQueue.main.async {
-                withAnimation(.timingCurve(0.16, 0.84, 0.30, 1.0, duration: 1.2)) {
+                withAnimation(.timingCurve(0.16, 0.84, 0.30, 1.0, duration: 2.0)) {
                     garageDriveIn = true
                 }
             }
@@ -5879,6 +5880,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.5.143", "2027-01-01", "车库页开出动画重做，照参考视频：进页面车从远处小、车头朝前慢慢开近，逐渐转到左前45°停住，约两秒减速缓停，阴影同步放大，明显可见不再一闪而过，只进车库页播一次。白色车头光再压一点，不过曝。待实机确认。"),
         ("v1.5.142", "2027-01-01", "车库页照参考图风格：分类行四钮方角机械边框等宽等高；快捷排去掉更多，车门充电口后备箱寻车空调五等分竖线分隔无方框图标统一；右侧去掉进3D按钮只留车灯复位保存，进3D只走外观内饰；倒影降到极淡只留车身轮廓不映座椅。修3D页滑动旋转被扯回默认角度，转到哪停哪；车库光影对齐3D页正常色，去掉额外染色打光，车漆不再发粉过亮。待实机确认。"),
         ("v1.5.140", "2027-01-01", "车库页开出动画加串页修复。进车库页车模从场景深处开出、减速停到默认位置，约一点二秒，只播一次不影响拖动旋转；车身红色光晕去掉，车底接触阴影加实、轮胎贴地不飘；续航数字和电量百分比换斜体粗字；复位按钮恢复大小位置角度默认。修车库与3D页共用车模串页：进3D页重置相机和背景不再巨大白闪，返回车库恢复车库背景光影和相机默认不再变黑变小反向；保存车图修好，个人签名没有共享容器时存进软件目录也算成功，不再误报保存失败。待实机确认。"),
         ("v1.5.138", "2027-01-01", "车库页修正：选原车漆车模恢复白色（之前残留绿色车漆）；地面倒影恢复淡淡一层贴地，不再透视；快捷按钮一排照效果图每个加深色底细边框；彩绘卡编号已去掉。待实机确认。"),

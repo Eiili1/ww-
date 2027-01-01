@@ -1710,7 +1710,8 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         }
         garageRedLight.isHidden = true // 红光晕去掉，不染车身
         if let cam = cameraNode.camera {
-            cam.exposureOffset = CGFloat(log2(0.98))
+            // 车库页曝光再压一点，白色车头不过曝；离页恢复
+            cam.exposureOffset = CGFloat(log2(on ? 0.86 : 0.98))
             cam.bloomIntensity = 0
             cam.bloomThreshold = 0.82
             cam.vignettingIntensity = 0
@@ -2064,7 +2065,20 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             view?.backgroundColor = .clear
             view?.isOpaque = false
             if garageFraming {
+                // 开出动画（照参考视频）：先摆远处正面小车，
+                // 再用 2 秒减速开近并转到左前45°停住。
+                // 相机节点走 SCNTransaction 插值，明显可见。
+                yaw = Float.pi; pitch = 0.16; distance = 14.5
+                yawVel = 0
+                panelExpanded = cfg.panelExpanded
+                updateCamera()
                 yaw = Float.pi - 0.72; pitch = 0.07; distance = 6.9
+                SCNTransaction.begin()
+                SCNTransaction.animationDuration = 2.0
+                SCNTransaction.animationTimingFunction =
+                    CAMediaTimingFunction(controlPoints: 0.16, 0.84, 0.30, 1.0)
+                updateCamera()
+                SCNTransaction.commit()
             } else if homeFraming {
                 yaw = 0.72; pitch = 0.24; distance = 12.4
             } else {
@@ -2072,7 +2086,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             }
             yawVel = 0
             panelExpanded = cfg.panelExpanded
-            updateCamera()
+            if !garageFraming { updateCamera() } // 车库已在动画事务里
             applyGarageLighting(garageFraming)
             if !garageFraming {
                 garageMirrorNode?.removeFromParentNode()
