@@ -1847,7 +1847,6 @@ extension VehiclePage {
             Text("GARAGE").font(.caption.weight(.semibold))
                 .foregroundColor(.white.opacity(0.55))
             Spacer()
-            VStack(alignment: .trailing, spacing: 8) {
             HStack(spacing: 8) {
             Button { homeStyle = 0 } label: {
                 Image(systemName: "rectangle.grid.2x2")
@@ -1872,17 +1871,6 @@ extension VehiclePage {
                     .foregroundColor(.white)
             }.disabled(state.busy || state.manualRefreshing)
             .accessibilityLabel(state.manualRefreshing ? "正在刷新" : "刷新车况")
-            }
-            // 刷新按钮正下方 3D 车模入口（与刷新同宽右对齐，图标用 3D 字样）
-            NavigationLink { Car3DPage() } label: {
-                Text("3D")
-                    .font(.system(size: 14, weight: .black, design: .rounded))
-                    .italic()
-                    .frame(width: 36, height: 36)
-                    .background(Color.white.opacity(0.10), in: Circle())
-                    .foregroundColor(.white)
-            }
-            .accessibilityLabel("进入3D车模")
             }
         }
     }
@@ -1938,7 +1926,7 @@ extension VehiclePage {
                 VStack(alignment: .trailing, spacing: 10) {
                     garageLockBadge(car)
                     // 右侧竖排只做 3D 相关（与下面分类/快捷行不重复）：
-                    // 车灯开关/旋转复位/保存车图，全真功能；进3D只留外观内饰
+                    // 车灯开关/旋转复位/保存车图，全真功能；进3D在保存下方
                     // 照图右上双圆钮起头（直径约 9.5% 屏宽），
                     // 其下单列右对齐
                     HStack(spacing: 8) {
@@ -1956,6 +1944,19 @@ extension VehiclePage {
                                      label: "保存车图") {
                         garageSaveToken += 1
                     }
+                    // 3D 车模入口挪到右侧按钮列保存按钮下方，
+                    // 顶部只留风格+刷新，标题行不再多出一排挤压页面
+                    NavigationLink { Car3DPage() } label: {
+                        Text("3D")
+                            .font(.system(size: 14, weight: .black, design: .rounded))
+                            .italic()
+                            .foregroundColor(.white)
+                            .frame(width: 38, height: 38)
+                            .background(Color.black.opacity(0.45), in: Circle())
+                            .overlay(Circle().stroke(Color.white.opacity(0.16), lineWidth: 1))
+                    }
+                    .buttonStyle(SpringPressStyle())
+                    .accessibilityLabel("进入3D车模")
                 }
             }
             .padding(.horizontal, 14).padding(.top, 22)
@@ -5972,6 +5973,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.5.155", "2027-01-01", "3D按钮挪位置。问题：3D按钮在顶部刷新下面多占一排，标题行变高、页面被压缩，分类按键盖到车模。改法：3D按钮挪到右侧按钮列保存按钮下面，顶部只留风格和刷新两个按钮，页面恢复原比例不压缩。待实机确认。"),
         ("v1.5.154", "2027-01-01", "车库背景恢复同风格。问题：1.5.152的城市夜景等背景太丑、布局压缩也不要。改法：删掉豪华展厅、城市夜景、霓虹隧道，布局恢复原样，只保留3D字样按钮；背景只换图案，新增蓝眼、绿龙、紫虎三张同车库风格变体，点背景按钮或长按场景切换，其他不动。待实机确认。"),
         ("v1.5.153", "2027-01-01", "车库页右上进车模按钮调整。问题：立方体图标看不出是进3D车模。改法：按钮对齐在刷新按钮正下方，图标换成3D字样，一眼能认。待实机确认。"),
         ("v1.5.152", "2027-01-01", "车库页上移压缩加多背景。问题：涂装卡名字被底部导航挡住。改法：场景区缩高、间距压缩、底部留白，名字完整露出；背景新增豪华展厅、城市夜景、霓虹隧道三张，点涂装行右上背景按钮或长按场景切换，记住选择。待实机确认。"),
