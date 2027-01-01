@@ -1362,6 +1362,8 @@ struct CarSceneView: UIViewRepresentable {
     }
 
     func makeUIView(context: Context) -> SCNView {
+        // 归属锁：谁 make 谁是当前页，被盖住的旧页刷新不许再套配置
+        context.coordinator.claimOwner(config)
         let cached = CarSceneCache.obtain()
         cached.coordinator.attach(view: cached.view,
                                   clearToken: config.clearToken,
@@ -1374,7 +1376,8 @@ struct CarSceneView: UIViewRepresentable {
         // 共用 SCNView：被导航盖住的页面仍会刷新 apply，
         // framing 来回切换会把 3D 页旋转扯回默认。只让
         // 在窗口里的页面套用配置，转到哪停哪。
-        guard uiView.window != nil else { return }
+        guard uiView.window != nil,
+              context.coordinator.isOwner(config) else { return }
         context.coordinator.apply(config, callbacks: callbacks)
     }
 
@@ -1497,6 +1500,15 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     private var panelExpanded = false
     private var homeFraming = false
     private var garageFraming = false
+    private var ownerKey = ""
+    func claimOwner(_ cfg: CarSceneConfig) {
+        ownerKey = cfg.garageFraming ? "garage"
+            : (cfg.homeFraming ? "home" : "3d")
+    }
+    func isOwner(_ cfg: CarSceneConfig) -> Bool {
+        ownerKey == (cfg.garageFraming ? "garage"
+            : (cfg.homeFraming ? "home" : "3d"))
+    }
 
     // 相机：竖屏 fov50，默认距离按车长占屏宽 92% 反算约 11m
     private var yaw: Float = 0.52
@@ -2044,6 +2056,12 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             // 默认并清场景背景。之前进 3D 页（homeFraming 关）
             // 不重置，车库近距离相机带过去车模巨大；保存车图
             // 的黑白底也可能残留成白闪/黑底。
+            // 先摆正再显示：杀掉车库开出动画残留、关隐式动画，
+            // 相机/车位置一次到位，不闪不跳
+            carNode.removeAllAnimations()
+            shadowNode.removeAllAnimations()
+            SCNTransaction.begin()
+            SCNTransaction.disableActions = true
             scene.background.contents = nil
             view?.backgroundColor = .clear
             view?.isOpaque = false
@@ -2063,6 +2081,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
                 carNode.scale = SCNVector3(0.5, 0.5, 0.5)
                 shadowNode.position = SCNVector3(start.x, 0.004, start.z)
                 shadowNode.scale = SCNVector3(0.5, 0.5, 0.5)
+                SCNTransaction.commit() // 摆正事务结束，下面开出动画照常播
                 SCNTransaction.begin()
                 SCNTransaction.animationDuration = 2.5
                 SCNTransaction.animationTimingFunction =
@@ -2090,6 +2109,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
                 garageMirrorNode = nil
             }
             shadowNode.isHidden = false
+            if !garageFraming { SCNTransaction.commit() }
         }
         if cfg.panelExpanded != panelExpanded {
             panelExpanded = cfg.panelExpanded
