@@ -2537,7 +2537,16 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
                 return
             }
             yaw = panStartYaw - dx * 0.008
-            pitch = min(0.85, max(0.05, panStartPitch + dy * 0.005))
+            // 俯仰角限位：车库页默认眼平 pitch 0.07，只在眼平
+            // 附近小范围动，不让拖成俯视看车顶/仰视钻车底；
+            // 3D 页保留上下转但别翻过头；经典主页居中。
+            // 左右旋转 yaw 不限。
+            let pitchRange: ClosedRange<Float> = garageFraming
+                ? -0.02...0.22
+                : (homeFraming ? 0.05...0.50 : 0.02...0.60)
+            pitch = min(pitchRange.upperBound,
+                        max(pitchRange.lowerBound,
+                            panStartPitch + dy * 0.005))
             let vel = gesture.velocity(in: view)
             yawVel = Float(-vel.x) * 0.008 / 60
             updateCamera()
