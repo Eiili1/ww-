@@ -1649,9 +1649,9 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         strip.type = .spot
         strip.color = uiColor(0xFFFFFF)
         strip.intensity = 1900
+        // SCNLight 无 spotFalloffExponent，边缘衰减由内外角差（28°→58°）自然形成
         strip.spotInnerAngle = 28
         strip.spotOuterAngle = 58
-        strip.spotFalloffExponent = 1.6
         garageStripLight.light = strip
         garageStripLight.position = SCNVector3(0.6, 9, -2.2)
         garageStripLight.look(at: SCNVector3(0, 0, 0))
