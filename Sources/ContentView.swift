@@ -1950,6 +1950,29 @@ extension VehiclePage {
     /// 车库场景区：自绘背景 + 左上数据面板 + 右上锁徽标 +
     /// 右侧竖排按钮 + 3D 车模（可拖动旋转，车底接触阴影
     /// 由场景自带，无紫色灯带）
+    /// 每张背景单独对车位：背景图地面透视各不相同，
+    /// 共用一个偏移车就悬空。carX/carY=车模固定位置，
+    /// shadowBottom=透黑阴影中心离场景底的比例（贴轮线），
+    /// bgShift=背景图横移让车位线对准车，tint=地面光色
+    private var garagePlacement: (carX: CGFloat, carY: CGFloat,
+                                  shadowBottom: CGFloat, shadowW: CGFloat,
+                                  bgShift: CGFloat, tint: Color) {
+        switch ((garageBgIndex % 4) + 4) % 4 {
+        case 1: // 日式停车场：车位在右、地面低，车下移进车位框
+            return (14, 100, 0.185, 0.66, -42,
+                    Color(red: 1.0, green: 0.72, blue: 0.42))
+        case 2: // 改装车间：车位居中、木地板反光，车居中下移
+            return (8, 94, 0.205, 0.64, 18,
+                    Color(red: 1.0, green: 0.62, blue: 0.38))
+        case 3: // 玻璃展柜：车停展台台面上，比地面高一截
+            return (12, 70, 0.255, 0.60, 10,
+                    Color(red: 0.75, green: 0.85, blue: 1.0))
+        default: // 红鸟车库：原定版位置
+            return (28, 84, 0.225, 0.62, 0,
+                    Color(red: 1.0, green: 0.35, blue: 0.38))
+        }
+    }
+
     private func garageScene(_ car: CarState) -> some View {
         ZStack(alignment: .topLeading) {
             garageBackdrop
@@ -1958,17 +1981,21 @@ extension VehiclePage {
             VStack {
                 Spacer()
                 ZStack {
-                    Ellipse().fill(Color.black.opacity(0.72))
-                        .frame(width: UIScreen.main.bounds.width * 0.62, height: 36)
-                        .blur(radius: 10)
-                    Ellipse().fill(Color.black.opacity(0.60))
-                        .frame(width: UIScreen.main.bounds.width * 0.46, height: 22)
-                        .blur(radius: 6)
+                    Ellipse().fill(Color.black.opacity(0.55))
+                        .frame(width: UIScreen.main.bounds.width
+                               * garagePlacement.shadowW, height: 30)
+                        .blur(radius: 9)
+                    Ellipse().fill(Color.black.opacity(0.50))
+                        .frame(width: UIScreen.main.bounds.width
+                               * garagePlacement.shadowW * 0.72, height: 17)
+                        .blur(radius: 5)
                 }
                 .scaleEffect(garageDriveIn ? 1 : 0.45, anchor: .center)
                 .opacity(garageDriveIn ? 1 : 0.35)
-                .offset(x: garageDriveIn ? 28 : 88)
-                .padding(.bottom, garageSceneHeight * 0.11)
+                .offset(x: garageDriveIn ? garagePlacement.carX
+                        : garagePlacement.carX + 60)
+                .padding(.bottom, garageSceneHeight
+                         * garagePlacement.shadowBottom)
             }
             .frame(maxWidth: .infinity)
             .allowsHitTesting(false)
@@ -1995,7 +2022,7 @@ extension VehiclePage {
                 // 完全避开左上数据面板，车在面板下方右侧
                 // 开出动画走 3D 相机（远处正面开近转左前45°），
                 // 这里不再叠缩放假动画，只保留默认位置偏移
-                .offset(x: 28, y: 84)
+                .offset(x: garagePlacement.carX, y: garagePlacement.carY)
                 .id(garageSceneEpoch)
             HStack(alignment: .top, spacing: 8) {
                 garageDataPanel(car)
@@ -2067,6 +2094,8 @@ extension VehiclePage {
             if let img = GarageBgImage.image(at: garageBgIndex) {
                 Image(uiImage: img)
                     .resizable().scaledToFill()
+                    .scaleEffect(1.07)
+                    .offset(x: garagePlacement.bgShift)
             }
         }
         .clipped()
@@ -2074,6 +2103,14 @@ extension VehiclePage {
             colors: [Color.black.opacity(0.35), Color.clear,
                      Color.black.opacity(0.25)],
             startPoint: .top, endPoint: .bottom))
+        // 地面光色融合：场景地面光晕漫到车底一带，
+        // 车不再像贴在背景前面（暖光停车场/车间、冷光展柜）
+        .overlay(LinearGradient(
+            colors: [Color.clear, Color.clear,
+                     garagePlacement.tint.opacity(0.16),
+                     garagePlacement.tint.opacity(0.05)],
+            startPoint: .top, endPoint: .bottom))
+        .animation(.easeInOut(duration: 0.35), value: garageBgIndex)
     }
 
     private func garageDataPanel(_ car: CarState) -> some View {
@@ -2455,7 +2492,7 @@ extension VehiclePage {
             charging: car.charging ?? false,
             clearToken: 0, saveToken: garageSaveToken,
             partsOpen: parts, panelExpanded: false, homeFraming: true, garageFraming: true,
-            resetToken: garageResetToken)
+            resetToken: garageResetToken, garageBgIndex: garageBgIndex)
     }
 }
 
@@ -6047,6 +6084,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.5.165", "2027-01-02", "车库背景车落地融合。问题：换了真实场景背景后，车像悬在空中——四张背景地面透视不一样，车却共用一个位置，车底阴影还固定在场景最下面，和轮子脱开，日式停车场、改装车间、玻璃展柜都飘。改法：每张背景单独对车位——日式停车场车下移进右边车位框、背景横移让车位线对准车；改装车间车居中停进车位线里；玻璃展柜车停在展台台面上；红鸟保持原位。透黑阴影改贴轮子底下，不再飘在场景底部；场景里的接触阴影也加实，跟着车走。光色按场景融：停车场和车间给车身加暖光、展柜加冷白光、红鸟带一点红，地面光晕漫到车底，车不再像贴图。待实机确认：四张背景车轮都贴地、阴影在轮下、光色不洗白车漆。"),
         ("v1.5.164", "2027-01-02", "车图完整、背景换真实场景、涂装卡抠透明、去掉倒影。问题：大数字页右下车图被右边缘裁掉显示不全；车库背景青龙白虎、锦鲤、水墨太丑；下面一排涂装卡车图连米色背景都没抠，选中黄底和对勾也显示不全；车模底部倒影看着怪。改法：大数字页车图框收窄到整列放得下，整车完整显示。背景保留红鸟，其余三张换成真实场景——日式停车场、改装车间、玻璃展柜，点涂装行右上按钮切换。涂装卡 S5/T5 十四张全部抠成透明底完整车身，选中时黄底衬车图、名字变白条黑字、对勾完整显示。车模底部镜像倒影整套去掉，只留一点点透黑接触阴影贴地。待实机确认：大数字页车图完整、三张新背景观感、涂装卡选中看得清、车底只有淡淡阴影不飘。"),
         ("v1.5.163", "2027-01-01", "涂装卡车图重做、车库背景换新。问题：下面一排涂装卡抠图把车身抠没了，选中时黄色底又把车图冲得看不清；背景除红色鸟那张外，蓝眼、绿龙、紫虎太丑。改法：S5六种和T5七种涂装卡全部重新裁出完整车身图，不再抠透明，车身完整显示；选中只加黄色边框和黄色名字，不再黄底。背景保留红鸟，其余三张换成青龙白虎（左青龙右白虎）、锦鲤海浪、水墨山水，点涂装行右上按钮切换。待实机确认：涂装卡车身完整、选中看得清、三张新背景观感。"),
         ("v1.5.162", "2027-01-01", "车模位置固定、按键音调小。问题：双指按住能把车模拖着跑，位置不固定不好用；按键音太大、吵，不够机械清脆。改法：取消双指拖动挪位置，车模位置固定在画面里，只留单指拖动转角度、双指捏合调大小，调好长按锁定大小和角度，下次打开、点复位都按锁定的显示，旧版锁过的位置作废。按键音音量压到约三分之一，换成更短更清脆的金属开关咔哒声，仍跟随手机静音。待实机确认：双指拖动不再挪车模、长按锁定大小角度生效、按键音不吵且有机械感。"),

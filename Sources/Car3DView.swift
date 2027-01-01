@@ -1348,6 +1348,7 @@ struct CarSceneConfig {
     var homeFraming: Bool = false // 主页：初始前45度、占宽约88%
     var garageFraming: Bool = false // 车库主页：平视大车占宽85%+
     var resetToken: Int = 0 // 递增触发旋转复位（车库右侧按钮）
+    var garageBgIndex: Int = 0 // 车库背景序号，光色按场景融
 }
 
 struct CarSceneView: UIViewRepresentable {
@@ -1484,6 +1485,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     private var garageRedLight = SCNNode()
     private var garageStripLight = SCNNode()
     private var garageLightingOn = false
+    private var garageLightingBg = -1
     private var shadowNode = SCNNode()
     private var poolFront = SCNNode()
     private var poolRear = SCNNode()
@@ -1735,29 +1737,42 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
 
     /// 开/关车库光影：曝光压一点防白车过曝、轻 bloom 与暗角、
     /// 环境图换车库灯带版；关时全部恢复 3D 页原口径
-    private func applyGarageLighting(_ on: Bool) {
-        guard on != garageLightingOn else { return }
+    private func applyGarageLighting(_ on: Bool, bg: Int = 0) {
+        let bgN = ((bg % 4) + 4) % 4
+        guard on != garageLightingOn || (on && bgN != garageLightingBg)
+        else { return }
         garageLightingOn = on
+        garageLightingBg = bgN
+        // 光色按场景融：停车场/车间暖光、展柜冷白、红鸟微红；
+        // 强度克制，只给车身边缘和顶面染上场景光，不洗白车漆
+        let rimColor: UInt32, rimI: CGFloat, stripI: CGFloat
+        let exposure: Double
+        switch bgN {
+        case 1: rimColor = 0xFFC98A; rimI = 620; stripI = 520; exposure = 0.84
+        case 2: rimColor = 0xFFB37A; rimI = 680; stripI = 560; exposure = 0.84
+        case 3: rimColor = 0xDCEAFF; rimI = 560; stripI = 720; exposure = 0.86
+        default: rimColor = 0xFF9A9A; rimI = 420; stripI = 460; exposure = 0.86
+        }
+        garageRimLight.light?.color = uiColor(rimColor)
+        garageRimLight.light?.intensity = rimI
+        garageStripLight.light?.color = uiColor(rimColor)
+        garageStripLight.light?.intensity = stripI
         for n in [garageRimLight, garageStripLight] {
-            n.isHidden = true // 车库光影对齐3D页，不额外打光染色
+            n.isHidden = !on
         }
         garageRedLight.isHidden = true // 红光晕去掉，不染车身
         if let cam = cameraNode.camera {
             // 车库页曝光再压一点，白色车头不过曝；离页恢复
-            cam.exposureOffset = CGFloat(log2(on ? 0.86 : 0.98))
+            cam.exposureOffset = CGFloat(log2(on ? exposure : 0.98))
             cam.bloomIntensity = 0
             cam.bloomThreshold = 0.82
             cam.vignettingIntensity = 0
             cam.vignettingPower = 0.6
         }
-        // 车库页车底只留一点点透黑阴影，离页恢复原接触阴影
-        shadowNode.opacity = on ? 0.42 : 1
-        if on {
-            lastLightEnv = -999 // 环境图走3D页同一光影档
-        } else {
-            // 强制下一次 apply 重套光影档环境图，恢复 3D 页口径
-            lastLightEnv = -999
-        }
+        // 接触阴影跟着车走、贴轮底：车库页加实一点透黑，
+        // 和页面椭圆阴影叠出落地感；离页恢复原接触阴影
+        shadowNode.opacity = on ? 0.62 : 1
+        lastLightEnv = -999 // 环境图走3D页同一光影档
     }
 
     private func applyLightEnv(_ env: StudioLightEnv) {
@@ -2120,7 +2135,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             yawVel = 0
             panelExpanded = cfg.panelExpanded
             if !garageFraming { updateCamera() } // 车库已在动画事务里
-            applyGarageLighting(garageFraming)
+            applyGarageLighting(garageFraming, bg: cfg.garageBgIndex)
             if !garageFraming {
                 carNode.position = SCNVector3(0, 0, 0)
                 carNode.scale = SCNVector3(1, 1, 1)
@@ -2129,6 +2144,9 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             }
             shadowNode.isHidden = false
             if !garageFraming { SCNTransaction.commit() }
+        }
+        if garageFraming {
+            applyGarageLighting(true, bg: cfg.garageBgIndex)
         }
         if cfg.panelExpanded != panelExpanded {
             panelExpanded = cfg.panelExpanded
