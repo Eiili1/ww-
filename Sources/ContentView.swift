@@ -5,6 +5,15 @@ import CoreLocation
 import MapKit
 import Charts
 import PhotosUI
+import AudioToolbox
+
+/// 界面轻音效（v1.5.158 Yard 要求）：系统声音跟随响铃/静音，
+/// 静音不出声。点击 1104、切换 1105、页面 1107，轻量不抢戏。
+enum UiSound {
+    static func click() { AudioServicesPlaySystemSound(1104) }
+    static func toggle() { AudioServicesPlaySystemSound(1105) }
+    static func page() { AudioServicesPlaySystemSound(1107) }
+}
 
 /// 坐标转换：车端上报原始 GPS（WGS-84）；官方/车机走高德 GCJ-02，
 /// 苹果中国区地图瓦片与逆地理同样是 GCJ-02 口径且 MapKit 不自动转换，
@@ -630,6 +639,7 @@ struct MainTabView: View {
             guard !Task.isCancelled, Prefs.enable3D else { return }
             CarSceneCache.prewarm()
         }
+        .onChange(of: tab) { _ in UiSound.page() }
         .onChange(of: scenePhase) { phase in
             // 每次打开软件自动刷新一次（v1.4.5 Yard 要求）：冷启动
             // 上面 .task 已刷；从后台切回前台再刷一次，静默不弹
@@ -957,6 +967,10 @@ struct VehiclePage: View {
                 state.bottomFeedbackCount = max(0, state.bottomFeedbackCount - 1)
             }
         }
+        .onChange(of: homeStyle) { _ in UiSound.toggle() }
+        .onChange(of: garageBgIndex) { _ in UiSound.toggle() }
+        .onChange(of: garageWrapIndex) { _ in UiSound.toggle() }
+        .onChange(of: garageFinishIndex) { _ in UiSound.click() }
         .onChange(of: isActive) { active in
             if active {
                 startLiveRefresh()
@@ -2321,7 +2335,7 @@ extension VehiclePage {
     private var garageCustomWrapCard: some View {
         let selected = WrapPattern.effectiveId(garageWrapIndex) == WrapPattern.photoId
         let cardW = (UIScreen.main.bounds.width - 32 - 30) / 4.8
-        return Button { garageShowPhotoPicker = true } label: {
+        return Button { UiSound.click(); garageShowPhotoPicker = true } label: {
             VStack(alignment: .leading, spacing: 0) {
                 ZStack {
                     (selected ? garageYellow : Color(red: 0.16, green: 0.17, blue: 0.20))
@@ -5973,6 +5987,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.5.158", "2027-01-01", "加点击和切换效果音效。按钮点击、涂装和背景切换、页面切换都有轻音效，跟随手机静音，静音时不出声。待实机确认音量合适不吵。"),
         ("v1.5.157", "2027-01-01", "车库车模默认大小角度调整。问题：车模默认太大、角度太正。改法：照截图改小（车宽约屏宽55%）、居中偏右下，默认左前侧面角度，点复位也回这个大小角度。待实机确认。"),
         ("v1.5.156", "2027-01-01", "倒影加深。问题：车模倒影亮得像空车壳、边缘硬，看着怪。改法：倒影颜色压深、加柔边暗晕，阴影过渡柔和，照预览图自然倒影融进地面。待实机确认。"),
         ("v1.5.155", "2027-01-01", "3D按钮挪位置。问题：3D按钮在顶部刷新下面多占一排，标题行变高、页面被压缩，分类按键盖到车模。改法：3D按钮挪到右侧按钮列保存按钮下面，顶部只留风格和刷新两个按钮，页面恢复原比例不压缩。待实机确认。"),
