@@ -915,6 +915,11 @@ struct VehiclePage: View {
     @AppStorage("car3d.wrap.v1") private var garageWrapIndex = 0
     @State private var garageSaveToken = 0
     @State private var garageResetToken = 0
+    // 车库与 3D 页共用同一台缓存 SCNView：进 3D 页时视图被
+    // 那边拿走，返回后 SwiftUI 不会重新 make，车模就消失只剩
+    // 背景。每次车库页出现递增 epoch 换 identity，强制重新
+    // make 把视图挂回来（v1.5.128 修实机录屏问题）
+    @State private var garageSceneEpoch = 0
     @State private var lockChoice = false  // 锁状态过期时明确选锁/解锁
     @State private var trunkChoice = false  // 后备箱云端无状态字段，明确选开/关不取反
     @State private var confirmAnchor = ""  // 确认弹窗锚哪个按钮 lock/window/trunk
@@ -1853,7 +1858,11 @@ extension VehiclePage {
                          })
                 .frame(maxWidth: .infinity)
                 .frame(height: garageSceneHeight)
-                .padding(.top, 70)
+                // 车模下移压地面用 offset 不用 padding：padding 会把
+                // ZStack 总高撑过场景框，frame 居中裁切后数据面板
+                // 顶部和分类行底部一起被裁（v1.5.128 修）
+                .offset(y: 36)
+                .id(garageSceneEpoch)
             HStack(alignment: .top, spacing: 8) {
                 garageDataPanel(car)
                 Spacer(minLength: 0)
@@ -1880,17 +1889,21 @@ extension VehiclePage {
                         .accessibilityLabel("进 3D 页")
                 }
             }
-            .padding(.horizontal, 12).padding(.top, 10)
-            // 分类行贴场景底部（参考图比例）
+            .padding(.horizontal, 12).padding(.top, 14)
+            .zIndex(3)
+            // 分类行贴场景底部（参考图比例），完整露出可点，
+            // 层级在车模之上不被场景挡
             VStack {
                 Spacer()
                 garageCategories(car)
             }
             .padding(.horizontal, 10).padding(.bottom, 10)
+            .zIndex(2)
         }
         .frame(maxWidth: .infinity)
         .frame(height: garageSceneHeight)
         .clipped()
+        .onAppear { garageSceneEpoch += 1 }
     }
 
     /// 场景区高约屏高 45%（参考图比例）
@@ -2192,23 +2205,35 @@ extension VehiclePage {
             VStack(alignment: .leading, spacing: 0) {
                 ZStack(alignment: .topLeading) {
                     (selected ? garageYellow : Color(red: 0.16, green: 0.17, blue: 0.20))
-                    // S5 车图缩略 + 彩绘图案叠加示意（原车漆显当前车漆色）
+                    // S5 车图按彩绘着色：图案层用 overlay 挂在车图
+                    // 同一 frame 上、mask 与车图同尺寸同位置，严格
+                    // 对齐成一层，不再上下双层重影（v1.5.128 修；
+                    // 原车漆显当前车漆色）
                     if let carImg = CarImages.front45 {
+                        let thumbW = cardW - 12
+                        let thumbH = cardW * 0.66 - 18
                         Image(uiImage: carImg)
                             .resizable().scaledToFit()
+                            .frame(width: thumbW, height: thumbH)
+                            .overlay {
+                                Group {
+                                    if wrapId == 0 {
+                                        swiftColor(studioPaints[min(max(garagePaintIndex, 0), 8)].hex)
+                                            .opacity(0.55)
+                                    } else if let img = WrapPattern.image(id: wrapId) {
+                                        Image(uiImage: img)
+                                            .resizable().scaledToFill()
+                                            .opacity(0.9)
+                                    }
+                                }
+                                .blendMode(.multiply)
+                                .frame(width: thumbW, height: thumbH)
+                                .clipped()
+                                .mask(Image(uiImage: carImg)
+                                    .resizable().scaledToFit()
+                                    .frame(width: thumbW, height: thumbH))
+                            }
                             .padding(.horizontal, 6).padding(.top, 14)
-                        if wrapId == 0 {
-                            swiftColor(studioPaints[min(max(garagePaintIndex, 0), 8)].hex)
-                                .blendMode(.multiply).opacity(0.55)
-                                .mask(Image(uiImage: carImg).resizable().scaledToFit()
-                                    .padding(.horizontal, 6).padding(.top, 14))
-                        } else if let img = WrapPattern.image(id: wrapId) {
-                            Image(uiImage: img)
-                                .resizable().scaledToFill()
-                                .blendMode(.multiply).opacity(0.9)
-                                .mask(Image(uiImage: carImg).resizable().scaledToFit()
-                                    .padding(.horizontal, 6).padding(.top, 14))
-                        }
                     }
                     Text(String(format: "%02d", index + 1))
                         .font(.caption2.weight(.bold))
@@ -5854,6 +5879,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.5.128", "2027-01-01", "修车库主页实机录屏的四个问题。从 3D 页返回车库后车模消失只剩背景：车库和 3D 页共用同一台车模视图，进 3D 页时被那边拿走、回来没挂回，现在每次回到车库页强制重新挂载，车模恢复显示。左上数据面板车型名被顶部裁掉一半、分类行被场景底部挡住只剩边：车模下移的留白把场景框撑高了、上下一起被裁，改成不占布局的偏移，面板下移完整显示、分类行完整露出可点。彩绘卡里车图上下双层重影：图案层改成与车图同尺寸同位置对齐着色，只剩一层。车模默认左前 45 度和大小不变。待实机确认：进出 3D 页车模都在、面板和分类行完整、彩绘卡无重影。"),
         ("v1.5.127", "2027-01-01", "车库主页对照参考图调比例：场景全幅铺满不再是带边框的卡片，车模区更高、车模放大占满宽度车头朝左前，数据面板半透明浮在左上，分类行贴在场景底部；下面彩绘卡放大到一排露三张半，卡里车图更大、底部白条带色块和名字，选中黄底黄框打勾。待实机确认：车模大小角度、轮子压地面标线、整页比例像不像参考图。"),
         ("v1.5.126", "2027-01-01", "修车库主页整页横向溢出。问题：背景图按高度缩放后宽度超出屏幕，把整页撑宽，左边数据面板和下面几排按钮都被裁掉。改法：背景图改成在固定区域内铺满裁剪，不再撑宽页面；分类行四等分、快捷行六等分严格在屏幕宽度内，彩绘卡只在自己那一排里横滑。车模默认改回左前 45 度（车头朝左前）并放大占满。待实机确认：整页不再被裁、数据面板完整、车模角度大小对。"),
         ("v1.5.125", "2027-01-01", "车库主页右侧竖排按钮改成 3D 相关，不再和下面分类、快捷行重复：车灯开关（开关 3D 车模车灯）、旋转复位（车模回到前 45 度）、保存车图（保存当前车模图为主页和小组件车图）、进 3D 页。下面寻车、空调、后备箱、定位入口不变。"),
