@@ -1952,12 +1952,12 @@ extension VehiclePage {
     private func garageDataPanel(_ car: CarState) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(garageModelName)
-                .font(.system(size: 24, weight: .heavy)).italic()
+                .font(.system(size: 19, weight: .heavy)).italic()
                 .foregroundColor(.white)
                 .lineLimit(1).minimumScaleFactor(0.8)
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(intText(car.rangeKm))
-                    .font(.system(size: 52, weight: .heavy, design: .rounded))
+                    .font(.system(size: 40, weight: .heavy, design: .rounded))
                     .foregroundColor(.white)
                     .contentTransition(.numericText(value: car.rangeKm ?? 0))
                     .animation(.spring(response: 0.45, dampingFraction: 0.90),
@@ -1981,7 +1981,7 @@ extension VehiclePage {
                     RoundedRectangle(cornerRadius: 1.5)
                         .fill((car.soc ?? 0) >= Double(i + 1) * 10 - 5
                               ? garageYellow : Color.white.opacity(0.18))
-                        .frame(width: 13, height: 6)
+                        .frame(width: 10, height: 5)
                 }
             }
             garageDataRow("车内温度",
@@ -2010,7 +2010,7 @@ extension VehiclePage {
             Text(value).font(.caption.weight(.semibold))
                 .foregroundColor(.white)
         }
-        .frame(width: 158)
+        .frame(width: 128)
     }
 
     private var garageModelName: String {
@@ -2242,11 +2242,6 @@ extension VehiclePage {
                 .frame(width: cardW, height: cardW * 0.78)
                 .clipped()
                 HStack(spacing: 5) {
-                    RoundedRectangle(cornerRadius: 2)
-                        .fill(swatches[min(index, swatches.count - 1)])
-                        .frame(width: 14, height: 10)
-                        .overlay(RoundedRectangle(cornerRadius: 2)
-                            .stroke(Color.black.opacity(0.25), lineWidth: 0.5))
                     Text(WrapPattern.names[wrapId])
                         .font(.caption2.weight(.semibold))
                         .lineLimit(1).minimumScaleFactor(0.7)
@@ -5878,6 +5873,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.5.135", "2027-01-01", "照标注修车库页四处。底部倒影去掉，只留车底接触阴影，不再透视骨架。左侧数据面板缩小，照效果图比例。快捷按钮一排去掉边框卡底，图标加文字直接排。涂装卡去掉名字前小色块，只留名字完整显示。待实机确认。"),
         ("v1.5.134", "2027-01-01", "修车库页实机三处。地面倒影太强像透视骨架：透明度降到淡淡一层并压扁贴地，只留影子。彩绘卡名字被截断：卡片加宽、字号减小，赛道条纹/丛林迷彩/极光波纹完整显示。车顶轻微压数据面板底部：车模再下移一点完全避开。待实机确认倒影自然、卡名完整、车不压面板。"),
         ("v1.5.133", "2027-01-01", "修打包编译错误。上一版车库顶部灯条聚光用了一个系统没有的属性，打包直接失败没出包；这版去掉该属性，灯光边缘柔和过渡改由聚光内外角度差自然形成，效果口径不变，其余和上一版一样。待打包成功后实机确认车库页比例和光影。"),
         ("v1.5.132", "2027-01-01", "车库主页按定版预览图逐项量比例对齐。量图口径：场景区占屏高约五成二，左上数据面板宽约四成二屏宽、车型名和续航数字放大，锁徽标加黄色左杠，右侧圆钮直径约百分之九点五屏宽、右上双钮起头其下单列，车模宽约八成六屏宽、车顶落在数据面板下方不遮挡，分类行压扁贴场景底部，快捷行去掉卡片底图标放大，涂装卡改一排五张半、卡图用抠出的真车身图。底部导航仍是软件的车辆/更多（预览图是四栏，和软件结构不同，不硬套）。待实机确认逐项像不像预览图。"),
