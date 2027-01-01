@@ -2073,7 +2073,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
                 // 开出动画（照 Yard GIF）：车从右后方远处小车
                 // 慢慢开上来，放大到默认大小位置停住，约2.5秒。
                 // 相机固定默认左前45°，动的是车本身+接触阴影。
-                yaw = Float.pi - 0.72; pitch = 0.07; distance = 6.9
+                yaw = Float.pi - 0.45; pitch = 0.12; distance = 9.4
                 yawVel = 0
                 panelExpanded = cfg.panelExpanded
                 updateCamera()
@@ -2620,9 +2620,9 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     }
 
     @objc private func handleDoubleTap() {
-        yaw = garageFraming ? Float.pi - 0.72 : (homeFraming ? 0.72 : Float.pi - 0.72)
-        pitch = garageFraming ? 0.07 : 0.24
-        distance = garageFraming ? 6.9 : (homeFraming ? 12.4 : 11.0)
+        yaw = garageFraming ? Float.pi - 0.45 : (homeFraming ? 0.72 : Float.pi - 0.72)
+        pitch = garageFraming ? 0.12 : 0.24
+        distance = garageFraming ? 9.4 : (homeFraming ? 12.4 : 11.0)
         yawVel = 0
         updateCamera()
     }

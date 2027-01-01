@@ -1887,15 +1887,15 @@ extension VehiclePage {
                 Spacer()
                 ZStack {
                     Ellipse().fill(Color.black.opacity(0.72))
-                        .frame(width: UIScreen.main.bounds.width * 0.86, height: 36)
+                        .frame(width: UIScreen.main.bounds.width * 0.62, height: 36)
                         .blur(radius: 10)
                     Ellipse().fill(Color.black.opacity(0.60))
-                        .frame(width: UIScreen.main.bounds.width * 0.64, height: 22)
+                        .frame(width: UIScreen.main.bounds.width * 0.46, height: 22)
                         .blur(radius: 6)
                 }
                 .scaleEffect(garageDriveIn ? 1 : 0.45, anchor: .center)
                 .opacity(garageDriveIn ? 1 : 0.35)
-                .offset(x: garageDriveIn ? 12 : 72)
+                .offset(x: garageDriveIn ? 28 : 88)
                 .padding(.bottom, garageSceneHeight * 0.11)
             }
             .frame(maxWidth: .infinity)
@@ -1918,7 +1918,7 @@ extension VehiclePage {
                 // 完全避开左上数据面板，车在面板下方右侧
                 // 开出动画走 3D 相机（远处正面开近转左前45°），
                 // 这里不再叠缩放假动画，只保留默认位置偏移
-                .offset(x: 12, y: 72)
+                .offset(x: 28, y: 84)
                 .id(garageSceneEpoch)
             HStack(alignment: .top, spacing: 8) {
                 garageDataPanel(car)
@@ -5973,6 +5973,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.5.157", "2027-01-01", "车库车模默认大小角度调整。问题：车模默认太大、角度太正。改法：照截图改小（车宽约屏宽55%）、居中偏右下，默认左前侧面角度，点复位也回这个大小角度。待实机确认。"),
         ("v1.5.156", "2027-01-01", "倒影加深。问题：车模倒影亮得像空车壳、边缘硬，看着怪。改法：倒影颜色压深、加柔边暗晕，阴影过渡柔和，照预览图自然倒影融进地面。待实机确认。"),
         ("v1.5.155", "2027-01-01", "3D按钮挪位置。问题：3D按钮在顶部刷新下面多占一排，标题行变高、页面被压缩，分类按键盖到车模。改法：3D按钮挪到右侧按钮列保存按钮下面，顶部只留风格和刷新两个按钮，页面恢复原比例不压缩。待实机确认。"),
         ("v1.5.154", "2027-01-01", "车库背景恢复同风格。问题：1.5.152的城市夜景等背景太丑、布局压缩也不要。改法：删掉豪华展厅、城市夜景、霓虹隧道，布局恢复原样，只保留3D字样按钮；背景只换图案，新增蓝眼、绿龙、紫虎三张同车库风格变体，点背景按钮或长按场景切换，其他不动。待实机确认。"),
