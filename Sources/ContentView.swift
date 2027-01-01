@@ -2346,14 +2346,14 @@ extension VehiclePage {
         return Button { garageWrapIndex = wrapId; if wrapId == 0 { garagePaintIndex = 4 } } label: {
             VStack(alignment: .leading, spacing: 0) {
                 ZStack(alignment: .topLeading) {
-                    (selected ? garageYellow : Color(red: 0.16, green: 0.17, blue: 0.20))
+                    Color(red: 0.16, green: 0.17, blue: 0.20)
                     // 卡片车图：从 Yard 发的 3D 页彩绘截图抠出的
                     // 真车身图（原车漆白车图），静态不动不自绘涂装
                     if let carImg = GarageWrapCardImages.image(wrapId: wrapId, isT5: Prefs.isT5) {
                         Image(uiImage: carImg)
-                            .resizable().scaledToFit()
-                            .frame(width: cardW - 6, height: cardW * 0.78 - 8)
-                            .padding(.horizontal, 4).padding(.top, 4)
+                            .resizable().scaledToFill()
+                            .frame(width: cardW, height: cardW * 0.78)
+                            .clipped()
                     }
                 }
                 .frame(width: cardW, height: cardW * 0.78)
@@ -2369,15 +2369,15 @@ extension VehiclePage {
                             .font(.caption.weight(.heavy))
                     }
                 }
-                .foregroundColor(selected ? .black : .white)
+                .foregroundColor(selected ? garageYellow : .white)
                 .padding(.horizontal, 7).padding(.vertical, 6)
                 .frame(width: cardW, alignment: .leading)
-                .background(selected ? Color.white : Color(red: 0.13, green: 0.14, blue: 0.17))
+                .background(Color(red: 0.13, green: 0.14, blue: 0.17))
             }
             .clipShape(RoundedRectangle(cornerRadius: 4))
             .overlay(RoundedRectangle(cornerRadius: 4)
                 .stroke(selected ? garageYellow : Color.white.opacity(0.14),
-                        lineWidth: selected ? 2 : 1))
+                        lineWidth: selected ? 2.5 : 1))
         }.buttonStyle(.plain)
     }
 
@@ -2389,7 +2389,7 @@ extension VehiclePage {
         return Button { UiSound.click(); garageShowPhotoPicker = true } label: {
             VStack(alignment: .leading, spacing: 0) {
                 ZStack {
-                    (selected ? garageYellow : Color(red: 0.16, green: 0.17, blue: 0.20))
+                    Color(red: 0.16, green: 0.17, blue: 0.20)
                     if let garagePhotoImage {
                         Image(uiImage: garagePhotoImage)
                             .resizable().scaledToFill()
@@ -2415,15 +2415,15 @@ extension VehiclePage {
                             .font(.caption.weight(.heavy))
                     }
                 }
-                .foregroundColor(selected ? .black : .white)
+                .foregroundColor(selected ? garageYellow : .white)
                 .padding(.horizontal, 7).padding(.vertical, 6)
                 .frame(width: cardW, alignment: .leading)
-                .background(selected ? Color.white : Color(red: 0.13, green: 0.14, blue: 0.17))
+                .background(Color(red: 0.13, green: 0.14, blue: 0.17))
             }
             .clipShape(RoundedRectangle(cornerRadius: 4))
             .overlay(RoundedRectangle(cornerRadius: 4)
                 .stroke(selected ? garageYellow : Color.white.opacity(0.14),
-                        lineWidth: selected ? 2 : 1))
+                        lineWidth: selected ? 2.5 : 1))
         }.buttonStyle(.plain)
         .accessibilityLabel("自定义涂装，选相册图片")
     }
@@ -6038,6 +6038,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.5.163", "2027-01-01", "涂装卡车图重做、车库背景换新。问题：下面一排涂装卡抠图把车身抠没了，选中时黄色底又把车图冲得看不清；背景除红色鸟那张外，蓝眼、绿龙、紫虎太丑。改法：S5六种和T5七种涂装卡全部重新裁出完整车身图，不再抠透明，车身完整显示；选中只加黄色边框和黄色名字，不再黄底。背景保留红鸟，其余三张换成青龙白虎（左青龙右白虎）、锦鲤海浪、水墨山水，点涂装行右上按钮切换。待实机确认：涂装卡车身完整、选中看得清、三张新背景观感。"),
         ("v1.5.162", "2027-01-01", "车模位置固定、按键音调小。问题：双指按住能把车模拖着跑，位置不固定不好用；按键音太大、吵，不够机械清脆。改法：取消双指拖动挪位置，车模位置固定在画面里，只留单指拖动转角度、双指捏合调大小，调好长按锁定大小和角度，下次打开、点复位都按锁定的显示，旧版锁过的位置作废。按键音音量压到约三分之一，换成更短更清脆的金属开关咔哒声，仍跟随手机静音。待实机确认：双指拖动不再挪车模、长按锁定大小角度生效、按键音不吵且有机械感。"),
         ("v1.5.161", "2027-01-01", "T5涂装卡换T5车模。问题：切到T5后车库页下面一排涂装卡还是S5车图，和上面的T5车模对不上。改法：用T5七种彩绘截图抠出T5车身图（原车漆、幻彩渐变、赛道条纹、丛林迷彩、星空、火焰、极光波纹），切T5显示T5卡、切S5显示S5卡。待实机确认：T5涂装卡车图对、边缘干净。"),
         ("v1.5.160", "2027-01-01", "音效换机械感。问题：上一版系统音效难听，像提示音不像按键。改法：不用系统声音，改成合成的机械咔哒声——按下一下、弹回一下，像实体拨杆开关；点击、切换、页面三种深浅不同，仍跟随手机静音。待实机确认手感和音量。"),
