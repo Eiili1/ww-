@@ -1794,6 +1794,7 @@ extension VehiclePage {
                 }
             }
             .padding(.horizontal, 16).padding(.vertical, 8)
+            .frame(maxWidth: .infinity)
         }
         .refreshable { await state.refresh(silent: true, quietFail: true, manual: true) }
         .background(Color(red: 0.043, green: 0.047, blue: 0.063).ignoresSafeArea())
@@ -1850,6 +1851,7 @@ extension VehiclePage {
                                  ? "已保存为我的车图，主页和小组件已换上"
                                  : "保存失败，再试一次")
                          })
+                .frame(maxWidth: .infinity)
                 .frame(height: 340)
                 .padding(.top, 34)
             HStack(alignment: .top, spacing: 8) {
@@ -1880,6 +1882,7 @@ extension VehiclePage {
             }
             .padding(12)
         }
+        .frame(maxWidth: .infinity)
         .clipShape(RoundedRectangle(cornerRadius: 18))
         .overlay(RoundedRectangle(cornerRadius: 18)
             .stroke(Color.white.opacity(0.10), lineWidth: 1))
@@ -1888,15 +1891,15 @@ extension VehiclePage {
     private var garageBackdrop: some View {
         // 真车库场景图铺满（墙面涂鸦/工具柜/反光地面），
         // 数据面板与按钮浮在上面；图缺失时回退深色底
-        Group {
+        Color(red: 0.06, green: 0.07, blue: 0.10)
+        .frame(maxWidth: .infinity)
+        .frame(height: 374)
+        .overlay {
             if let img = GarageBgImage.image {
                 Image(uiImage: img)
                     .resizable().scaledToFill()
-            } else {
-                Color(red: 0.06, green: 0.07, blue: 0.10)
             }
         }
-        .frame(height: 374)
         .clipped()
         .overlay(LinearGradient(
             colors: [Color.black.opacity(0.35), Color.clear,
@@ -2018,23 +2021,23 @@ extension VehiclePage {
         HStack(spacing: 8) {
             NavigationLink { Car3DPage() } label: {
                 garageCategory(icon: "paintpalette.fill", title: "外观内饰")
-            }.buttonStyle(.plain)
+            }.buttonStyle(.plain).frame(maxWidth: .infinity)
             NavigationLink { ChargePage() } label: {
                 garageCategory(icon: "bolt.car.fill", title: "充电")
-            }.buttonStyle(.plain)
+            }.buttonStyle(.plain).frame(maxWidth: .infinity)
             NavigationLink { AcPage() } label: {
                 garageCategory(icon: "carseat.right.fill", title: "车窗座椅")
-            }.buttonStyle(.plain)
+            }.buttonStyle(.plain).frame(maxWidth: .infinity)
             if let lat = car.latitude, let lon = car.longitude {
                 NavigationLink {
                     VehicleMapPage(latitude: lat, longitude: lon,
                                    address: address)
                 } label: {
                     garageCategory(icon: "mappin.and.ellipse", title: "定位")
-                }.buttonStyle(.plain)
+                }.buttonStyle(.plain).frame(maxWidth: .infinity)
             } else {
                 garageCategory(icon: "mappin.and.ellipse", title: "定位")
-                    .opacity(0.45)
+                    .opacity(0.45).frame(maxWidth: .infinity)
             }
         }
     }
@@ -2070,7 +2073,7 @@ extension VehiclePage {
             NavigationLink { ChargePage() } label: {
                 garageShortcutLabel(icon: "bolt.fill", title: "充电口",
                                     tint: .white)
-            }.buttonStyle(.plain)
+            }.buttonStyle(.plain).frame(maxWidth: .infinity)
             garageShortcut(icon: "car.rear.fill", title: "后备箱",
                            tint: state.trunkOpen == true ? garageYellow : .white) {
                 trunkChoice = true
@@ -2090,8 +2093,9 @@ extension VehiclePage {
             NavigationLink { MorePage() } label: {
                 garageShortcutLabel(icon: "slider.horizontal.3", title: "更多",
                                     tint: garageYellow)
-            }.buttonStyle(.plain)
+            }.buttonStyle(.plain).frame(maxWidth: .infinity)
         }
+        .frame(maxWidth: .infinity)
         .padding(.vertical, 10)
         .background(Color.white.opacity(0.05),
                     in: RoundedRectangle(cornerRadius: 12))
@@ -2115,6 +2119,7 @@ extension VehiclePage {
         }
         .buttonStyle(SpringPressStyle())
         .disabled(state.busy)
+        .frame(maxWidth: .infinity)
     }
 
     /// 车身涂装行：亮光/哑光对应膜面（超亮镜面/磨砂质感），
@@ -2149,7 +2154,9 @@ extension VehiclePage {
                 }
                 .padding(.vertical, 2)
             }
+            .frame(maxWidth: .infinity)
         }
+        .frame(maxWidth: .infinity)
     }
 
     private func garageFinishButton(title: String, finish: Int) -> some View {
@@ -5827,6 +5834,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.5.126", "2027-01-01", "修车库主页整页横向溢出。问题：背景图按高度缩放后宽度超出屏幕，把整页撑宽，左边数据面板和下面几排按钮都被裁掉。改法：背景图改成在固定区域内铺满裁剪，不再撑宽页面；分类行四等分、快捷行六等分严格在屏幕宽度内，彩绘卡只在自己那一排里横滑。车模默认改回左前 45 度（车头朝左前）并放大占满。待实机确认：整页不再被裁、数据面板完整、车模角度大小对。"),
         ("v1.5.125", "2027-01-01", "车库主页右侧竖排按钮改成 3D 相关，不再和下面分类、快捷行重复：车灯开关（开关 3D 车模车灯）、旋转复位（车模回到前 45 度）、保存车图（保存当前车模图为主页和小组件车图）、进 3D 页。下面寻车、空调、后备箱、定位入口不变。"),
         ("v1.5.124", "2027-01-01", "修车库主页和预览的差距：车库背景换成真场景图（墙面涂鸦、红色工具柜、反光地面），不再是空线条；车模放大到占满车模区、前 45 度平视居中偏下压地面，不再是俯视小车；底部彩绘卡缩小到一排露五张半，卡里放 S5 车图缩略叠彩绘图案，不再是纯色大块。其余布局、数据、按钮和 v1.5.123 一样。待实机确认车模大小角度、背景观感和彩绘卡。"),
         ("v1.5.123", "2027-01-01", "主页新增第三种样式「车库」。照 Yard 定版的车库风预览做：暗色车库场景、左上数据面板（续航大数字、电量黄色分段条、车内温度，车外温度云端有上报才显示、没上报改显总里程，不编数）、右上已上锁/未上锁徽标、右侧竖排寻车/空调/后备箱/定位按钮，车模居中是 3D 页同一台车、能拖动旋转，车底自然阴影没有紫色灯带。底部横排分类入口（外观内饰进 3D 页、充电、车窗座椅进空调页、定位）和快捷行（车门锁、充电口、后备箱、寻车、空调、更多）全接真指令等回执；车灯没有远程指令，不摆假按钮。车身涂装行：亮光/哑光切换膜面，彩绘卡横滑（原车漆、幻彩渐变、赛道条纹、丛林迷彩、星空、火焰、极光波纹）点选直接换车模彩绘，和 3D 页状态同步。样式切换钮轮换大数字→经典→车库，选择记住，旧两种样式保留。待实机确认：车库场景观感、车模大小与拖动旋转和页面滚动会不会打架、数据面板与按钮不重叠、彩绘点选换装、快捷行指令回执、浅色模式下文字可读。"),

@@ -1936,9 +1936,11 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             if homeFraming {
                 // 车库：前45度平视大车（距离7.4占宽85%+、pitch低）；
                 // 经典主页维持原距离。之后可拖动旋转
-                yaw = 0.72
+                // 车库左前45°（车头+X、左=-Z，相机在车头左前方
+                // yaw=π-0.72，车头朝画面左侧）；经典主页维持原样
+                yaw = garageFraming ? Float.pi - 0.72 : 0.72
                 pitch = garageFraming ? 0.07 : 0.24
-                distance = garageFraming ? 7.4 : 12.4
+                distance = garageFraming ? 6.9 : 12.4
                 yawVel = 0
                 updateCamera()
             }
@@ -2352,9 +2354,9 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     }
 
     @objc private func handleDoubleTap() {
-        yaw = homeFraming ? 0.72 : 0.52
+        yaw = garageFraming ? Float.pi - 0.72 : (homeFraming ? 0.72 : 0.52)
         pitch = garageFraming ? 0.07 : 0.24
-        distance = garageFraming ? 7.4 : (homeFraming ? 12.4 : 11.0)
+        distance = garageFraming ? 6.9 : (homeFraming ? 12.4 : 11.0)
         yawVel = 0
         updateCamera()
     }
