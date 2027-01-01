@@ -5,14 +5,65 @@ import CoreLocation
 import MapKit
 import Charts
 import PhotosUI
-import AudioToolbox
+import AVFoundation
 
-/// 界面轻音效（v1.5.158 Yard 要求）：系统声音跟随响铃/静音，
-/// 静音不出声。点击 1104、切换 1105、页面 1107，轻量不抢戏。
+/// 界面机械音效（v1.5.160）：不用系统提示音，现场合成短促的
+/// 金属咔哒/拨杆开关声——噪声瞬态 + 高频共振衰减，像实体按键
+/// 按下再弹回。走 ambient 音频会话，跟随手机静音、与音乐混播。
 enum UiSound {
-    static func click() { AudioServicesPlaySystemSound(1104) }
-    static func toggle() { AudioServicesPlaySystemSound(1105) }
-    static func page() { AudioServicesPlaySystemSound(1107) }
+    private static let engine = AVAudioEngine()
+    private static let player = AVAudioPlayerNode()
+    private static var ready = false
+    private static let lock = NSLock()
+
+    static func click() { play(downHz: 2600, upHz: 3400, gap: 0.028, gain: 0.50) }
+    static func toggle() { play(downHz: 1900, upHz: 2700, gap: 0.042, gain: 0.58) }
+    static func page() { play(downHz: 1200, upHz: 1800, gap: 0.055, gain: 0.62) }
+
+    private static func play(downHz: Double, upHz: Double, gap: Double, gain: Float) {
+        lock.lock()
+        defer { lock.unlock() }
+        let sampleRate = 44100.0
+        guard let format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1) else { return }
+        if !ready {
+            try? AVAudioSession.sharedInstance().setCategory(.ambient, mode: .default)
+            engine.attach(player)
+            engine.connect(player, to: engine.mainMixerNode, format: format)
+            ready = true
+        }
+        try? AVAudioSession.sharedInstance().setActive(true)
+        if !engine.isRunning { try? engine.start() }
+        guard engine.isRunning else { return }
+
+        // 两段咔哒：按下（低一点）+ 弹回（高一点），每段都是
+        // 高通噪声的瞬态打头、金属共振快速衰减，合成为实体开关感。
+        let duration = gap + 0.09
+        let frames = AVAudioFrameCount(duration * sampleRate)
+        guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames),
+              let channel = buffer.floatChannelData?[0] else { return }
+        buffer.frameLength = frames
+        var seed: UInt32 = 0x9E3779B9
+        var lastNoise: Float = 0
+        for i in 0..<Int(frames) {
+            let t = Double(i) / sampleRate
+            var sample: Float = 0
+            for (start, hz, level) in [(0.0, downHz, Float(1.0)), (gap, upHz, Float(0.75))] {
+                let lt = t - start
+                guard lt >= 0, lt < 0.09 else { continue }
+                seed = seed &* 1664525 &+ 1013904223
+                let noise = Float(Int32(bitPattern: seed)) / Float(Int32.max)
+                let hp = noise - lastNoise * 0.72   // 粗高通，去掉闷感
+                lastNoise = noise
+                let transient = hp * Float(exp(-lt * 260)) * 0.85
+                let ring = Float(sin(2 * Double.pi * hz * lt) * exp(-lt * 95)
+                                 + 0.45 * sin(2 * Double.pi * hz * 1.51 * lt) * exp(-lt * 140))
+                sample += level * (transient + ring * 0.38)
+            }
+            channel[i] = max(-1, min(1, sample * gain))
+        }
+        player.scheduleBuffer(buffer, at: nil, options: [])
+        if !player.isPlaying { player.play() }
+    }
 }
 
 /// 坐标转换：车端上报原始 GPS（WGS-84）；官方/车机走高德 GCJ-02，
@@ -5981,6 +6032,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.5.160", "2027-01-01", "音效换机械感。问题：上一版系统音效难听，像提示音不像按键。改法：不用系统声音，改成合成的机械咔哒声——按下一下、弹回一下，像实体拨杆开关；点击、切换、页面三种深浅不同，仍跟随手机静音。待实机确认手感和音量。"),
         ("v1.5.159", "2027-01-01", "车库车模可以自己调、长按锁定。问题：默认大小位置角度不合每个人喜好。改法：单指拖动转角度、双指捏合调大小、双指拖动挪位置，调好后长按车模锁定，震一下并提示已锁定；之后每次打开车库页、点复位都按锁定的样子显示，再长按一次可更新锁定。背景切换改只点涂装行右上背景按钮。另外删掉右侧3D按钮，和分类行外观内饰重复，进3D只走外观内饰。待实机确认：长按锁定后重开软件仍是锁定样子、双指挪位置不和缩放打架。"),
         ("v1.5.158", "2027-01-01", "加点击和切换效果音效。按钮点击、涂装和背景切换、页面切换都有轻音效，跟随手机静音，静音时不出声。待实机确认音量合适不吵。"),
         ("v1.5.157", "2027-01-01", "车库车模默认大小角度调整。问题：车模默认太大、角度太正。改法：照截图改小（车宽约屏宽55%）、居中偏右下，默认左前侧面角度，点复位也回这个大小角度。待实机确认。"),
