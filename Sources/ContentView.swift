@@ -1847,6 +1847,18 @@ extension VehiclePage {
     private func garageScene(_ car: CarState) -> some View {
         ZStack(alignment: .topLeading) {
             garageBackdrop
+            // 车底接触阴影压地面（场景自带阴影在车库背景图上
+            // 不明显，补一层椭圆暗影，车模角度大小不变）
+            VStack {
+                Spacer()
+                Ellipse()
+                    .fill(Color.black.opacity(0.55))
+                    .frame(width: UIScreen.main.bounds.width * 0.82, height: 44)
+                    .blur(radius: 14)
+                    .padding(.bottom, garageSceneHeight * 0.16)
+            }
+            .frame(maxWidth: .infinity)
+            .allowsHitTesting(false)
             CarSceneView(config: garageSceneConfig(car),
                          onPartTap: { _, _ in },
                          onWindowSwipe: { _, _ in },
@@ -1977,10 +1989,10 @@ extension VehiclePage {
                 .lineLimit(1).minimumScaleFactor(0.85)
         }
         .padding(12)
-        .background(Color.black.opacity(0.38),
+        .background(Color.black.opacity(0.65),
                     in: RoundedRectangle(cornerRadius: 4))
         .overlay(alignment: .top) {
-            Rectangle().fill(Color.white.opacity(0.7)).frame(height: 1)
+            Rectangle().fill(Color.white.opacity(0.55)).frame(height: 1.5)
         }
     }
 
@@ -2074,10 +2086,10 @@ extension VehiclePage {
         }
         .foregroundColor(.white)
         .frame(maxWidth: .infinity).padding(.vertical, 11)
-        .background(Color.white.opacity(0.07),
+        .background(Color.black.opacity(0.55),
                     in: RoundedRectangle(cornerRadius: 8))
         .overlay(RoundedRectangle(cornerRadius: 8)
-            .stroke(Color.white.opacity(0.12), lineWidth: 1))
+            .stroke(Color.white.opacity(0.18), lineWidth: 1))
         .contentShape(Rectangle())
     }
 
@@ -2219,7 +2231,7 @@ extension VehiclePage {
                                 Group {
                                     if wrapId == 0 {
                                         swiftColor(studioPaints[min(max(garagePaintIndex, 0), 8)].hex)
-                                            .opacity(0.55)
+                                            .opacity(0.35)
                                     } else if let img = WrapPattern.image(id: wrapId) {
                                         Image(uiImage: img)
                                             .resizable().scaledToFill()
@@ -2261,7 +2273,7 @@ extension VehiclePage {
                 .foregroundColor(selected ? .black : .white)
                 .padding(.horizontal, 7).padding(.vertical, 6)
                 .frame(width: cardW, alignment: .leading)
-                .background(selected ? Color.white : Color.white.opacity(0.08))
+                .background(selected ? Color.white : Color(red: 0.13, green: 0.14, blue: 0.17))
             }
             .clipShape(RoundedRectangle(cornerRadius: 4))
             .overlay(RoundedRectangle(cornerRadius: 4)
@@ -5879,6 +5891,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.5.129", "2027-01-01", "车库主页对照定版预览修观感。左上数据面板改深色半透明实底加顶部白线，文字不再透出背景、看得清；彩绘卡选中是黄底黄框加底部白条打勾、没选中深灰底，卡里车图图案叠加变淡、保留车身细节不再是纯色剪影；车模脚下加接触阴影压住地面，不再像浮在背景上；分类行按钮改深色半透明底。车模默认角度和大小不变。待实机确认：面板可读、彩绘卡选中态和车图细节、阴影自然。"),
         ("v1.5.128", "2027-01-01", "修车库主页实机录屏的四个问题。从 3D 页返回车库后车模消失只剩背景：车库和 3D 页共用同一台车模视图，进 3D 页时被那边拿走、回来没挂回，现在每次回到车库页强制重新挂载，车模恢复显示。左上数据面板车型名被顶部裁掉一半、分类行被场景底部挡住只剩边：车模下移的留白把场景框撑高了、上下一起被裁，改成不占布局的偏移，面板下移完整显示、分类行完整露出可点。彩绘卡里车图上下双层重影：图案层改成与车图同尺寸同位置对齐着色，只剩一层。车模默认左前 45 度和大小不变。待实机确认：进出 3D 页车模都在、面板和分类行完整、彩绘卡无重影。"),
         ("v1.5.127", "2027-01-01", "车库主页对照参考图调比例：场景全幅铺满不再是带边框的卡片，车模区更高、车模放大占满宽度车头朝左前，数据面板半透明浮在左上，分类行贴在场景底部；下面彩绘卡放大到一排露三张半，卡里车图更大、底部白条带色块和名字，选中黄底黄框打勾。待实机确认：车模大小角度、轮子压地面标线、整页比例像不像参考图。"),
         ("v1.5.126", "2027-01-01", "修车库主页整页横向溢出。问题：背景图按高度缩放后宽度超出屏幕，把整页撑宽，左边数据面板和下面几排按钮都被裁掉。改法：背景图改成在固定区域内铺满裁剪，不再撑宽页面；分类行四等分、快捷行六等分严格在屏幕宽度内，彩绘卡只在自己那一排里横滑。车模默认改回左前 45 度（车头朝左前）并放大占满。待实机确认：整页不再被裁、数据面板完整、车模角度大小对。"),
