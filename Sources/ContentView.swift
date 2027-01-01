@@ -913,6 +913,7 @@ struct VehiclePage: View {
     @AppStorage("car3d.lightEnvOn.v1") private var garageLightEnvOn = true
     @AppStorage("car3d.lights.v1") private var garageLightsOn = true
     @AppStorage("car3d.bgMode.v1") private var garageBgMode = 0
+    @AppStorage("garage.bgIndex.v1") private var garageBgIndex = 0
     @AppStorage("car3d.wrap.v1") private var garageWrapIndex = 0
     @State private var garageSaveToken = 0
     @State private var garageResetToken = 0
@@ -1793,7 +1794,7 @@ extension VehiclePage {
 
     private var garagePage: some View {
         ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 8) {
                 garageHeader.padding(.horizontal, 16)
                 if let car = state.car {
                     // 场景全幅铺满（无卡片边框圆角），分类行贴场景底部
@@ -1806,7 +1807,7 @@ extension VehiclePage {
                     homeFeedbackLine.padding(.horizontal, 16)
                 }
             }
-            .padding(.vertical, 8)
+            .padding(.top, 4).padding(.bottom, 96)
             .frame(maxWidth: .infinity)
         }
         .refreshable { await state.refresh(silent: true, quietFail: true, manual: true) }
@@ -1970,6 +1971,7 @@ extension VehiclePage {
         .frame(maxWidth: .infinity)
         .frame(height: garageSceneHeight)
         .clipped()
+        .onLongPressGesture { garageBgIndex = (garageBgIndex + 1) % 4; state.showTransientStatus("背景：\(GarageBgImage.names[garageBgIndex])") }
         .onAppear {
             garageSceneEpoch += 1
             garageDriveIn = false
@@ -1984,7 +1986,7 @@ extension VehiclePage {
 
     /// 场景区高约屏高 52%（定版预览量图：场景 11.5%→69.5% 屏高）
     private var garageSceneHeight: CGFloat {
-        UIScreen.main.bounds.height * 0.52
+        UIScreen.main.bounds.height * 0.44
     }
 
     private var garageBackdrop: some View {
@@ -1994,7 +1996,7 @@ extension VehiclePage {
         .frame(maxWidth: .infinity)
         .frame(height: garageSceneHeight)
         .overlay {
-            if let img = GarageBgImage.image {
+            if let img = GarageBgImage.image(at: garageBgIndex) {
                 Image(uiImage: img)
                     .resizable().scaledToFill()
             }
@@ -2194,7 +2196,7 @@ extension VehiclePage {
             }.buttonStyle(.plain).frame(maxWidth: .infinity)
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 6)
+        .padding(.vertical, 2)
     }
 
     private func garageShortcutLabel(icon: String, title: String,
@@ -2204,7 +2206,7 @@ extension VehiclePage {
             Text(title).font(.caption).lineLimit(1).minimumScaleFactor(0.8)
         }
         .foregroundColor(tint)
-        .frame(maxWidth: .infinity).frame(height: 62)
+        .frame(maxWidth: .infinity).frame(height: 50)
         .overlay(alignment: .trailing) {
             Rectangle().fill(Color.white.opacity(0.14)).frame(width: 1, height: 44)
         }
@@ -2224,7 +2226,7 @@ extension VehiclePage {
     /// 车身涂装行：亮光/哑光对应膜面（超亮镜面/磨砂质感），
     /// 彩绘卡横滑点选直接换车模彩绘，与 3D 页同一状态
     private var garagePaintRow: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
                 Text("▎车身涂装").font(.headline.weight(.bold))
                     .foregroundColor(.white)
@@ -2235,6 +2237,12 @@ extension VehiclePage {
                 .background(Color.white.opacity(0.10),
                             in: RoundedRectangle(cornerRadius: 8))
                 Spacer()
+                Button { garageBgIndex = (garageBgIndex + 1) % 4 } label: {
+                    Label(GarageBgImage.names[garageBgIndex], systemImage: "photo.on.rectangle")
+                        .font(.footnote.weight(.semibold)).foregroundColor(.white)
+                        .padding(.horizontal, 10).padding(.vertical, 6)
+                        .background(Color.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 8))
+                }.buttonStyle(.plain).accessibilityLabel("切换车库背景")
             }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
@@ -5963,6 +5971,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.5.152", "2027-01-01", "车库页上移压缩加多背景。问题：涂装卡名字被底部导航挡住。改法：场景区缩高、间距压缩、底部留白，名字完整露出；背景新增豪华展厅、城市夜景、霓虹隧道三张，点涂装行右上背景按钮或长按场景切换，记住选择。待实机确认。"),
         ("v1.5.151", "2027-01-01", "3D车模页默认角度改左前。问题：进3D页车头朝右前，和车库页方向不一致。改法：进3D页默认左前45°、车头朝左前，复位（双击/复位按钮）也回这个角度。待实机确认。"),
         ("v1.5.150", "2027-01-01", "车模拖动俯仰角限位。问题：车库页上下拖车模能翻成俯视看车顶，角度乱。改法：车库页俯仰只在眼平附近小范围动，左右旋转照旧；3D页保留上下转但不翻过头。待实机确认。"),
         ("v1.5.149", "2027-01-01", "进3D页车模方向修正。问题：从车库进3D页车模方向不对、还会闪一下。改法：共用车模加归属锁，被盖住的车库页刷新不再抢相机；换页时先把相机和车位置摆正（车头朝右前默认方向）再显示，关掉残留动画，不闪不跳。返回车库自动恢复开出动画。待实机确认。"),
