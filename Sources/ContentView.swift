@@ -1876,7 +1876,7 @@ extension VehiclePage {
                 // 顶部和分类行底部一起被裁（v1.5.128 修）。
                 // 比例照定版预览：车缩小（距离 7.6）右移下移，
                 // 完全避开左上数据面板，车在面板下方右侧
-                .offset(x: 12, y: 58)
+                .offset(x: 12, y: 72)
                 .id(garageSceneEpoch)
             HStack(alignment: .top, spacing: 8) {
                 garageDataPanel(car)
@@ -2218,8 +2218,8 @@ extension VehiclePage {
 
     private func garageWrapCard(index: Int, wrapId: Int) -> some View {
         let selected = WrapPattern.effectiveId(garageWrapIndex) == wrapId
-        // 一排露 5 张半（定版预览量图：卡宽约 17.5% 屏宽）
-        let cardW = (UIScreen.main.bounds.width - 32 - 30) / 5.5
+        // 一排露约 4 张半，卡加宽保彩绘名完整显示不截断
+        let cardW = (UIScreen.main.bounds.width - 32 - 30) / 4.8
         let swatches: [Color] = [.white, .pink, .red, .green, .indigo, .orange, .teal]
         return Button { garageWrapIndex = wrapId } label: {
             VStack(alignment: .leading, spacing: 0) {
@@ -2248,8 +2248,9 @@ extension VehiclePage {
                         .overlay(RoundedRectangle(cornerRadius: 2)
                             .stroke(Color.black.opacity(0.25), lineWidth: 0.5))
                     Text(WrapPattern.names[wrapId])
-                        .font(.caption.weight(.semibold))
-                        .lineLimit(1).minimumScaleFactor(0.8)
+                        .font(.caption2.weight(.semibold))
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                        .fixedSize(horizontal: true, vertical: false)
                     Spacer(minLength: 0)
                     if selected {
                         Image(systemName: "checkmark")
@@ -5877,6 +5878,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.5.134", "2027-01-01", "修车库页实机三处。地面倒影太强像透视骨架：透明度降到淡淡一层并压扁贴地，只留影子。彩绘卡名字被截断：卡片加宽、字号减小，赛道条纹/丛林迷彩/极光波纹完整显示。车顶轻微压数据面板底部：车模再下移一点完全避开。待实机确认倒影自然、卡名完整、车不压面板。"),
         ("v1.5.133", "2027-01-01", "修打包编译错误。上一版车库顶部灯条聚光用了一个系统没有的属性，打包直接失败没出包；这版去掉该属性，灯光边缘柔和过渡改由聚光内外角度差自然形成，效果口径不变，其余和上一版一样。待打包成功后实机确认车库页比例和光影。"),
         ("v1.5.132", "2027-01-01", "车库主页按定版预览图逐项量比例对齐。量图口径：场景区占屏高约五成二，左上数据面板宽约四成二屏宽、车型名和续航数字放大，锁徽标加黄色左杠，右侧圆钮直径约百分之九点五屏宽、右上双钮起头其下单列，车模宽约八成六屏宽、车顶落在数据面板下方不遮挡，分类行压扁贴场景底部，快捷行去掉卡片底图标放大，涂装卡改一排五张半、卡图用抠出的真车身图。底部导航仍是软件的车辆/更多（预览图是四栏，和软件结构不同，不硬套）。待实机确认逐项像不像预览图。"),
         ("v1.5.131", "2027-01-01", "车库主页按 Yard 纠正修比例和涂装卡，再调光影贴近定版预览。比例：车模缩小并右移下移，完全避开左上数据面板，车在面板下方右侧，不再和面板遮挡。涂装卡：不再自绘涂装，底部每张卡的车图换成从 3D 页彩绘截图里抠出的真车身图（幻彩渐变、赛道条纹、丛林迷彩、星空、火焰、极光波纹各一张，原车漆是白车图），静态显示，点选换彩绘照旧。光影只动车库页、不动 3D 页：加后上轮廓光勾车顶车尾线条、轻微红色氛围光融背景墙绘、顶部灯条聚光和环境灯带让车漆有展厅长条反光、地面加镜像倒影、曝光压一点白车不过曝、暗部留层次。待实机确认：车与面板不再遮挡、涂装卡车图对不对、光影像不像预览、进 3D 页光影恢复原样。"),

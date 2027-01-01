@@ -1728,9 +1728,9 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         guard garageFraming, garageMirrorNode == nil,
               !carNode.childNodes.isEmpty else { return }
         let mirror = carNode.clone()
-        mirror.scale = SCNVector3(1, -0.88, 1)
+        mirror.scale = SCNVector3(1, -0.45, 1)
         mirror.position = SCNVector3(0, 0.015, 0)
-        mirror.opacity = 0.15
+        mirror.opacity = 0.05
         mirror.renderingOrder = -8
         mirror.enumerateChildNodes { node, _ in
             node.renderingOrder = -8
