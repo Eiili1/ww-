@@ -1347,6 +1347,7 @@ struct CarSceneConfig {
     var panelExpanded: Bool = false
     var homeFraming: Bool = false // 主页：初始前45度、占宽约88%
     var garageFraming: Bool = false // 车库主页：平视大车占宽85%+
+    var resetToken: Int = 0 // 递增触发旋转复位（车库右侧按钮）
 }
 
 struct CarSceneView: UIViewRepresentable {
@@ -1476,6 +1477,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     private var callbacks = Callbacks.none
     private var lastClearToken = 0
     private var lastSaveToken = 0
+    private var lastResetToken = 0
     private var lastPhotoVersion = -1
     private var lastWrapIndex = -1
     private var lastLightEnv = -1
@@ -1993,6 +1995,10 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             graffiti = []
             rebuildGraffitiNodes()
             saveGraffiti()
+        }
+        if cfg.resetToken != lastResetToken {
+            lastResetToken = cfg.resetToken
+            handleDoubleTap()
         }
         if cfg.saveToken != lastSaveToken {
             lastSaveToken = cfg.saveToken

@@ -913,6 +913,8 @@ struct VehiclePage: View {
     @AppStorage("car3d.lights.v1") private var garageLightsOn = true
     @AppStorage("car3d.bgMode.v1") private var garageBgMode = 0
     @AppStorage("car3d.wrap.v1") private var garageWrapIndex = 0
+    @State private var garageSaveToken = 0
+    @State private var garageResetToken = 0
     @State private var lockChoice = false  // 锁状态过期时明确选锁/解锁
     @State private var trunkChoice = false  // 后备箱云端无状态字段，明确选开/关不取反
     @State private var confirmAnchor = ""  // 确认弹窗锚哪个按钮 lock/window/trunk
@@ -1842,7 +1844,12 @@ extension VehiclePage {
             CarSceneView(config: garageSceneConfig(car),
                          onPartTap: { _, _ in },
                          onWindowSwipe: { _, _ in },
-                         onGraffitiSaved: {})
+                         onGraffitiSaved: {},
+                         onCustomImageSaved: { ok in
+                             state.showTransientStatus(ok
+                                 ? "已保存为我的车图，主页和小组件已换上"
+                                 : "保存失败，再试一次")
+                         })
                 .frame(height: 340)
                 .padding(.top, 34)
             HStack(alignment: .top, spacing: 8) {
@@ -1850,25 +1857,25 @@ extension VehiclePage {
                 Spacer(minLength: 0)
                 VStack(alignment: .trailing, spacing: 10) {
                     garageLockBadge(car)
-                    garageRailButton(icon: "speaker.wave.2.fill", label: "寻车") {
-                        Task { await state.operate(.find) }
+                    // 右侧竖排只做 3D 相关（与下面分类/快捷行不重复）：
+                    // 车灯开关/旋转复位/保存车图/进 3D 页，全真功能
+                    garageRailButton(icon: garageLightsOn
+                                     ? "lightbulb.fill" : "lightbulb",
+                                     label: garageLightsOn ? "关车模车灯" : "开车模车灯") {
+                        garageLightsOn.toggle()
                     }
-                    NavigationLink { AcPage() } label: {
-                        garageRailIcon(icon: "fan.fill")
+                    garageRailButton(icon: "arrow.counterclockwise",
+                                     label: "旋转复位") {
+                        garageResetToken += 1
+                    }
+                    garageRailButton(icon: "square.and.arrow.down",
+                                     label: "保存车图") {
+                        garageSaveToken += 1
+                    }
+                    NavigationLink { Car3DPage() } label: {
+                        garageRailIcon(icon: "rotate.3d")
                     }.buttonStyle(.plain)
-                        .accessibilityLabel("空调")
-                    garageRailButton(icon: "car.rear.fill", label: "后备箱") {
-                        trunkChoice = true
-                    }
-                    if let lat = car.latitude, let lon = car.longitude {
-                        NavigationLink {
-                            VehicleMapPage(latitude: lat, longitude: lon,
-                                           address: address)
-                        } label: {
-                            garageRailIcon(icon: "mappin.and.ellipse")
-                        }.buttonStyle(.plain)
-                            .accessibilityLabel("定位")
-                    }
+                        .accessibilityLabel("进 3D 页")
                 }
             }
             .padding(12)
@@ -2004,7 +2011,6 @@ extension VehiclePage {
                                   action: @escaping () -> Void) -> some View {
         Button(action: action) { garageRailIcon(icon: icon) }
             .buttonStyle(SpringPressStyle())
-            .disabled(state.busy)
             .accessibilityLabel(label)
     }
 
@@ -2228,8 +2234,9 @@ extension VehiclePage {
             brushIndex: 0, brushSize: 8, sticker: nil,
             locked: car.locked ?? true,
             charging: car.charging ?? false,
-            clearToken: 0, saveToken: 0,
-            partsOpen: parts, panelExpanded: false, homeFraming: true, garageFraming: true)
+            clearToken: 0, saveToken: garageSaveToken,
+            partsOpen: parts, panelExpanded: false, homeFraming: true, garageFraming: true,
+            resetToken: garageResetToken)
     }
 }
 
@@ -5820,6 +5827,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.5.125", "2027-01-01", "车库主页右侧竖排按钮改成 3D 相关，不再和下面分类、快捷行重复：车灯开关（开关 3D 车模车灯）、旋转复位（车模回到前 45 度）、保存车图（保存当前车模图为主页和小组件车图）、进 3D 页。下面寻车、空调、后备箱、定位入口不变。"),
         ("v1.5.124", "2027-01-01", "修车库主页和预览的差距：车库背景换成真场景图（墙面涂鸦、红色工具柜、反光地面），不再是空线条；车模放大到占满车模区、前 45 度平视居中偏下压地面，不再是俯视小车；底部彩绘卡缩小到一排露五张半，卡里放 S5 车图缩略叠彩绘图案，不再是纯色大块。其余布局、数据、按钮和 v1.5.123 一样。待实机确认车模大小角度、背景观感和彩绘卡。"),
         ("v1.5.123", "2027-01-01", "主页新增第三种样式「车库」。照 Yard 定版的车库风预览做：暗色车库场景、左上数据面板（续航大数字、电量黄色分段条、车内温度，车外温度云端有上报才显示、没上报改显总里程，不编数）、右上已上锁/未上锁徽标、右侧竖排寻车/空调/后备箱/定位按钮，车模居中是 3D 页同一台车、能拖动旋转，车底自然阴影没有紫色灯带。底部横排分类入口（外观内饰进 3D 页、充电、车窗座椅进空调页、定位）和快捷行（车门锁、充电口、后备箱、寻车、空调、更多）全接真指令等回执；车灯没有远程指令，不摆假按钮。车身涂装行：亮光/哑光切换膜面，彩绘卡横滑（原车漆、幻彩渐变、赛道条纹、丛林迷彩、星空、火焰、极光波纹）点选直接换车模彩绘，和 3D 页状态同步。样式切换钮轮换大数字→经典→车库，选择记住，旧两种样式保留。待实机确认：车库场景观感、车模大小与拖动旋转和页面滚动会不会打架、数据面板与按钮不重叠、彩绘点选换装、快捷行指令回执、浅色模式下文字可读。"),
         ("v1.5.122", "2026-12-31", "雷达降级，不再当卖点。实测官方账号退出后走远自动上锁稳定，但走回车旁自动解锁受车辆信号标识几分钟就轮换、广播帧稀疏影响，修了几版还是不稳。官方蓝牙钥匙本来就能靠近解锁、走远上锁，是主力；雷达改成走远提醒和补位实验功能。新装默认靠近自动解锁关、远离自动上锁关，远离提醒保留可开；已经设置过的开关不强改，功能代码保留，已开的还能继续用。"),
