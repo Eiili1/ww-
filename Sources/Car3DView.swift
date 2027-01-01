@@ -1634,21 +1634,21 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         let rim = SCNLight()
         rim.type = .directional
         rim.color = uiColor(0xDCEAFF)
-        rim.intensity = 2400
+        rim.intensity = 1100
         garageRimLight.light = rim
         garageRimLight.position = SCNVector3(-7, 5.5, 6)
         garageRimLight.look(at: SCNVector3(0, 0.6, 0))
         let red = SCNLight()
         red.type = .directional
         red.color = uiColor(0xFF2A3C)
-        red.intensity = 850
+        red.intensity = 250
         garageRedLight.light = red
         garageRedLight.position = SCNVector3(-4, 3.2, 8)
         garageRedLight.look(at: SCNVector3(0, 0.5, 0))
         let strip = SCNLight()
         strip.type = .spot
         strip.color = uiColor(0xFFFFFF)
-        strip.intensity = 1900
+        strip.intensity = 900
         // SCNLight 无 spotFalloffExponent，边缘衰减由内外角差（28°→58°）自然形成
         strip.spotInnerAngle = 28
         strip.spotOuterAngle = 58
@@ -1705,7 +1705,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             n.isHidden = !on
         }
         if let cam = cameraNode.camera {
-            cam.exposureOffset = CGFloat(log2(on ? 0.90 : 0.98))
+            cam.exposureOffset = CGFloat(log2(on ? 0.80 : 0.98))
             cam.bloomIntensity = on ? 0.22 : 0
             cam.bloomThreshold = 0.82
             cam.vignettingIntensity = on ? 0.32 : 0
@@ -1713,7 +1713,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         }
         if on {
             scene.lightingEnvironment.contents = Self.garageEnvImage()
-            scene.lightingEnvironment.intensity = 1.35
+            scene.lightingEnvironment.intensity = 0.95
         } else {
             garageMirrorNode?.removeFromParentNode()
             garageMirrorNode = nil
