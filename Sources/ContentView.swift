@@ -1973,19 +1973,23 @@ extension VehiclePage {
                 .lineLimit(1).minimumScaleFactor(0.8)
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(intText(car.rangeKm))
-                    .font(.system(size: 40, weight: .heavy, design: .rounded)).italic()
+                    .font(.system(size: 44, weight: .black)).italic()
+                    .tracking(-1)
+                    .scaleEffect(x: 0.82, anchor: .leading)
                     .foregroundColor(.white)
                     .contentTransition(.numericText(value: car.rangeKm ?? 0))
                     .animation(.spring(response: 0.45, dampingFraction: 0.90),
                                value: car.rangeKm)
-                Text("km").font(.subheadline.weight(.semibold)).italic()
+                Text("km").font(.system(size: 15, weight: .heavy)).italic()
+                    .scaleEffect(x: 0.85, anchor: .leading)
                     .foregroundColor(.white.opacity(0.7))
             }
             HStack(spacing: 8) {
                 Text("电池电量").font(.caption)
                     .foregroundColor(.white.opacity(0.75))
                 Text("\(intText(car.soc))%")
-                    .font(.caption.weight(.heavy)).italic()
+                    .font(.system(size: 13, weight: .black)).italic()
+                    .scaleEffect(x: 0.85, anchor: .leading)
                     .foregroundColor(.black)
                     .padding(.horizontal, 6).padding(.vertical, 1)
                     .background(garageYellow)
@@ -5877,6 +5881,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.5.146", "2027-01-01", "车库页三处修正。开出动画照 Yard 的图改：车从右后方远处小车慢慢开上来，放大到默认大小位置停住，约两秒半；底部镜像倒影去掉（透座椅不好看），只留实接触阴影贴地；左上续航数字和电量百分比换硬朗斜体运动字，不再圆润。待实机确认。"),
         ("v1.5.145", "2027-01-01", "车库页快捷排删掉充电口。远程开/关充电口控制不了，留着只能弹说明，还和分类行充电入口重复。快捷排只剩车门、后备箱、寻车、空调四等分，竖线分隔；看充电只走分类行充电。待实机确认。"),
         ("v1.5.144", "2027-01-01", "修车库页快捷按钮三处。充电口点按不再跳充电页面：远程开/关充电口指令还没核实，改弹明确说明，不假装能控、不猜指令，弹窗里留充电页入口。后备箱弹窗改深色实底白字，毛玻璃浅底灰字看不清的问题没了。空调点按进空调设置页面，不再直接开空调。待实机确认。"),
         ("v1.5.143", "2027-01-01", "车库页开出动画重做，照参考视频：进页面车从远处小、车头朝前慢慢开近，逐渐转到左前45°停住，约两秒减速缓停，阴影同步放大，明显可见不再一闪而过，只进车库页播一次。白色车头光再压一点，不过曝。待实机确认。"),

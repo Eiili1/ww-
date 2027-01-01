@@ -1727,23 +1727,6 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         }
     }
 
-    /// 地面倒影：镜像克隆车模压扁+低透明，车漆材质共享
-    /// 随换色/彩绘同步；门窗开合不跟（倒影淡，看不出）
-    private func ensureGarageMirror() {
-        guard garageFraming, garageMirrorNode == nil,
-              !carNode.childNodes.isEmpty else { return }
-        let mirror = carNode.clone()
-        mirror.scale = SCNVector3(1, -0.32, 1)
-        mirror.position = SCNVector3(0, 0.015, 0)
-        mirror.opacity = 0.035
-        mirror.renderingOrder = -8
-        mirror.enumerateChildNodes { node, _ in
-            node.renderingOrder = -8
-        }
-        scene.rootNode.addChildNode(mirror)
-        garageMirrorNode = mirror
-    }
-
     private func applyLightEnv(_ env: StudioLightEnv) {
         // 原三档：environmentIntensity 摄影棚/日落 1.15、赛博 1.25；
         // 主/补光色与强度逐档照原表。环境图=原灯箱平面解析烘焙
@@ -2065,19 +2048,26 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             view?.backgroundColor = .clear
             view?.isOpaque = false
             if garageFraming {
-                // 开出动画（照参考视频）：先摆远处正面小车，
-                // 再用 2 秒减速开近并转到左前45°停住。
-                // 相机节点走 SCNTransaction 插值，明显可见。
-                yaw = Float.pi; pitch = 0.16; distance = 14.5
+                // 开出动画（照 Yard GIF）：车从右后方远处小车
+                // 慢慢开上来，放大到默认大小位置停住，约2.5秒。
+                // 相机固定默认左前45°，动的是车本身+接触阴影。
+                yaw = Float.pi - 0.72; pitch = 0.07; distance = 6.9
                 yawVel = 0
                 panelExpanded = cfg.panelExpanded
                 updateCamera()
-                yaw = Float.pi - 0.72; pitch = 0.07; distance = 6.9
+                let start = SCNVector3(3.6, 0, -0.8)
+                carNode.position = start
+                carNode.scale = SCNVector3(0.5, 0.5, 0.5)
+                shadowNode.position = SCNVector3(start.x, 0.004, start.z)
+                shadowNode.scale = SCNVector3(0.5, 0.5, 0.5)
                 SCNTransaction.begin()
-                SCNTransaction.animationDuration = 2.0
+                SCNTransaction.animationDuration = 2.5
                 SCNTransaction.animationTimingFunction =
                     CAMediaTimingFunction(controlPoints: 0.16, 0.84, 0.30, 1.0)
-                updateCamera()
+                carNode.position = SCNVector3(0, 0, 0)
+                carNode.scale = SCNVector3(1, 1, 1)
+                shadowNode.position = SCNVector3(0, 0.004, 0)
+                shadowNode.scale = SCNVector3(1, 1, 1)
                 SCNTransaction.commit()
             } else if homeFraming {
                 yaw = 0.72; pitch = 0.24; distance = 12.4
@@ -2089,6 +2079,10 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             if !garageFraming { updateCamera() } // 车库已在动画事务里
             applyGarageLighting(garageFraming)
             if !garageFraming {
+                carNode.position = SCNVector3(0, 0, 0)
+                carNode.scale = SCNVector3(1, 1, 1)
+                shadowNode.position = SCNVector3(0, 0.004, 0)
+                shadowNode.scale = SCNVector3(1, 1, 1)
                 garageMirrorNode?.removeFromParentNode()
                 garageMirrorNode = nil
             }
@@ -2139,7 +2133,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
                 scene.lightingEnvironment.intensity = 0
             }
         }
-        ensureGarageMirror()
+        // 镜像倒影已去掉：透座椅做不好，只留实接触阴影
         chargeLightNode.isHidden = !cfg.charging
         applyParts(cfg.partsOpen)
         if cfg.clearToken != lastClearToken {
