@@ -1810,7 +1810,7 @@ extension VehiclePage {
         HStack(spacing: 8) {
             Text("///").font(.system(size: 20, weight: .black, design: .rounded))
                 .foregroundColor(garageYellow)
-            Text("车库").font(.system(size: 22, weight: .bold))
+            Text("车库").font(.system(size: 24, weight: .heavy))
                 .foregroundColor(.white)
             Text("GARAGE").font(.caption.weight(.semibold))
                 .foregroundColor(.white.opacity(0.55))
@@ -1818,7 +1818,7 @@ extension VehiclePage {
             Button { homeStyle = 0 } label: {
                 Image(systemName: "rectangle.grid.2x2")
                     .font(.system(size: 15, weight: .semibold))
-                    .frame(width: 40, height: 40)
+                    .frame(width: 36, height: 36)
                     .background(Color.white.opacity(0.10), in: Circle())
                     .foregroundColor(.white)
             }
@@ -1833,7 +1833,7 @@ extension VehiclePage {
                                ? .linear(duration: 0.8).repeatForever(autoreverses: false)
                                : .default,
                                value: state.manualRefreshing)
-                    .frame(width: 40, height: 40)
+                    .frame(width: 36, height: 36)
                     .background(Color.white.opacity(0.10), in: Circle())
                     .foregroundColor(.white)
             }.disabled(state.busy || state.manualRefreshing)
@@ -1853,10 +1853,10 @@ extension VehiclePage {
                 Spacer()
                 Ellipse()
                     .fill(Color.black.opacity(0.55))
-                    .frame(width: UIScreen.main.bounds.width * 0.66, height: 38)
+                    .frame(width: UIScreen.main.bounds.width * 0.78, height: 42)
                     .blur(radius: 14)
-                    .offset(x: 36)
-                    .padding(.bottom, garageSceneHeight * 0.10)
+                    .offset(x: 12)
+                    .padding(.bottom, garageSceneHeight * 0.13)
             }
             .frame(maxWidth: .infinity)
             .allowsHitTesting(false)
@@ -1876,7 +1876,7 @@ extension VehiclePage {
                 // 顶部和分类行底部一起被裁（v1.5.128 修）。
                 // 比例照定版预览：车缩小（距离 7.6）右移下移，
                 // 完全避开左上数据面板，车在面板下方右侧
-                .offset(x: 36, y: 74)
+                .offset(x: 12, y: 58)
                 .id(garageSceneEpoch)
             HStack(alignment: .top, spacing: 8) {
                 garageDataPanel(car)
@@ -1885,14 +1885,18 @@ extension VehiclePage {
                     garageLockBadge(car)
                     // 右侧竖排只做 3D 相关（与下面分类/快捷行不重复）：
                     // 车灯开关/旋转复位/保存车图/进 3D 页，全真功能
-                    garageRailButton(icon: garageLightsOn
-                                     ? "lightbulb.fill" : "lightbulb",
-                                     label: garageLightsOn ? "关车模车灯" : "开车模车灯") {
-                        garageLightsOn.toggle()
-                    }
-                    garageRailButton(icon: "arrow.counterclockwise",
-                                     label: "旋转复位") {
-                        garageResetToken += 1
+                    // 照图右上双圆钮起头（直径约 9.5% 屏宽），
+                    // 其下单列右对齐
+                    HStack(spacing: 8) {
+                        garageRailButton(icon: garageLightsOn
+                                         ? "lightbulb.fill" : "lightbulb",
+                                         label: garageLightsOn ? "关车模车灯" : "开车模车灯") {
+                            garageLightsOn.toggle()
+                        }
+                        garageRailButton(icon: "arrow.counterclockwise",
+                                         label: "旋转复位") {
+                            garageResetToken += 1
+                        }
                     }
                     garageRailButton(icon: "square.and.arrow.down",
                                      label: "保存车图") {
@@ -1904,7 +1908,7 @@ extension VehiclePage {
                         .accessibilityLabel("进 3D 页")
                 }
             }
-            .padding(.horizontal, 12).padding(.top, 14)
+            .padding(.horizontal, 14).padding(.top, 22)
             .zIndex(3)
             // 分类行贴场景底部（参考图比例），完整露出可点，
             // 层级在车模之上不被场景挡
@@ -1912,7 +1916,7 @@ extension VehiclePage {
                 Spacer()
                 garageCategories(car)
             }
-            .padding(.horizontal, 10).padding(.bottom, 10)
+            .padding(.horizontal, 14).padding(.bottom, 12)
             .zIndex(2)
         }
         .frame(maxWidth: .infinity)
@@ -1921,9 +1925,9 @@ extension VehiclePage {
         .onAppear { garageSceneEpoch += 1 }
     }
 
-    /// 场景区高约屏高 45%（参考图比例）
+    /// 场景区高约屏高 52%（定版预览量图：场景 11.5%→69.5% 屏高）
     private var garageSceneHeight: CGFloat {
-        UIScreen.main.bounds.height * 0.45
+        UIScreen.main.bounds.height * 0.52
     }
 
     private var garageBackdrop: some View {
@@ -1948,12 +1952,12 @@ extension VehiclePage {
     private func garageDataPanel(_ car: CarState) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(garageModelName)
-                .font(.system(size: 21, weight: .heavy))
+                .font(.system(size: 24, weight: .heavy)).italic()
                 .foregroundColor(.white)
                 .lineLimit(1).minimumScaleFactor(0.8)
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(intText(car.rangeKm))
-                    .font(.system(size: 44, weight: .heavy, design: .rounded))
+                    .font(.system(size: 52, weight: .heavy, design: .rounded))
                     .foregroundColor(.white)
                     .contentTransition(.numericText(value: car.rangeKm ?? 0))
                     .animation(.spring(response: 0.45, dampingFraction: 0.90),
@@ -2006,7 +2010,7 @@ extension VehiclePage {
             Text(value).font(.caption.weight(.semibold))
                 .foregroundColor(.white)
         }
-        .frame(width: 148)
+        .frame(width: 158)
     }
 
     private var garageModelName: String {
@@ -2035,8 +2039,11 @@ extension VehiclePage {
                             : .orange))
         .padding(.horizontal, 10).padding(.vertical, 6)
         .background(Color.black.opacity(0.5),
-                    in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8)
+                    in: RoundedRectangle(cornerRadius: 4))
+        .overlay(alignment: .leading) {
+            Rectangle().fill(garageYellow).frame(width: 3)
+        }
+        .overlay(RoundedRectangle(cornerRadius: 4)
             .stroke(Color.white.opacity(0.14), lineWidth: 1))
     }
 
@@ -2044,7 +2051,7 @@ extension VehiclePage {
         Image(systemName: icon)
             .font(.system(size: 17, weight: .semibold))
             .foregroundColor(.white)
-            .frame(width: 44, height: 44)
+            .frame(width: 38, height: 38)
             .background(Color.black.opacity(0.45), in: Circle())
             .overlay(Circle().stroke(Color.white.opacity(0.16), lineWidth: 1))
     }
@@ -2057,7 +2064,7 @@ extension VehiclePage {
     }
 
     private func garageCategories(_ car: CarState) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
             NavigationLink { Car3DPage() } label: {
                 garageCategory(icon: "paintpalette.fill", title: "外观内饰")
             }.buttonStyle(.plain).frame(maxWidth: .infinity)
@@ -2088,7 +2095,7 @@ extension VehiclePage {
                 .lineLimit(1).minimumScaleFactor(0.8)
         }
         .foregroundColor(.white)
-        .frame(maxWidth: .infinity).padding(.vertical, 11)
+        .frame(maxWidth: .infinity).padding(.vertical, 7)
         .background(Color.black.opacity(0.55),
                     in: RoundedRectangle(cornerRadius: 8))
         .overlay(RoundedRectangle(cornerRadius: 8)
@@ -2135,15 +2142,13 @@ extension VehiclePage {
             }.buttonStyle(.plain).frame(maxWidth: .infinity)
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 10)
-        .background(Color.white.opacity(0.05),
-                    in: RoundedRectangle(cornerRadius: 12))
+        .padding(.vertical, 6)
     }
 
     private func garageShortcutLabel(icon: String, title: String,
                                      tint: Color) -> some View {
         VStack(spacing: 5) {
-            Image(systemName: icon).font(.system(size: 19, weight: .semibold))
+            Image(systemName: icon).font(.system(size: 22, weight: .semibold))
             Text(title).font(.caption)
         }
         .foregroundColor(tint)
@@ -2213,8 +2218,8 @@ extension VehiclePage {
 
     private func garageWrapCard(index: Int, wrapId: Int) -> some View {
         let selected = WrapPattern.effectiveId(garageWrapIndex) == wrapId
-        // 一排露 3 张半（参考图比例）
-        let cardW = (UIScreen.main.bounds.width - 32 - 16) / 3.5
+        // 一排露 5 张半（定版预览量图：卡宽约 17.5% 屏宽）
+        let cardW = (UIScreen.main.bounds.width - 32 - 30) / 5.5
         let swatches: [Color] = [.white, .pink, .red, .green, .indigo, .orange, .teal]
         return Button { garageWrapIndex = wrapId } label: {
             VStack(alignment: .leading, spacing: 0) {
@@ -2225,7 +2230,7 @@ extension VehiclePage {
                     if let carImg = GarageWrapCardImages.image(wrapId: wrapId) {
                         Image(uiImage: carImg)
                             .resizable().scaledToFit()
-                            .frame(width: cardW - 8, height: cardW * 0.66 - 16)
+                            .frame(width: cardW - 6, height: cardW * 0.78 - 14)
                             .padding(.horizontal, 4).padding(.top, 14)
                     }
                     Text(String(format: "%02d", index + 1))
@@ -2234,7 +2239,7 @@ extension VehiclePage {
                         .shadow(color: .black.opacity(0.6), radius: 2)
                         .padding(5)
                 }
-                .frame(width: cardW, height: cardW * 0.66)
+                .frame(width: cardW, height: cardW * 0.78)
                 .clipped()
                 HStack(spacing: 5) {
                     RoundedRectangle(cornerRadius: 2)
@@ -5872,6 +5877,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.5.132", "2027-01-01", "车库主页按定版预览图逐项量比例对齐。量图口径：场景区占屏高约五成二，左上数据面板宽约四成二屏宽、车型名和续航数字放大，锁徽标加黄色左杠，右侧圆钮直径约百分之九点五屏宽、右上双钮起头其下单列，车模宽约八成六屏宽、车顶落在数据面板下方不遮挡，分类行压扁贴场景底部，快捷行去掉卡片底图标放大，涂装卡改一排五张半、卡图用抠出的真车身图。底部导航仍是软件的车辆/更多（预览图是四栏，和软件结构不同，不硬套）。待实机确认逐项像不像预览图。"),
         ("v1.5.131", "2027-01-01", "车库主页按 Yard 纠正修比例和涂装卡，再调光影贴近定版预览。比例：车模缩小并右移下移，完全避开左上数据面板，车在面板下方右侧，不再和面板遮挡。涂装卡：不再自绘涂装，底部每张卡的车图换成从 3D 页彩绘截图里抠出的真车身图（幻彩渐变、赛道条纹、丛林迷彩、星空、火焰、极光波纹各一张，原车漆是白车图），静态显示，点选换彩绘照旧。光影只动车库页、不动 3D 页：加后上轮廓光勾车顶车尾线条、轻微红色氛围光融背景墙绘、顶部灯条聚光和环境灯带让车漆有展厅长条反光、地面加镜像倒影、曝光压一点白车不过曝、暗部留层次。待实机确认：车与面板不再遮挡、涂装卡车图对不对、光影像不像预览、进 3D 页光影恢复原样。"),
         ("v1.5.130", "2027-01-01", "修车机探针扫码同步「探针返回的数据看不懂」。问题：探针个别轨迹点带 NaN 等非法数值时整包数据解不开，838 个点一个坏点全军覆没，红字也不说卡在哪一步。改法：手机端逐点容错解析，坏点跳过、好点照常导入，旧探针输出的非法数值先清洗再解析；失败红字写明卡在确认探针还是拉轨迹点、收到多少字节、HTTP 错误码。探针 APK 同步升 0.1.1：输出前清洗非法数值为 null、大响应分块写防截断、状态页按钮按真实服务状态显示（未运行就显启动记点）。下载链接已换新版。待实机确认：连车机热点扫码同步成功、导入点数和行程对得上。"),
         ("v1.5.129", "2027-01-01", "车库主页对照定版预览修观感。左上数据面板改深色半透明实底加顶部白线，文字不再透出背景、看得清；彩绘卡选中是黄底黄框加底部白条打勾、没选中深灰底，卡里车图图案叠加变淡、保留车身细节不再是纯色剪影；车模脚下加接触阴影压住地面，不再像浮在背景上；分类行按钮改深色半透明底。车模默认角度和大小不变。待实机确认：面板可读、彩绘卡选中态和车图细节、阴影自然。"),

@@ -2059,7 +2059,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
                 // yaw=π-0.72，车头朝画面左侧）；经典主页维持原样
                 yaw = garageFraming ? Float.pi - 0.72 : 0.72
                 pitch = garageFraming ? 0.07 : 0.24
-                distance = garageFraming ? 7.6 : 12.4
+                distance = garageFraming ? 6.9 : 12.4
                 yawVel = 0
                 updateCamera()
             }
@@ -2491,7 +2491,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     @objc private func handleDoubleTap() {
         yaw = garageFraming ? Float.pi - 0.72 : (homeFraming ? 0.72 : 0.52)
         pitch = garageFraming ? 0.07 : 0.24
-        distance = garageFraming ? 7.6 : (homeFraming ? 12.4 : 11.0)
+        distance = garageFraming ? 6.9 : (homeFraming ? 12.4 : 11.0)
         yawVel = 0
         updateCamera()
     }
