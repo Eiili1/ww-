@@ -1511,7 +1511,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     }
 
     // 相机：竖屏 fov50，默认距离按车长占屏宽 92% 反算约 11m
-    private var yaw: Float = 0.52
+    private var yaw: Float = Float.pi - 0.72
     private var pitch: Float = 0.24
     private var distance: Float = 11.0
     private var yawVel: Float = 0
@@ -2094,7 +2094,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             } else if homeFraming {
                 yaw = 0.72; pitch = 0.24; distance = 12.4
             } else {
-                yaw = 0.52; pitch = 0.24; distance = 11.0
+                yaw = Float.pi - 0.72; pitch = 0.24; distance = 11.0 // 3D页默认左前45°，车头朝左前
             }
             yawVel = 0
             panelExpanded = cfg.panelExpanded
@@ -2583,7 +2583,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     }
 
     @objc private func handleDoubleTap() {
-        yaw = garageFraming ? Float.pi - 0.72 : (homeFraming ? 0.72 : 0.52)
+        yaw = garageFraming ? Float.pi - 0.72 : (homeFraming ? 0.72 : Float.pi - 0.72)
         pitch = garageFraming ? 0.07 : 0.24
         distance = garageFraming ? 6.9 : (homeFraming ? 12.4 : 11.0)
         yawVel = 0
