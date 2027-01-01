@@ -1873,10 +1873,11 @@ extension VehiclePage {
             }.disabled(state.busy || state.manualRefreshing)
             .accessibilityLabel(state.manualRefreshing ? "正在刷新" : "刷新车况")
             }
-            // 刷新按钮下方 3D 车模入口（Yard 指定位置）
+            // 刷新按钮正下方 3D 车模入口（与刷新同宽右对齐，图标用 3D 字样）
             NavigationLink { Car3DPage() } label: {
-                Image(systemName: "cube.fill")
-                    .font(.system(size: 15, weight: .semibold))
+                Text("3D")
+                    .font(.system(size: 14, weight: .black, design: .rounded))
+                    .italic()
                     .frame(width: 36, height: 36)
                     .background(Color.white.opacity(0.10), in: Circle())
                     .foregroundColor(.white)
@@ -5971,6 +5972,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.5.153", "2027-01-01", "车库页右上进车模按钮调整。问题：立方体图标看不出是进3D车模。改法：按钮对齐在刷新按钮正下方，图标换成3D字样，一眼能认。待实机确认。"),
         ("v1.5.152", "2027-01-01", "车库页上移压缩加多背景。问题：涂装卡名字被底部导航挡住。改法：场景区缩高、间距压缩、底部留白，名字完整露出；背景新增豪华展厅、城市夜景、霓虹隧道三张，点涂装行右上背景按钮或长按场景切换，记住选择。待实机确认。"),
         ("v1.5.151", "2027-01-01", "3D车模页默认角度改左前。问题：进3D页车头朝右前，和车库页方向不一致。改法：进3D页默认左前45°、车头朝左前，复位（双击/复位按钮）也回这个角度。待实机确认。"),
         ("v1.5.150", "2027-01-01", "车模拖动俯仰角限位。问题：车库页上下拖车模能翻成俯视看车顶，角度乱。改法：车库页俯仰只在眼平附近小范围动，左右旋转照旧；3D页保留上下转但不翻过头。待实机确认。"),
