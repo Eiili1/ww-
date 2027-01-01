@@ -2104,7 +2104,7 @@ extension VehiclePage {
     }
 
     private func garageShortcuts(_ car: CarState) -> some View {
-        HStack(spacing: 0) {
+        HStack(spacing: 6) {
             garageShortcut(icon: car.locked == true ? "lock.fill" : "lock.open.fill",
                            title: "车门",
                            tint: state.lockStateStale ? .orange
@@ -2148,11 +2148,16 @@ extension VehiclePage {
     private func garageShortcutLabel(icon: String, title: String,
                                      tint: Color) -> some View {
         VStack(spacing: 5) {
-            Image(systemName: icon).font(.system(size: 22, weight: .semibold))
-            Text(title).font(.caption)
+            Image(systemName: icon).font(.system(size: 20, weight: .semibold))
+            Text(title).font(.caption).lineLimit(1).minimumScaleFactor(0.8)
         }
         .foregroundColor(tint)
         .frame(maxWidth: .infinity)
+        .padding(.vertical, 9)
+        .background(Color(red: 0.10, green: 0.11, blue: 0.14),
+                    in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10)
+            .stroke(Color.white.opacity(0.16), lineWidth: 1))
         .contentShape(Rectangle())
     }
 
@@ -2220,8 +2225,7 @@ extension VehiclePage {
         let selected = WrapPattern.effectiveId(garageWrapIndex) == wrapId
         // 一排露约 4 张半，卡加宽保彩绘名完整显示不截断
         let cardW = (UIScreen.main.bounds.width - 32 - 30) / 4.8
-        let swatches: [Color] = [.white, .pink, .red, .green, .indigo, .orange, .teal]
-        return Button { garageWrapIndex = wrapId } label: {
+        return Button { garageWrapIndex = wrapId; if wrapId == 0 { garagePaintIndex = 4 } } label: {
             VStack(alignment: .leading, spacing: 0) {
                 ZStack(alignment: .topLeading) {
                     (selected ? garageYellow : Color(red: 0.16, green: 0.17, blue: 0.20))
@@ -2230,14 +2234,9 @@ extension VehiclePage {
                     if let carImg = GarageWrapCardImages.image(wrapId: wrapId) {
                         Image(uiImage: carImg)
                             .resizable().scaledToFit()
-                            .frame(width: cardW - 6, height: cardW * 0.78 - 14)
-                            .padding(.horizontal, 4).padding(.top, 14)
+                            .frame(width: cardW - 6, height: cardW * 0.78 - 8)
+                            .padding(.horizontal, 4).padding(.top, 4)
                     }
-                    Text(String(format: "%02d", index + 1))
-                        .font(.caption2.weight(.bold))
-                        .foregroundColor(.white)
-                        .shadow(color: .black.opacity(0.6), radius: 2)
-                        .padding(5)
                 }
                 .frame(width: cardW, height: cardW * 0.78)
                 .clipped()
@@ -2270,7 +2269,7 @@ extension VehiclePage {
         for i in 0..<4 where car.windowOpenEach[i] == true { parts[4 + i] = true }
         if state.trunkOpen == true { parts[8] = true }
         return CarSceneConfig(
-            paintIndex: garagePaintIndex, finishIndex: garageFinishIndex,
+            paintIndex: WrapPattern.effectiveId(garageWrapIndex) == 0 ? 4 : garagePaintIndex, finishIndex: garageFinishIndex,
             caliperIndex: garageCaliperIndex, wheelIndex: garageWheelIndex,
             lightEnvIndex: garageLightEnvIndex,
             lightEnvOn: garageLightEnvOn, lightsOn: garageLightsOn,
@@ -5873,6 +5872,8 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.5.138", "2027-01-01", "车库页修正：选原车漆车模恢复白色（之前残留绿色车漆）；地面倒影恢复淡淡一层贴地，不再透视；快捷按钮一排照效果图每个加深色底细边框；彩绘卡编号已去掉。待实机确认。"),
+        ("v1.5.137", "2027-01-01", "车库页彩绘卡去掉左上角编号。卡片只留车图和名字，画面更干净。待实机确认。"),
         ("v1.5.136", "2027-01-01", "车库页车模灯光降下来。问题：灯太亮、涂装颜色失真，黄黑火焰过曝发白。改法：轮廓光、顶部灯条、红色氛围光和环境反射全部降低，曝光下调，红光不再染车身，恢复车漆本色。3D 页光影不变。待实机确认颜色真实不过曝。"),
         ("v1.5.135", "2027-01-01", "照标注修车库页四处。底部倒影去掉，只留车底接触阴影，不再透视骨架。左侧数据面板缩小，照效果图比例。快捷按钮一排去掉边框卡底，图标加文字直接排。涂装卡去掉名字前小色块，只留名字完整显示。待实机确认。"),
         ("v1.5.134", "2027-01-01", "修车库页实机三处。地面倒影太强像透视骨架：透明度降到淡淡一层并压扁贴地，只留影子。彩绘卡名字被截断：卡片加宽、字号减小，赛道条纹/丛林迷彩/极光波纹完整显示。车顶轻微压数据面板底部：车模再下移一点完全避开。待实机确认倒影自然、卡名完整、车不压面板。"),
