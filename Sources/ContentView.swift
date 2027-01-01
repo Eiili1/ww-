@@ -1922,6 +1922,11 @@ extension VehiclePage {
                              state.showTransientStatus(ok
                                  ? "已保存为我的车图，主页和小组件已换上"
                                  : "保存失败，再试一次")
+                         },
+                         onGarageViewLocked: {
+                             UiSound.click()
+                             state.showTransientStatus(
+                                 "视角已锁定，下次打开按这个大小位置角度显示")
                          })
                 .frame(maxWidth: .infinity)
                 .frame(height: garageSceneHeight)
@@ -1940,7 +1945,8 @@ extension VehiclePage {
                 VStack(alignment: .trailing, spacing: 10) {
                     garageLockBadge(car)
                     // 右侧竖排只做 3D 相关（与下面分类/快捷行不重复）：
-                    // 车灯开关/旋转复位/保存车图，全真功能；进3D在保存下方
+                    // 车灯开关/旋转复位/保存车图，全真功能。
+                    // 进 3D 只走分类行「外观内饰」，右侧 3D 钮已删（重复）
                     // 照图右上双圆钮起头（直径约 9.5% 屏宽），
                     // 其下单列右对齐
                     HStack(spacing: 8) {
@@ -1958,19 +1964,6 @@ extension VehiclePage {
                                      label: "保存车图") {
                         garageSaveToken += 1
                     }
-                    // 3D 车模入口挪到右侧按钮列保存按钮下方，
-                    // 顶部只留风格+刷新，标题行不再多出一排挤压页面
-                    NavigationLink { Car3DPage() } label: {
-                        Text("3D")
-                            .font(.system(size: 14, weight: .black, design: .rounded))
-                            .italic()
-                            .foregroundColor(.white)
-                            .frame(width: 38, height: 38)
-                            .background(Color.black.opacity(0.45), in: Circle())
-                            .overlay(Circle().stroke(Color.white.opacity(0.16), lineWidth: 1))
-                    }
-                    .buttonStyle(SpringPressStyle())
-                    .accessibilityLabel("进入3D车模")
                 }
             }
             .padding(.horizontal, 14).padding(.top, 22)
@@ -1987,7 +1980,8 @@ extension VehiclePage {
         .frame(maxWidth: .infinity)
         .frame(height: garageSceneHeight)
         .clipped()
-        .onLongPressGesture { garageBgIndex = (garageBgIndex + 1) % 4; state.showTransientStatus("背景：\(GarageBgImage.names[garageBgIndex])") }
+        // 长按车模=锁定视角（在 CarSceneView 里处理），
+        // 背景切换只走涂装行右上背景按钮，不再长按场景切换
         .onAppear {
             garageSceneEpoch += 1
             garageDriveIn = false
@@ -5987,6 +5981,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.5.159", "2027-01-01", "车库车模可以自己调、长按锁定。问题：默认大小位置角度不合每个人喜好。改法：单指拖动转角度、双指捏合调大小、双指拖动挪位置，调好后长按车模锁定，震一下并提示已锁定；之后每次打开车库页、点复位都按锁定的样子显示，再长按一次可更新锁定。背景切换改只点涂装行右上背景按钮。另外删掉右侧3D按钮，和分类行外观内饰重复，进3D只走外观内饰。待实机确认：长按锁定后重开软件仍是锁定样子、双指挪位置不和缩放打架。"),
         ("v1.5.158", "2027-01-01", "加点击和切换效果音效。按钮点击、涂装和背景切换、页面切换都有轻音效，跟随手机静音，静音时不出声。待实机确认音量合适不吵。"),
         ("v1.5.157", "2027-01-01", "车库车模默认大小角度调整。问题：车模默认太大、角度太正。改法：照截图改小（车宽约屏宽55%）、居中偏右下，默认左前侧面角度，点复位也回这个大小角度。待实机确认。"),
         ("v1.5.156", "2027-01-01", "倒影加深。问题：车模倒影亮得像空车壳、边缘硬，看着怪。改法：倒影颜色压深、加柔边暗晕，阴影过渡柔和，照预览图自然倒影融进地面。待实机确认。"),
