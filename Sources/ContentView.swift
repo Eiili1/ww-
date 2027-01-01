@@ -2343,7 +2343,7 @@ extension VehiclePage {
                     (selected ? garageYellow : Color(red: 0.16, green: 0.17, blue: 0.20))
                     // 卡片车图：从 Yard 发的 3D 页彩绘截图抠出的
                     // 真车身图（原车漆白车图），静态不动不自绘涂装
-                    if let carImg = GarageWrapCardImages.image(wrapId: wrapId) {
+                    if let carImg = GarageWrapCardImages.image(wrapId: wrapId, isT5: Prefs.isT5) {
                         Image(uiImage: carImg)
                             .resizable().scaledToFit()
                             .frame(width: cardW - 6, height: cardW * 0.78 - 8)
@@ -6032,6 +6032,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.5.161", "2027-01-01", "T5涂装卡换T5车模。问题：切到T5后车库页下面一排涂装卡还是S5车图，和上面的T5车模对不上。改法：用T5七种彩绘截图抠出T5车身图（原车漆、幻彩渐变、赛道条纹、丛林迷彩、星空、火焰、极光波纹），切T5显示T5卡、切S5显示S5卡。待实机确认：T5涂装卡车图对、边缘干净。"),
         ("v1.5.160", "2027-01-01", "音效换机械感。问题：上一版系统音效难听，像提示音不像按键。改法：不用系统声音，改成合成的机械咔哒声——按下一下、弹回一下，像实体拨杆开关；点击、切换、页面三种深浅不同，仍跟随手机静音。待实机确认手感和音量。"),
         ("v1.5.159", "2027-01-01", "车库车模可以自己调、长按锁定。问题：默认大小位置角度不合每个人喜好。改法：单指拖动转角度、双指捏合调大小、双指拖动挪位置，调好后长按车模锁定，震一下并提示已锁定；之后每次打开车库页、点复位都按锁定的样子显示，再长按一次可更新锁定。背景切换改只点涂装行右上背景按钮。另外删掉右侧3D按钮，和分类行外观内饰重复，进3D只走外观内饰。待实机确认：长按锁定后重开软件仍是锁定样子、双指挪位置不和缩放打架。"),
         ("v1.5.158", "2027-01-01", "加点击和切换效果音效。按钮点击、涂装和背景切换、页面切换都有轻音效，跟随手机静音，静音时不出声。待实机确认音量合适不吵。"),
