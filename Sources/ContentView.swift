@@ -2451,7 +2451,7 @@ extension VehiclePage {
                 garageCategory(icon: "bolt.car.fill", title: "充电")
             }.buttonStyle(.plain).frame(maxWidth: .infinity)
             NavigationLink { AcPage() } label: {
-                garageCategory(icon: "carseat.right.fill", title: "车窗座椅")
+                garageCategory(icon: "fan.fill", title: "空调")
             }.buttonStyle(.plain).frame(maxWidth: .infinity)
             if let lat = car.latitude, let lon = car.longitude {
                 NavigationLink {
@@ -2482,18 +2482,21 @@ extension VehiclePage {
         .contentShape(Rectangle())
     }
 
+    /// 快捷行（v1.6.8 去重复）：解锁/上锁/后备箱/寻车，空调只在
+    /// 分类行。解锁上锁是单独动作钮、写死方向（解锁带明确意图），
+    /// 状态色：未上锁解锁钮橙、已上锁上锁钮绿，另一钮白色。
     private func garageShortcuts(_ car: CarState) -> some View {
         HStack(spacing: 0) {
-            garageShortcut(icon: car.locked == true ? "lock.fill" : "lock.open.fill",
-                           title: "车门",
-                           tint: state.lockStateStale ? .orange
-                               : (car.locked == true
-                                  ? Color(red: 0.25, green: 0.85, blue: 0.45)
-                                  : .orange)) {
-                tapLock(car)
+            garageShortcut(icon: "lock.open.fill", title: "解锁",
+                           tint: car.locked == false ? .orange : .white) {
+                Task { await state.operate(.lock(false),
+                                           explicitUnlock: true) }
             }
-            .popover(isPresented: lockPopoverBinding, arrowEdge: .bottom) {
-                if lockChoice { lockChoicePopover } else { confirmPopover }
+            garageShortcut(icon: "lock.fill", title: "上锁",
+                           tint: car.locked == true
+                               ? Color(red: 0.25, green: 0.85, blue: 0.45)
+                               : .white) {
+                Task { await state.operate(.lock(true)) }
             }
             garageShortcut(icon: "car.rear.fill", title: "后备箱",
                            tint: state.trunkOpen == true ? garageYellow : .white) {
@@ -2506,10 +2509,6 @@ extension VehiclePage {
                            tint: .white) {
                 Task { await state.operate(.find) }
             }
-            NavigationLink { AcPage() } label: {
-                garageShortcutLabel(icon: "fan.fill", title: "空调",
-                                    tint: car.acOn == true ? garageYellow : .white)
-            }.buttonStyle(.plain).frame(maxWidth: .infinity)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 2)
@@ -6314,6 +6313,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.6.8", "2027-01-02", "自测版：车库按钮去重复。分类行「车窗座椅」换成「空调」（点进空调页，车窗座椅在空调页里调）；下面快捷行改成解锁、上锁、后备箱、寻车四个，解锁上锁分开两个按钮、点哪个执行哪个。待实机确认：两行没有重复入口、解锁上锁方向对。"),
         ("v1.6.7", "2027-01-02", "自测版：玻璃展柜主页回退到 v1.6.2 图1的盒子尺寸和车底阴影，去掉侧边后边的镜像车影，不再放大铺满上半部分。车库小组件保留不变；模型展柜换真实感生成背景图（水泥墙、饮料柜、沙发、转台），不再代码画色块，背景无字不压信息区、顶部不留黑条；双指拖动挪车改连续跟手不跳位置。待实机确认：玻璃盒尺寸回到图1、阴影不怪、模型展柜背景真实、双指拖动顺滑。"),
         ("v1.6.6", "2027-01-02", "自测版：玻璃展柜照参考图补车子镜像反光，侧边黑玻璃和后边玻璃各映一层淡淡的车影，压暗虚化、边缘渐隐，不抢真车。车底阴影分层加深、轮下接触阴影扎实、边缘自然过渡不一团黑。待实机确认：反光淡淡的自然、车落地不悬空。"),
         ("v1.6.5", "2027-01-02", "自测版：车库新增模型展柜场景，水泥分格墙、左边红色饮料柜小景、右边圆转台，车模停在转台上慢慢转动。涂装行右上按钮在玻璃展柜和模型展柜之间切换，选择会记住；手动挪位置、捏大小、长按锁定两个场景分别记。待实机确认：车在转台上位置对、转动速度合适、切换不闪。"),
