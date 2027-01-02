@@ -1753,20 +1753,16 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     /// 开/关车库光影：曝光压一点防白车过曝、轻 bloom 与暗角、
     /// 环境图换车库灯带版；关时全部恢复 3D 页原口径
     private func applyGarageLighting(_ on: Bool, bg: Int = 0) {
-        let bgN = ((bg % 4) + 4) % 4
+        let bgN = 3 // 只保留玻璃展柜
         guard on != garageLightingOn || (on && bgN != garageLightingBg)
         else { return }
         garageLightingOn = on
         garageLightingBg = bgN
-        // 光色按场景融：车间暖光、展柜冷白、红鸟微红；
-        // 强度克制，只给车身边缘和顶面染上场景光，不洗白车漆
-        let rimColor: UInt32, rimI: CGFloat, stripI: CGFloat
-        let exposure: Double
-        switch bgN {
-        case 2: rimColor = 0xFFB37A; rimI = 680; stripI = 560; exposure = 0.84
-        case 3: rimColor = 0xDCEAFF; rimI = 560; stripI = 720; exposure = 0.86
-        default: rimColor = 0xFF9A9A; rimI = 420; stripI = 460; exposure = 0.86
-        }
+        // 玻璃展柜冷白光；强度克制，只给车身边缘和顶面
+        // 染上场景光，不洗白车漆
+        let rimColor: UInt32 = 0xDCEAFF, rimI: CGFloat = 560
+        let stripI: CGFloat = 720
+        let exposure: Double = 0.86
         garageRimLight.light?.color = uiColor(rimColor)
         garageRimLight.light?.intensity = rimI
         garageStripLight.light?.color = uiColor(rimColor)
@@ -2122,8 +2118,8 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
                 // 开出动画（照 Yard GIF）：车从右后方远处小车
                 // 慢慢开上来，放大到默认大小位置停住，约2.5秒。
                 // 相机固定默认左前45°，动的是车本身+接触阴影。
-                garageFixedBg = ((cfg.garageBgIndex % 4) + 4) % 4
-                applyGarageDefaultView(bg: cfg.garageBgIndex) // 每场景固定构图
+                garageFixedBg = 3
+                applyGarageDefaultView(bg: 3) // 玻璃展柜构图
                 yawVel = 0
                 panelExpanded = cfg.panelExpanded
                 updateCamera()
@@ -2153,7 +2149,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             yawVel = 0
             panelExpanded = cfg.panelExpanded
             if !garageFraming { updateCamera() } // 车库已在动画事务里
-            applyGarageLighting(garageFraming, bg: cfg.garageBgIndex)
+            applyGarageLighting(garageFraming, bg: 3)
             if !garageFraming {
                 carNode.position = SCNVector3(0, 0, 0)
                 carNode.scale = SCNVector3(1, 1, 1)
@@ -2164,16 +2160,9 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             if !garageFraming { SCNTransaction.commit() }
         }
         if garageFraming {
-            applyGarageLighting(true, bg: cfg.garageBgIndex)
-            // 切背景即切到该场景固定构图（大小/位置/车头朝向），
-            // 不播开出动画、不保留上一场景的角度
-            let bgN = ((cfg.garageBgIndex % 4) + 4) % 4
-            if bgN != garageFixedBg {
-                garageFixedBg = bgN
-                yawVel = 0
-                applyGarageDefaultView(bg: cfg.garageBgIndex)
-                updateCamera()
-            }
+            applyGarageLighting(true, bg: 3)
+            // 只保留玻璃展柜，构图固定序号 3，不再切背景
+            garageFixedBg = 3
         }
         if cfg.panelExpanded != panelExpanded {
             panelExpanded = cfg.panelExpanded
@@ -2639,7 +2628,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     /// 再调再长按一次就覆盖这个场景的锁定。
     @objc private func handleLongPress(_ gesture: UILongPressGestureRecognizer) {
         guard garageFraming, gesture.state == .began else { return }
-        let bg = ((config?.garageBgIndex ?? 0) % 4 + 4) % 4
+        let bg = 3 // 只保留玻璃展柜
         let d = UserDefaults.standard
         let prefix = "garage.lock.v3.\(bg)."
         d.set(Double(yaw), forKey: prefix + "yaw")
@@ -2655,7 +2644,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     private func garageLockedView(bg: Int)
         -> (yaw: Float, pitch: Float, distance: Float,
             x: Double, y: Double)? {
-        let bgN = ((bg % 4) + 4) % 4
+        let bgN = 3 // 只保留玻璃展柜，老锁定不丢
         let d = UserDefaults.standard
         let prefix = "garage.lock.v3.\(bgN)."
         guard d.object(forKey: prefix + "distance") != nil else { return nil }
@@ -2670,14 +2659,8 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     /// 该场景长按锁过就用锁定值。进车库页、切背景、点复位、
     /// 双击都走这里。位置偏移在 ContentView 层同步锁定值。
     private func applyGarageDefaultView(bg: Int) {
-        switch ((bg % 4) + 4) % 4 {
-        case 2: // 改装车间（176 构图）
-            yaw = Float.pi - 0.22; pitch = 0.18; distance = 9.4
-        case 3: // 玻璃展柜（完整玻璃盒）：略缩小，左后轮不压线
-            yaw = Float.pi - 0.40; pitch = 0.14; distance = 11.9
-        default: // 红鸟车库：无停车线，停地面光池中心
-            yaw = Float.pi - 0.40; pitch = 0.16; distance = 11.2
-        }
+        // 玻璃展柜（完整玻璃盒）：略缩小，左后轮不压线
+        yaw = Float.pi - 0.40; pitch = 0.14; distance = 11.9
         if let locked = garageLockedView(bg: bg) {
             yaw = locked.yaw; pitch = locked.pitch
             distance = locked.distance
@@ -2686,7 +2669,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
 
     @objc private func handleDoubleTap() {
         if garageFraming {
-            let bg = config?.garageBgIndex ?? 0
+            let bg = 3
             applyGarageDefaultView(bg: bg)
             // 双击回锁定/默认样子，位置和阴影大小一起同步回去
             let locked = garageLockedView(bg: bg)

@@ -982,7 +982,8 @@ struct VehiclePage: View {
     @AppStorage("car3d.lightEnvOn.v1") private var garageLightEnvOn = true
     @AppStorage("car3d.lights.v1") private var garageLightsOn = true
     @AppStorage("car3d.bgMode.v1") private var garageBgMode = 0
-    @AppStorage("garage.bgIndex.v1") private var garageBgIndex = 0
+    // 车库只保留玻璃展柜（序号固定 3，老锁定不丢）
+    @AppStorage("garage.bgIndex.v1") private var garageBgIndex = 3
     @AppStorage("car3d.wrap.v1") private var garageWrapIndex = 0
     @State private var garageSaveToken = 0
     @State private var garageResetToken = 0
@@ -1031,10 +1032,6 @@ struct VehiclePage: View {
             }
         }
         .onChange(of: homeStyle) { _ in UiSound.toggle() }
-        .onChange(of: garageBgIndex) { _ in
-            UiSound.toggle()
-            syncGarageAdjustState() // 切场景载入该场景锁定位置/大小
-        }
         .onChange(of: garageWrapIndex) { _ in UiSound.toggle() }
         .onChange(of: garageFinishIndex) { _ in UiSound.click() }
         .onChange(of: isActive) { active in
@@ -1965,36 +1962,20 @@ extension VehiclePage {
     private var garagePlacement: (carX: CGFloat, carY: CGFloat,
                                   shadowBottom: CGFloat, shadowW: CGFloat,
                                   bgShift: CGFloat, tint: Color) {
-        // 默认构图回退 v1.5.176（177 竖向大车头太丑作废）；
-        // 手动调整在此基础上挪，长按按场景锁定记住。
-        switch ((garageBgIndex % 4) + 4) % 4 {
-        case 2: // 改装车间：背景自带真实双柱举升机（空机托臂抬起），
-                // 车抬升放在举升机上（carY 上移，阴影留在地面）；
-                // 平面卡通举升柱已删，手动挪车长按锁定照旧
-            return (6, 14, 0.272, 0.34, 0,
-                    Color(red: 1.0, green: 0.62, blue: 0.38))
-        case 3: // 玻璃展柜：发光框保留，车盒内居中，
-                // 四轮在发光框内不压线
-            return (0, 46, 0.328, 0.44, 0,
-                    Color(red: 0.75, green: 0.85, blue: 1.0))
-        default: // 红鸟车库：新背景无停车线，车停光池中心
-            return (-2, 58, 0.280, 0.48, 0,
-                    Color(red: 1.0, green: 0.35, blue: 0.38))
-        }
+        // 只保留玻璃展柜：发光框保留，车盒内居中，
+        // 四轮在发光框内不压线；手动调整在此基础上挪，
+        // 长按锁定记住
+        return (0, 46, 0.328, 0.44, 0,
+                Color(red: 0.75, green: 0.85, blue: 1.0))
     }
 
-    /// 当前场景序号（旧日式停车场 1 作废回红鸟口径不变）
-    private var garageBgNorm: Int { ((garageBgIndex % 4) + 4) % 4 }
+    /// 场景序号固定玻璃展柜 3（红鸟/改装车间已删，
+    /// 老选择自动落到展柜，老的展柜锁定不丢）
+    private var garageBgNorm: Int { 3 }
 
-    /// 每场景默认距离（与 Car3DView 176 默认构图配对，
-    /// 算阴影缩放用：车调大阴影跟着宽、调小跟着窄）
-    private func garageDefaultDistance(bg: Int) -> CGFloat {
-        switch ((bg % 4) + 4) % 4 {
-        case 2: return 9.4
-        case 3: return 11.9
-        default: return 11.2
-        }
-    }
+    /// 玻璃展柜默认距离（算阴影缩放用：车调大阴影
+    /// 跟着宽、调小跟着窄）
+    private func garageDefaultDistance(bg: Int) -> CGFloat { 11.9 }
 
     /// 载入当前场景长按锁定的位置/大小（没锁过回默认）；
     /// 进页、切场景、点复位时调，角度由 3D 层同步锁定值
@@ -2019,7 +2000,7 @@ extension VehiclePage {
             garageBackdrop
             // 玻璃展柜右侧和车尾后面玻璃补反光：斜向光带+
             // 顶部灯带倒影，压在背景上、车模下，不洗车身
-            if ((garageBgIndex % 4) + 4) % 4 == 3 {
+            do {
                 garageGlassReflection
                     .frame(maxWidth: .infinity)
                     .frame(height: garageSceneHeight)
@@ -2171,6 +2152,7 @@ extension VehiclePage {
         // 车库手动调整：单指转角度、捏合调大小、双指拖动
         // 挪位置，长按按场景锁定；背景切换只走涂装行右上按钮
         .onAppear {
+            garageBgIndex = 3 // 只保留玻璃展柜，老选择迁过来
             syncGarageAdjustState()
             garageSceneEpoch += 1
             garageDriveIn = false
@@ -2257,7 +2239,7 @@ extension VehiclePage {
         .frame(maxWidth: .infinity)
         .frame(height: garageSceneHeight)
         .overlay {
-            if let img = GarageBgImage.image(at: garageBgIndex) {
+            if let img = GarageBgImage.image(at: 3) {
                 Image(uiImage: img)
                     .resizable().scaledToFill()
                     // 背景已是竖版完整构图，不放大不横移，
@@ -2277,7 +2259,7 @@ extension VehiclePage {
                      garagePlacement.tint.opacity(0.16),
                      garagePlacement.tint.opacity(0.05)],
             startPoint: .top, endPoint: .bottom))
-        .animation(.easeInOut(duration: 0.35), value: garageBgIndex)
+        
     }
 
     private func garageDataPanel(_ car: CarState) -> some View {
@@ -2514,19 +2496,11 @@ extension VehiclePage {
                 .background(Color.white.opacity(0.10),
                             in: RoundedRectangle(cornerRadius: 8))
                 Spacer()
-                // 日式停车场已删，背景只在红鸟/改装车间/玻璃
-                // 展柜三张里轮换（序号 0/2/3，旧序号 1 回红鸟）
-                Button {
-                    garageBgIndex = garageBgIndex == 0 ? 2
-                        : (garageBgIndex == 2 ? 3 : 0)
-                } label: {
-                    Label(GarageBgImage.names[
-                            ((garageBgIndex % 4) + 4) % 4],
-                          systemImage: "photo.on.rectangle")
-                        .font(.footnote.weight(.semibold)).foregroundColor(.white)
-                        .padding(.horizontal, 10).padding(.vertical, 6)
-                        .background(Color.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 8))
-                }.buttonStyle(.plain).accessibilityLabel("切换车库背景")
+                // 只保留玻璃展柜一个场景，不再切换背景
+                Label("玻璃展柜", systemImage: "photo.on.rectangle")
+                    .font(.footnote.weight(.semibold)).foregroundColor(.white)
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .background(Color.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 8))
             }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
@@ -2671,7 +2645,7 @@ extension VehiclePage {
             charging: car.charging ?? false,
             clearToken: 0, saveToken: garageSaveToken,
             partsOpen: parts, panelExpanded: false, homeFraming: true, garageFraming: true,
-            resetToken: garageResetToken, garageBgIndex: garageBgIndex,
+            resetToken: garageResetToken, garageBgIndex: 3,
             garageOffsetX: Double(garageCarOffset.width),
             garageOffsetY: Double(garageCarOffset.height))
     }
@@ -6265,6 +6239,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.5.180", "2027-01-02", "车库只保留玻璃展柜。问题：红鸟和改装车间两个场景怎么调都融合不好，越改越丑。改法：红鸟车库、改装车间两个场景删掉，图数据一并移除，车库只剩玻璃展柜一个场景，涂装行右上不再切换背景。手动调整保留：单指转角度、双指捏大小、双指拖位置，挪好长按锁定记住，下次打开还是这样；之前在玻璃展柜锁定的样子不丢，原来选红鸟/车间的自动进玻璃展柜。待实机确认：进车库就是玻璃展柜、手动挪好锁定后重开还在。"),
         ("v1.5.179", "2027-01-02", "改装车间换真实举升机背景。问题：上一版举升机是平面画的两根柱子加黄条，贴在照片背景上像卡通贴纸，太假。改法：平面举升柱整个删掉，改装车间背景重新生成——场景里直接带真实的双柱举升机，钢柱、黄色托臂、底座和地面反光都是照片质感，车抬升放在举升机托臂上。手动调整保留：单指转角度、双指捏大小、双指拖位置，挪好长按锁定，三个场景分别记住，车间挪到托臂对位后锁定下次还是这样。待实机确认：举升机看着真不真、车底和托臂对不对位、锁定后重开还在。"),
         ("v1.5.178", "2027-01-02", "车库回退上一版构图，手动调整恢复。问题：1.5.177 改装车间车竖向后车头太大贴脸、玻璃盒车又缩太小，越改越丑。改法：车库构图整体回退到 1.5.176 的样子，177 的竖向大车头不要了。手动调整权限恢复，自己挪：单指拖动转角度、双指捏合调大小、双指拖动挪位置，车底阴影跟着位置和大小一起动。挪好后长按车模锁定，震一下并提示已锁定；红鸟、改装车间、玻璃展柜三个场景分别锁定、分别记住，切场景自动切到该场景锁定的样子，下次打开也一样。再调再长按一次就覆盖该场景锁定；点复位按钮或双击车模，回到该场景锁定的样子（没锁过回默认构图）。改装车间场景车抬升放在双柱举升机上，托臂托住车底、车轮离地，阴影留在地面，举升机跟着手动位置一起动。待实机确认：举升机托得对不对位、三场景分别挪好锁定后切来切去不串、重开软件还在、阴影跟得上不脱节。"),
         ("v1.5.177", "2027-01-02", "车库照效果图改好：车间车真竖向、车底实阴影。问题：改装车间说好竖向停，车还是横着的；所有场景车子底部都看不到阴影，车像飘在地面上；玻璃盒车位置和玻璃反光也不对。根源查清了：车间车头朝向角度写反了，写的是纯侧面角度，所以怎么调都是横停；地面阴影宽度只有车宽的一半，又被柔边化没了。改法：车间车头转到朝外略带侧面，车身往车间深处竖着停，居中过道；地面阴影按车宽压满一整片实影，紧贴车底；玻璃盒车再收小居中，四轮离发光线留边，右侧和车尾玻璃反光加深。进包前已出合成预览自查构图。固定构图不变，车库页仍不能手动调。待实机确认：车间车竖向、车底阴影压得住、玻璃盒居中不压线、玻璃反光看得见。"),
