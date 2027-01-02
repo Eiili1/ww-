@@ -1486,6 +1486,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     private var garageStripLight = SCNNode()
     private var garageLightingOn = false
     private var garageLightingBg = -1
+    private var garageFixedBg = -1 // 当前固定构图对应的背景序号
     private var shadowNode = SCNNode()
     private var poolFront = SCNNode()
     private var poolRear = SCNNode()
@@ -2108,7 +2109,8 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
                 // 开出动画（照 Yard GIF）：车从右后方远处小车
                 // 慢慢开上来，放大到默认大小位置停住，约2.5秒。
                 // 相机固定默认左前45°，动的是车本身+接触阴影。
-                applyGarageDefaultView() // 有锁定视角按锁定的，没有按出厂默认
+                garageFixedBg = ((cfg.garageBgIndex % 4) + 4) % 4
+                applyGarageDefaultView(bg: cfg.garageBgIndex) // 每场景固定构图
                 yawVel = 0
                 panelExpanded = cfg.panelExpanded
                 updateCamera()
@@ -2150,6 +2152,15 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         }
         if garageFraming {
             applyGarageLighting(true, bg: cfg.garageBgIndex)
+            // 切背景即切到该场景固定构图（大小/位置/车头朝向），
+            // 不播开出动画、不保留上一场景的角度
+            let bgN = ((cfg.garageBgIndex % 4) + 4) % 4
+            if bgN != garageFixedBg {
+                garageFixedBg = bgN
+                yawVel = 0
+                applyGarageDefaultView(bg: cfg.garageBgIndex)
+                updateCamera()
+            }
         }
         if cfg.panelExpanded != panelExpanded {
             panelExpanded = cfg.panelExpanded
@@ -2502,6 +2513,8 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     }
 
     @objc private func handlePan(_ gesture: UIPanGestureRecognizer) {
+        // 车库页每场景固定构图：禁用手动旋转，避免和背景透视脱节
+        if garageFraming { return }
         guard let view, let config else { return }
         let point = gesture.location(in: view)
         switch gesture.state {
@@ -2558,6 +2571,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     }
 
     @objc private func handlePinch(_ gesture: UIPinchGestureRecognizer) {
+        if garageFraming { return } // 车库固定大小，禁用捏合
         switch gesture.state {
         case .began:
             pinchStartDistance = distance
@@ -2580,45 +2594,28 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     }
 
     @objc private func handleLongPress(_ gesture: UILongPressGestureRecognizer) {
-        guard gesture.state == .began, garageFraming,
-              config?.mode == .viewControl else { return }
-        yawVel = 0
-        let d = UserDefaults.standard
-        d.set(true, forKey: "garage.lockedView.v2")
-        d.set(Double(yaw), forKey: "garage.lockedYaw.v2")
-        d.set(Double(pitch), forKey: "garage.lockedPitch.v2")
-        d.set(Double(distance), forKey: "garage.lockedDistance.v2")
-        // 旧版锁过的位置偏移作废清掉，位置从此固定
-        d.removeObject(forKey: "garage.lockedOffsetX.v1")
-        d.removeObject(forKey: "garage.lockedOffsetY.v1")
-        UINotificationFeedbackGenerator().notificationOccurred(.success)
-        callbacks.onGarageViewLocked()
+        // 车库改每场景固定构图，长按锁定取消，不再保存个人视角
     }
 
-    /// 车库默认视角：长按锁定过就按锁定的大小/朝向，
-    /// 没锁定按出厂默认；位置固定不动。进车库页、点复位、
-    /// 双击都走这里。旧版锁的位置偏移忽略不用。
-    private func applyGarageDefaultView() {
-        let d = UserDefaults.standard
-        if d.bool(forKey: "garage.lockedView.v2") {
-            let y = Float(d.double(forKey: "garage.lockedYaw.v2"))
-            let p = Float(d.double(forKey: "garage.lockedPitch.v2"))
-            let dist = Float(d.double(forKey: "garage.lockedDistance.v2"))
-            if y.isFinite, p.isFinite, dist.isFinite, dist > 0 {
-                yaw = y
-                pitch = min(0.22, max(-0.02, p))
-                distance = min(16, max(2.6, dist))
-                return
-            }
+    /// 车库固定构图：每场景车模大小/车头朝向写死，与背景图
+    /// 同一相机几何（地平线40%、车位居中、轮底约76%），
+    /// 不读旧锁定视角。进车库页、切背景、点复位、双击都走这里。
+    private func applyGarageDefaultView(bg: Int) {
+        switch ((bg % 4) + 4) % 4 {
+        case 1: // 日式停车场：停进白线车位
+            yaw = Float.pi - 0.50; pitch = 0.15; distance = 7.1
+        case 2: // 改装车间：停工位线内
+            yaw = Float.pi - 0.58; pitch = 0.16; distance = 7.3
+        case 3: // 玻璃展柜：略小一号完整落在展台发光框内
+            yaw = Float.pi - 0.55; pitch = 0.14; distance = 7.6
+        default: // 红鸟车库
+            yaw = Float.pi - 0.55; pitch = 0.16; distance = 7.3
         }
-        // 照效果图：车放大、左前 3/4 停场景中心
-        // （旧锁定视角 v1 作废，按新构图显示后可重新长按锁定）
-        yaw = Float.pi - 0.55; pitch = 0.16; distance = 7.3
     }
 
     @objc private func handleDoubleTap() {
         if garageFraming {
-            applyGarageDefaultView()
+            applyGarageDefaultView(bg: config?.garageBgIndex ?? 0)
         } else {
             yaw = homeFraming ? 0.72 : Float.pi - 0.72
             pitch = 0.24
