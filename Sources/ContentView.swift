@@ -1869,15 +1869,15 @@ struct VehiclePage: View {
 // 右侧竖排换定位真入口；分类「灯光雨刮」无真功能换充电。
 extension VehiclePage {
     // 车库样式变量（v1.8.1 两底图绑定）：强调黄 #FFD000；
-    // 数据卡 rgba(18,22,28,0.10)+thinMaterial 强模糊，
-    // 边框白 0.14/1pt 极细微亮；分类钮白 0.06 轻透填充
+    // 数据卡 rgba(18,22,28,0.28)+thinMaterial 强模糊，
+    // 边框白 0.14/1pt 极细微亮；分类钮黑 0.28 轻透填充
     // +ultraThinMaterial，边框白 0.10/1pt；上锁绿保留
     private var garageYellow: Color { Color(red: 1.0, green: 208.0/255.0, blue: 0.0) }
     private var garagePanelBg: Color {
-        Color(red: 18.0/255.0, green: 22.0/255.0, blue: 28.0/255.0).opacity(0.10)
+        Color(red: 18.0/255.0, green: 22.0/255.0, blue: 28.0/255.0).opacity(0.28)
     }
     private var garageGlassBorder: Color { Color.white.opacity(0.14) }
-    private var garageCategoryBg: Color { Color.white.opacity(0.06) }
+    private var garageCategoryBg: Color { Color.black.opacity(0.28) }
     private var garageCategoryBorder: Color { Color.white.opacity(0.10) }
 
     private var garagePage: some View {
@@ -1996,9 +1996,9 @@ extension VehiclePage {
                                   bgShift: CGFloat, tint: Color) {
         if garageBgNorm == 4 {
             // 模型展柜（v1.8.1 底图）：圆台中心约底图
-            // (72%,45.5%)，全宽顶锚后车中心锁圆台中心、
+            // (72%,45.5%)，固定下移 18pt 后车中心锁圆台中心、
             // 轮线贴台面；手动调整在此基础上挪，复位回此默认
-            return (86, 37, 0.303, 0.48, 0,
+            return (102, 55, 0.262, 0.48, 0,
                     Color(red: 1.0, green: 0.88, blue: 0.72))
         }
         // 玻璃展柜（v1.8.1 底图）：玻璃盒中心约底图
@@ -2283,9 +2283,9 @@ extension VehiclePage {
 
     /// 场景区高约屏高 52%（定版预览量图：场景 11.5%→69.5% 屏高）
     private var garageSceneHeight: CGFloat {
-        // 玻璃展柜严格回 v1.6.0：场景高 52% 屏高，
-        // 盒子完整居中；模型展柜略收高给底部留位
-        UIScreen.main.bounds.height * (garageBgNorm == 4 ? 0.485 : 0.52)
+        // 对齐最终效果图：分类行约在屏高 54%，
+        // 玻璃场景 47%、模型场景 45%，盒子/圆台完整露出
+        UIScreen.main.bounds.height * (garageBgNorm == 4 ? 0.45 : 0.47)
     }
 
     /// 两张底图固定绑定（v1.8.1）：原图均为 672x1455，
@@ -2293,7 +2293,7 @@ extension VehiclePage {
     /// 只裁掉页面下方的多余前景地面；切换场景不重新生成、
     /// 不改缩放。玻璃盒中心约 (50%,44%)，圆台中心约
     /// (72%,45.5%)，车模默认锚点与之对齐。
-    private func garageBoundBackdrop(_ image: UIImage?) -> some View {
+    private func garageBoundBackdrop(_ image: UIImage?, yOffset: CGFloat = 0) -> some View {
         GeometryReader { geo in
             ZStack(alignment: .topLeading) {
                 Color(red: 0.06, green: 0.07, blue: 0.08)
@@ -2302,6 +2302,7 @@ extension VehiclePage {
                         .resizable()
                         .frame(width: geo.size.width,
                                height: geo.size.width * 1455.0 / 672.0)
+                        .offset(y: yOffset)
                 }
             }
             .frame(width: geo.size.width, height: geo.size.height,
@@ -2317,7 +2318,7 @@ extension VehiclePage {
     }
 
     private var garageModelBackdrop: some View {
-        garageBoundBackdrop(GarageModelBgImage.image)
+        garageBoundBackdrop(GarageModelBgImage.image, yOffset: 18)
     }
 
     private var garageGlassTopBackdrop: some View {
@@ -2378,14 +2379,14 @@ extension VehiclePage {
                 .lineLimit(1).minimumScaleFactor(0.85)
         }
         .padding(.horizontal, 11).padding(.vertical, 10)
-        // 高通透暗毛玻璃：rgba(18,22,28,0.10) 极低底色
+        // 高通透暗毛玻璃：rgba(18,22,28,0.28) 低底色
         // + thinMaterial 强背景模糊，1pt 极细微亮描边；
         // 边缘再叠一层内侧柔光，避免实心灰块硬切
-        .background(garagePanelBg, in: RoundedRectangle(cornerRadius: 14))
-        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14)
+        .background(garagePanelBg, in: RoundedRectangle(cornerRadius: 10))
+        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10)
             .stroke(garageGlassBorder, lineWidth: 1))
-        .overlay(RoundedRectangle(cornerRadius: 14)
+        .overlay(RoundedRectangle(cornerRadius: 10)
             .stroke(Color.white.opacity(0.05), lineWidth: 3)
             .blur(radius: 3))
     }
@@ -2401,7 +2402,7 @@ extension VehiclePage {
                 .scaleEffect(x: 0.85, anchor: .trailing)
                 .foregroundColor(.white)
         }
-        .frame(width: 104)
+        .frame(width: 122)
     }
 
     private var garageModelName: String {
@@ -2429,10 +2430,15 @@ extension VehiclePage {
                          : (locked ? Color(red: 0.25, green: 0.85, blue: 0.45)
                             : .orange))
         .padding(.horizontal, 10).padding(.vertical, 6)
-        .background(garagePanelBg, in: RoundedRectangle(cornerRadius: 12))
+        .background((locked && !state.lockStateStale
+                     ? Color(red: 0.25, green: 0.85, blue: 0.45).opacity(0.14)
+                     : garagePanelBg),
+                    in: RoundedRectangle(cornerRadius: 12))
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12)
-            .stroke(garageGlassBorder, lineWidth: 1))
+            .stroke(locked && !state.lockStateStale
+                    ? Color(red: 0.25, green: 0.85, blue: 0.45).opacity(0.45)
+                    : garageGlassBorder, lineWidth: 1))
     }
 
     private func garageRailIcon(icon: String) -> some View {
@@ -2485,7 +2491,7 @@ extension VehiclePage {
         }
         .foregroundColor(.white)
         .frame(maxWidth: .infinity).frame(height: 42)
-        // 轻透玻璃态：白 0.06 填充+ultraThinMaterial，
+        // 轻透玻璃态：黑 0.28 填充+ultraThinMaterial，
         // 边框白 0.10/1pt，圆角 12
         .background(garageCategoryBg, in: RoundedRectangle(cornerRadius: 12))
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
@@ -6354,6 +6360,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.8.2", "2027-01-02", "自测版：按最终效果图对齐车库页——场景高度收紧，分类按钮回到约屏高中间，玻璃盒和圆台完整露出；模型底图固定下移、车中心对准右侧圆台，玻璃车仍锁盒中心，接触阴影贴台面。左上数据卡加宽、圆角收小、暗毛玻璃更接近效果图，分类和右侧圆钮改深色轻透玻璃，已上锁徽标加绿色淡底和绿边。亮光/哑光保持横排、涂装选中保持黄边完整对勾，不照效果图里的竖排和整卡黄底。长按锁定过旧位置的点复位回新锚点。待实机确认：两场景车位、数据卡通透度和分类行位置。"),
         ("v1.8.1", "2027-01-02", "自测版：车库两场景直接绑定你准备好的两张无车底图，不再自己生成背景——玻璃展柜用玻璃盒底图、模型展柜用发光圆台底图，两图固定全宽顶锚缩放，切换不跳。车模默认锚点分别对准玻璃盒中心和圆台中心，车轮接触阴影保留不悬空。左上数据卡改高通透暗毛玻璃（底色更淡、背景模糊更强、极细微亮描边），胎压/充电/空调/定位改轻透玻璃态；中文文案、实时数据、涂装列表和底部悬浮胶囊不变，只保留亮黄强调和绿色上锁。长按锁定过旧位置的，点复位回新锚点。待实机确认：车整车在盒内/圆台内、轮子贴台面、数据卡透但字清。"),
         ("v1.8.0", "2027-01-02", "自测版：模型展柜背景换成你发的那张图——暗色水泥墙、顶部线性灯和墙面暖光带，左边红色饮料柜和黑色沙发，右边发光边圆地台，玻璃隔断、展示牌、小人偶都在。原图前景地面占比大，背景整体下移让地台落到分类按钮上方，车重新对准地台中心、轮子贴台面，阴影收窄贴合地台。长按锁定过位置的点复位回新默认。待实机确认：车整车落在地台内不探边、地台不被分类钮挡、饮料柜沙发看得见。"),
         ("v1.7.9", "2027-01-02", "自测版：车库页只做材质收口，不整页重做——数据卡更透、弱模糊弱硬边，字号和布局不动；分类钮减淡成轻磨砂、边框改细；场景和下方页面交界渐隐柔化，不再一条硬线。车视角和涂装不变。待实机确认：数据卡透但字清、分类钮不抢眼、交界自然。"),
