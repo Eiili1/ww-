@@ -2601,17 +2601,18 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     /// 同一相机几何（地平线40%、车位居中、轮底约76%），
     /// 不读旧锁定视角。进车库页、切背景、点复位、双击都走这里。
     private func applyGarageDefaultView(bg: Int) {
-        // 每场景单独调大小/朝向/俯仰，不套同一个样子（v1.5.170），
+        // 回退 v1.5.170 的逐场景朝向，统一左前3/4（yaw π-0.55）；
+        // 车整体缩小放进各自车位/展台内，不再贴边出框（v1.5.171）。
         // 位置偏移在 ContentView.garagePlacement 逐场景配对
         switch ((bg % 4) + 4) % 4 {
-        case 1: // 日式停车场：小一号、更侧面顺右侧车位斜向停入
-            yaw = Float.pi - 0.34; pitch = 0.20; distance = 8.5
-        case 2: // 改装车间：缩小、车头更朝镜头对工位线透视
-            yaw = Float.pi - 0.78; pitch = 0.13; distance = 8.3
-        case 3: // 玻璃展柜：明显缩小完整落发光框内，略侧面展车身
-            yaw = Float.pi - 0.44; pitch = 0.11; distance = 8.9
-        default: // 红鸟车库：略小、左前3/4，眼完整露在车后上方
-            yaw = Float.pi - 0.66; pitch = 0.18; distance = 7.9
+        case 1: // 日式停车场：缩小停进中间白线车位，车头车尾不压线
+            yaw = Float.pi - 0.55; pitch = 0.16; distance = 10.6
+        case 2: // 改装车间：缩小停进工位白线内
+            yaw = Float.pi - 0.55; pitch = 0.16; distance = 9.6
+        case 3: // 玻璃展柜（完整玻璃盒）：车小、完整停在盒内展台上
+            yaw = Float.pi - 0.55; pitch = 0.14; distance = 10.8
+        default: // 红鸟车库：缩小停进黄色车位框，眼露在车后上方
+            yaw = Float.pi - 0.55; pitch = 0.16; distance = 10.0
         }
     }
 
