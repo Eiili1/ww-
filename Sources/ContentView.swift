@@ -2031,17 +2031,17 @@ extension VehiclePage {
                     // 渐隐，不做轮胎印小团。最下层是向下漫开的
                     // 倒影晕，中层整车宽黑影，内层车底暗芯，
                     // 三层叠出淡淡一整片，边缘化进地面
-                    Ellipse().fill(Color.black.opacity(0.30))
+                    Ellipse().fill(Color.black.opacity(0.22))
                         .frame(width: UIScreen.main.bounds.width
-                               * garagePlacement.shadowW * garageShadowScale * 1.04,
-                               height: 48)
-                        .blur(radius: 14)
+                               * garagePlacement.shadowW * garageShadowScale * 1.18,
+                               height: 54)
+                        .blur(radius: 18)
                         .offset(y: 13)
-                    Ellipse().fill(Color.black.opacity(0.52))
+                    Ellipse().fill(Color.black.opacity(0.42))
                         .frame(width: UIScreen.main.bounds.width
                                * garagePlacement.shadowW * garageShadowScale, height: 36)
                         .blur(radius: 10)
-                    Ellipse().fill(Color.black.opacity(0.58))
+                    Ellipse().fill(Color.black.opacity(0.55))
                         .frame(width: UIScreen.main.bounds.width
                                * garagePlacement.shadowW * garageShadowScale * 0.82,
                                height: 22)
@@ -2049,11 +2049,11 @@ extension VehiclePage {
                         .offset(y: -2)
                     // 车子底部实影芯：紧贴车底一整片压实，
                     // 车压在地面上不飘（整车一片，不做轮胎印）
-                    Ellipse().fill(Color.black.opacity(0.62))
+                    Ellipse().fill(Color.black.opacity(0.72))
                         .frame(width: UIScreen.main.bounds.width
-                               * garagePlacement.shadowW * garageShadowScale * 0.72,
-                               height: 17)
-                        .blur(radius: 5)
+                               * garagePlacement.shadowW * garageShadowScale * 0.68,
+                               height: 14)
+                        .blur(radius: 3.5)
                         .offset(y: 3)
                     // 侧面+后面影子：车身两侧和车尾后方各漫一层，
                     // 地面影子不再只有车底一小片
@@ -2240,6 +2240,36 @@ extension VehiclePage {
             }
             .blendMode(.screen)
             .clipped()
+            // 车子镜像反光（v1.6.6，照参考图）：侧边黑玻璃和
+            // 后边玻璃各映一层淡淡的车影，水平翻转、压暗
+            // 虚化、边缘渐隐，像真玻璃映出来的，不抢真车
+            if let refl = GarageWrapCardImages.image(
+                wrapId: WrapPattern.effectiveId(garageWrapIndex),
+                isT5: Prefs.isT5)
+                ?? GarageWrapCardImages.image(wrapId: 0, isT5: Prefs.isT5) {
+                // 左侧边玻璃：车影大一点、稍清楚
+                Image(uiImage: refl)
+                    .resizable().scaledToFit()
+                    .frame(width: w * 0.62)
+                    .scaleEffect(x: -1, y: 1)
+                    .brightness(-0.45).saturation(0.35)
+                    .opacity(0.20).blur(radius: 2.5)
+                    .mask(LinearGradient(
+                        colors: [.black, .black.opacity(0.25)],
+                        startPoint: .leading, endPoint: .trailing))
+                    .position(x: w * 0.20, y: h * 0.58)
+                // 后边玻璃（车尾后方）：更淡、更小
+                Image(uiImage: refl)
+                    .resizable().scaledToFit()
+                    .frame(width: w * 0.46)
+                    .scaleEffect(x: -1, y: 1)
+                    .brightness(-0.55).saturation(0.3)
+                    .opacity(0.13).blur(radius: 3)
+                    .mask(LinearGradient(
+                        colors: [.black.opacity(0.2), .black],
+                        startPoint: .leading, endPoint: .trailing))
+                    .position(x: w * 0.84, y: h * 0.52)
+            }
         }
     }
 
@@ -6382,6 +6412,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.6.6", "2027-01-02", "自测版：玻璃展柜照参考图补车子镜像反光，侧边黑玻璃和后边玻璃各映一层淡淡的车影，压暗虚化、边缘渐隐，不抢真车。车底阴影分层加深、轮下接触阴影扎实、边缘自然过渡不一团黑。待实机确认：反光淡淡的自然、车落地不悬空。"),
         ("v1.6.5", "2027-01-02", "自测版：车库新增模型展柜场景，水泥分格墙、左边红色饮料柜小景、右边圆转台，车模停在转台上慢慢转动。涂装行右上按钮在玻璃展柜和模型展柜之间切换，选择会记住；手动挪位置、捏大小、长按锁定两个场景分别记。待实机确认：车在转台上位置对、转动速度合适、切换不闪。"),
         ("v1.6.4", "2027-01-02", "自测版：车库展柜小组件中号和大号的展柜图边缘改羽化渐隐、去掉硬框和描边，展柜融进小组件底色，不再像被框住贴上去。大号胎压四轮数字完整显示，不再截断成省略号。待实机确认：中大号展柜过渡自然、胎压四轮数看得全。"),
         ("v1.6.3", "2027-01-02", "自测版：车库主页背景铺满整个上半部分，标题、数据、按钮和车模全叠加在展柜背景上，左边和顶部不再空着黑底，也没有中间一条带背景的感觉。待实机确认：上半部分背景连成一片、信息叠加看得清、车还在盒子里。"),
