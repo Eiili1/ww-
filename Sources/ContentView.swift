@@ -1871,30 +1871,31 @@ extension VehiclePage {
     private var garageYellow: Color { Color(red: 1.0, green: 0.84, blue: 0.0) }
 
     private var garagePage: some View {
+        GeometryReader { geo in
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 8) {
                 if let car = state.car {
-                    if garageBgNorm == 4 {
-                        // 模型展柜保留上半部分整块背景，
-                        // 标题、数据、按钮、车模全叠加在上面
-                        VStack(alignment: .leading, spacing: 8) {
-                            garageHeader.padding(.horizontal, 16)
-                            garageScene(car)
-                        }
-                        .background { garageModelBackdrop }
-                        .clipped()
-                    } else {
-                        // 玻璃展柜回退 v1.6.2 图1尺寸：标题在
-                        // 深色底上，玻璃盒只在场景区内，不再
-                        // 放大铺满整个上半部分
+                    // 两场景背景整块铺到状态栏顶，不留黑条：
+                    // 标题、数据、按钮、车模全叠加在背景上
+                    VStack(alignment: .leading, spacing: 8) {
                         garageHeader.padding(.horizontal, 16)
+                            .padding(.top, geo.safeAreaInsets.top)
                         garageScene(car)
                     }
+                    .background {
+                        if garageBgNorm == 4 {
+                            garageModelBackdrop
+                        } else {
+                            garageGlassTopBackdrop
+                        }
+                    }
+                    .clipped()
                     garageShortcuts(car).padding(.horizontal, 12)
                     garagePaintRow.padding(.horizontal, 16)
                     homeFeedbackLine.padding(.horizontal, 16)
                 } else {
                     garageHeader.padding(.horizontal, 16)
+                        .padding(.top, geo.safeAreaInsets.top)
                     emptyCard.padding(.horizontal, 16)
                     homeFeedbackLine.padding(.horizontal, 16)
                 }
@@ -1902,7 +1903,9 @@ extension VehiclePage {
             .padding(.top, 0).padding(.bottom, 118)
             .frame(maxWidth: .infinity)
         }
+        .ignoresSafeArea(.container, edges: .top)
         .refreshable { await state.refresh(silent: true, quietFail: true, manual: true) }
+        }
         .background(Color(red: 0.043, green: 0.047, blue: 0.063).ignoresSafeArea())
         .environment(\.colorScheme, .dark)
         .onAppear {
@@ -2020,11 +2023,7 @@ extension VehiclePage {
 
     private func garageScene(_ car: CarState) -> some View {
         ZStack(alignment: .topLeading) {
-            if garageBgNorm == 3 {
-                garageGlassBackdrop
-            } else {
-                Color.clear
-            }
+            Color.clear
             // 玻璃展柜右侧和车尾后面玻璃补反光：斜向光带+
             // 顶部灯带倒影，压在背景上、车模下，不洗车身
             if garageBgNorm == 3 {
@@ -2289,6 +2288,26 @@ extension VehiclePage {
             colors: [Color.black.opacity(0.28), Color.clear,
                      Color.clear, Color.black.opacity(0.22)],
             startPoint: .top, endPoint: .bottom))
+    }
+
+    /// 玻璃展柜整块背景：铺到状态栏顶。场景图按原尺寸
+    /// 贴底（盒子大小位置不变），上方用图顶同色渐变
+    /// 延展到顶，标题和状态栏后面不再是黑条。
+    private var garageGlassTopBackdrop: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .bottom) {
+                LinearGradient(
+                    colors: [Color.black,
+                             Color(red: 0.10, green: 0.11, blue: 0.14),
+                             Color.black],
+                    startPoint: .top, endPoint: .bottom)
+                garageGlassBackdrop
+                    .frame(width: geo.size.width,
+                           height: garageSceneHeight)
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+            .clipped()
+        }
     }
 
     private var garageGlassBackdrop: some View {
@@ -6314,7 +6333,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
-        ("v1.6.9", "2027-01-02", "自测版：玻璃展柜左侧空边填满，背景回到放大前贴满左边的样子；模型展柜换正面视角背景，水泥墙正对画面，饮料柜沙发在左下，圆转台整圈在画面内不斜切，车停转台上慢慢转。分类行「外观内饰」改「胎压」入口，右侧下载钮换 3D 钮点进车模页。整页上移，底部涂装卡不与悬浮导航重叠。待实机确认：玻璃左侧无空边、模型转台完整、胎压和 3D 入口对、底部不压导航。"),
+        ("v1.6.9", "2027-01-02", "自测版：玻璃展柜左侧空边填满，背景回到放大前贴满左边的样子；模型展柜换正面视角背景，水泥墙正对画面，饮料柜沙发在左下，圆转台整圈在画面内不斜切，车停转台上慢慢转。分类行「外观内饰」改「胎压」入口，右侧下载钮换 3D 钮点进车模页。整页上移，底部涂装卡不与悬浮导航重叠；两场景背景铺到状态栏顶，不留黑条。待实机确认：玻璃左侧无空边、模型转台完整、胎压和 3D 入口对、底部不压导航。"),
         ("v1.6.8", "2027-01-02", "自测版：车库按钮去重复。分类行「车窗座椅」换成「空调」（点进空调页，车窗座椅在空调页里调）；下面快捷行改成解锁、上锁、后备箱、寻车四个，解锁上锁分开两个按钮、点哪个执行哪个。待实机确认：两行没有重复入口、解锁上锁方向对。"),
         ("v1.6.7", "2027-01-02", "自测版：玻璃展柜主页回退到 v1.6.2 图1的盒子尺寸和车底阴影，去掉侧边后边的镜像车影，不再放大铺满上半部分。车库小组件保留不变；模型展柜换真实感生成背景图（水泥墙、饮料柜、沙发、转台），不再代码画色块，背景无字不压信息区、顶部不留黑条；双指拖动挪车改连续跟手不跳位置。待实机确认：玻璃盒尺寸回到图1、阴影不怪、模型展柜背景真实、双指拖动顺滑。"),
         ("v1.6.6", "2027-01-02", "自测版：玻璃展柜照参考图补车子镜像反光，侧边黑玻璃和后边玻璃各映一层淡淡的车影，压暗虚化、边缘渐隐，不抢真车。车底阴影分层加深、轮下接触阴影扎实、边缘自然过渡不一团黑。待实机确认：反光淡淡的自然、车落地不悬空。"),
