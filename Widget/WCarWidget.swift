@@ -1623,7 +1623,7 @@ struct WCarWidgetView: View {
 // 续航电量+温度/总里程/胎压+四快捷。暗底黄强调、
 // 斜体大数字，与车库主页同一风格。数据与控车意图
 // 与原小组件同一套快照/意图，不另造状态；中/大号
-// 车图区只留圆形地台和车（v1.7.4 去掉展柜背景图）。
+// 车图区完整玻璃盒+车居中+侧面倒影（v1.7.5 照 Gemini 图）。
 
 struct GarageWidgetView: View {
     var entry: Entry
@@ -1694,14 +1694,33 @@ struct GarageWidgetView: View {
     }
 
     private var socPill: some View {
-        Text("\(socText)%")
-            .font(.system(size: 13, weight: .heavy)).italic()
-            .foregroundColor(.black)
-            .padding(.horizontal, 14).padding(.vertical, 3)
-            .background(yellow)
-            .clipShape(RoundedRectangle(cornerRadius: 6,
-                                        style: .continuous))
-            .lineLimit(1)
+        HStack(spacing: 4) {
+            Image(systemName: snap.charging == true
+                  ? "battery.100percent.bolt" : "battery.50percent")
+                .font(.system(size: 12, weight: .bold))
+            Text("\(socText)%")
+                .font(.system(size: 13, weight: .heavy)).italic()
+        }
+        .foregroundColor(Color(red: 1, green: 0.72, blue: 0.25))
+        .padding(.horizontal, 10).padding(.vertical, 4)
+        .background(Color(red: 0.28, green: 0.20, blue: 0.05).opacity(0.85))
+        .clipShape(Capsule())
+        .overlay(Capsule().stroke(Color.orange.opacity(0.35), lineWidth: 1))
+        .lineLimit(1)
+    }
+
+    /// 电量进度条（照 Gemini 图）：橙色填充比例=真 SOC。
+    private var socProgress: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.white.opacity(0.14))
+                Capsule().fill(LinearGradient(
+                    colors: [Color.orange, Color(red: 1, green: 0.75, blue: 0.2)],
+                    startPoint: .leading, endPoint: .trailing))
+                    .frame(width: geo.size.width
+                           * min(max((snap.soc ?? 0) / 100, 0), 1))
+            }
+        }.frame(height: 5)
     }
 
     private var lockStatus: some View {
@@ -1714,41 +1733,56 @@ struct GarageWidgetView: View {
         }
     }
 
-    /// 地台车图（v1.7.4）：去掉展柜背景图，只留圆形地台
-    /// 和车——地台是深灰椭圆台面+黑边台座，车落在台面上，
-    /// 底部整车淡影贴轮底，不再贴一块背景图。
+    /// 完整玻璃盒（v1.7.5 照 Gemini 图）：盒体整图等比
+    /// 完整显示不裁边，车居中停在盒内台面上；左右侧面
+    /// 玻璃各映一层翻转淡车影（左浓右淡、虚化压暗），
+    /// 像真玻璃倒影，不抢主车。
     private var showCase: some View {
         GeometryReader { geo in
             let w = geo.size.width, h = geo.size.height
+            let boxW = min(w, h * 1.588), boxH = boxW / 1.588
+            let ox = (w - boxW) / 2, oy = (h - boxH) / 2
+            let car = CustomCarImage.load(isT5: Prefs.isT5)
+                ?? (Prefs.isT5 ? CarT5Image.front45
+                    : CarFront45Image.front45Dark)
             ZStack {
-                // 台座黑边（下层略低略宽）
-                Ellipse().fill(Color.black.opacity(0.85))
-                    .frame(width: w * 0.94, height: h * 0.30)
-                    .position(x: w * 0.50, y: h * 0.86)
-                // 台面（深灰渐变，边缘一圈细亮线）
-                Ellipse().fill(LinearGradient(
-                    colors: [Color(red: 0.32, green: 0.33, blue: 0.36),
-                             Color(red: 0.16, green: 0.17, blue: 0.19)],
-                    startPoint: .top, endPoint: .bottom))
-                    .frame(width: w * 0.92, height: h * 0.28)
-                    .overlay(Ellipse().stroke(
-                        Color.white.opacity(0.28), lineWidth: 1)
-                        .frame(width: w * 0.92, height: h * 0.28))
-                    .position(x: w * 0.50, y: h * 0.83)
-                // 车底淡影贴轮底
-                Ellipse().fill(Color.black.opacity(0.55))
-                    .frame(width: w * 0.78, height: h * 0.11)
-                    .blur(radius: 6)
-                    .position(x: w * 0.50, y: h * 0.82)
-                if let img = CustomCarImage.load(isT5: Prefs.isT5)
-                    ?? (Prefs.isT5 ? CarT5Image.front45
-                        : CarFront45Image.front45Dark) {
+                if let bgImg = GarageCaseImage.image {
+                    Image(uiImage: bgImg).resizable().scaledToFit()
+                        .frame(width: boxW, height: boxH)
+                        .position(x: w / 2, y: h / 2)
+                }
+                if let img = car {
+                    // 左侧玻璃倒影
                     Image(uiImage: img).resizable().scaledToFit()
-                        .frame(width: w * 0.98, height: h * 0.92)
-                        .position(x: w * 0.50, y: h * 0.50)
+                        .frame(width: boxW * 0.36, height: boxH * 0.52)
+                        .scaleEffect(x: -1, y: 1)
+                        .opacity(0.17).blur(radius: 1.6)
+                        .saturation(0.55).brightness(-0.12)
+                        .position(x: ox + boxW * 0.17,
+                                  y: oy + boxH * 0.60)
+                    // 右侧玻璃倒影（更淡）
+                    Image(uiImage: img).resizable().scaledToFit()
+                        .frame(width: boxW * 0.32, height: boxH * 0.48)
+                        .scaleEffect(x: -1, y: 1)
+                        .opacity(0.12).blur(radius: 1.8)
+                        .saturation(0.55).brightness(-0.15)
+                        .position(x: ox + boxW * 0.87,
+                                  y: oy + boxH * 0.60)
+                    // 车底淡影贴轮底
+                    Ellipse().fill(Color.black.opacity(0.55))
+                        .frame(width: boxW * 0.58, height: boxH * 0.09)
+                        .blur(radius: 5)
+                        .position(x: ox + boxW * 0.53,
+                                  y: oy + boxH * 0.80)
+                    // 主车居中
+                    Image(uiImage: img).resizable().scaledToFit()
+                        .frame(width: boxW * 0.66, height: boxH * 0.72)
+                        .position(x: ox + boxW * 0.53,
+                                  y: oy + boxH * 0.58)
                 }
             }
             .frame(width: w, height: h)
+            .clipped()
         }
     }
 
@@ -1797,9 +1831,12 @@ struct GarageWidgetView: View {
             : (active ? mint : .white)
         let content = VStack(spacing: 3) {
             ZStack {
-                Circle().fill(panel)
+                Circle().fill(.ultraThinMaterial)
+                    .overlay(Circle().fill(
+                        (active ? mint : Color.white).opacity(active ? 0.20 : 0.08)))
                     .overlay(Circle().stroke(
-                        Color.white.opacity(0.22), lineWidth: 1))
+                        Color.white.opacity(0.28), lineWidth: 1))
+                    .shadow(color: .black.opacity(0.35), radius: 4, y: 2)
                 if key == "trunk" {
                     TrunkIcon(open: snap.trunkOpen == true, color: tint)
                         .scaleEffect(0.72)
@@ -1811,7 +1848,7 @@ struct GarageWidgetView: View {
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundColor(tint)
                 }
-            }.frame(width: 38, height: 38)
+            }.frame(width: 42, height: 42)
             Text(label).font(.system(size: 10, weight: .medium))
                 .foregroundColor(ink2).lineLimit(1)
         }
@@ -1886,6 +1923,7 @@ struct GarageWidgetView: View {
                 socPill
                 Spacer(minLength: 0)
                 lockStatus
+                socProgress
             }
             .frame(width: 112, alignment: .leading)
             VStack(spacing: 2) {
@@ -1971,7 +2009,7 @@ struct GarageWidget: Widget {
             GarageWidgetView(entry: entry)
         }
         .configurationDisplayName("W控车·车库展柜")
-        .description("车库地台风格：续航电量，桌面直接锁车/空调/后备箱/寻车")
+        .description("车库玻璃展柜风格：续航电量，桌面直接锁车/空调/后备箱/寻车")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
         .contentMarginsDisabled()
     }
