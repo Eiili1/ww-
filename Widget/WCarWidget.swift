@@ -1623,7 +1623,7 @@ struct WCarWidgetView: View {
 // 续航电量+温度/总里程/胎压+四快捷。暗底黄强调、
 // 斜体大数字，与车库主页同一风格。数据与控车意图
 // 与原小组件同一套快照/意图，不另造状态；中/大号
-// 车图区是真实玻璃展柜背景图裁切缩小版，车落在盒内。
+// 车图区只留圆形地台和车（v1.7.4 去掉展柜背景图）。
 
 struct GarageWidgetView: View {
     var entry: Entry
@@ -1714,58 +1714,41 @@ struct GarageWidgetView: View {
         }
     }
 
-    /// 玻璃展柜：真实展柜背景图裁切（盒体+展台发光框），
-    /// 车图放大落在盒内展台上，底部整车淡影贴轮底。
-    /// v1.7.3：羽化改 alpha 蒙版真渐隐（旧版往固定底色
-    /// 渐变的叠层与小组件实际底色对不上，仍露硬边矩形），
-    /// 四边透明度渐隐融进小组件背景，不再是贴上去的图块。
+    /// 地台车图（v1.7.4）：去掉展柜背景图，只留圆形地台
+    /// 和车——地台是深灰椭圆台面+黑边台座，车落在台面上，
+    /// 底部整车淡影贴轮底，不再贴一块背景图。
     private var showCase: some View {
         GeometryReader { geo in
-            let fx = min(38 / max(geo.size.width, 1), 0.28)
-            let fy = min(30 / max(geo.size.height, 1), 0.34)
+            let w = geo.size.width, h = geo.size.height
             ZStack {
-                if let bgImg = GarageCaseImage.image {
-                    Image(uiImage: bgImg).resizable()
-                        .scaledToFill()
-                        .frame(width: geo.size.width,
-                               height: geo.size.height)
-                        .clipped()
-                } else {
-                    Color(red: 0.08, green: 0.08, blue: 0.09)
-                }
+                // 台座黑边（下层略低略宽）
+                Ellipse().fill(Color.black.opacity(0.85))
+                    .frame(width: w * 0.94, height: h * 0.30)
+                    .position(x: w * 0.50, y: h * 0.86)
+                // 台面（深灰渐变，边缘一圈细亮线）
+                Ellipse().fill(LinearGradient(
+                    colors: [Color(red: 0.32, green: 0.33, blue: 0.36),
+                             Color(red: 0.16, green: 0.17, blue: 0.19)],
+                    startPoint: .top, endPoint: .bottom))
+                    .frame(width: w * 0.92, height: h * 0.28)
+                    .overlay(Ellipse().stroke(
+                        Color.white.opacity(0.28), lineWidth: 1)
+                        .frame(width: w * 0.92, height: h * 0.28))
+                    .position(x: w * 0.50, y: h * 0.83)
+                // 车底淡影贴轮底
                 Ellipse().fill(Color.black.opacity(0.55))
-                    .frame(width: geo.size.width * 0.86,
-                           height: geo.size.height * 0.12)
+                    .frame(width: w * 0.78, height: h * 0.11)
                     .blur(radius: 6)
-                    .position(x: geo.size.width * 0.52,
-                              y: geo.size.height * 0.84)
+                    .position(x: w * 0.50, y: h * 0.82)
                 if let img = CustomCarImage.load(isT5: Prefs.isT5)
                     ?? (Prefs.isT5 ? CarT5Image.front45
                         : CarFront45Image.front45Dark) {
                     Image(uiImage: img).resizable().scaledToFit()
-                        .frame(width: geo.size.width * 1.02,
-                               height: geo.size.height * 0.94)
-                        .position(x: geo.size.width * 0.52,
-                                  y: geo.size.height * 0.56)
+                        .frame(width: w * 0.98, height: h * 0.92)
+                        .position(x: w * 0.50, y: h * 0.50)
                 }
             }
-            .frame(width: geo.size.width, height: geo.size.height)
-            // 双向 alpha 羽化蒙版：横竖各一层，透明度相乘，
-            // 四边和四角都渐隐，与底色无关、真融合。
-            .mask(
-                LinearGradient(
-                    stops: [.init(color: .clear, location: 0),
-                            .init(color: .black, location: fx),
-                            .init(color: .black, location: 1 - fx),
-                            .init(color: .clear, location: 1)],
-                    startPoint: .leading, endPoint: .trailing))
-            .mask(
-                LinearGradient(
-                    stops: [.init(color: .clear, location: 0),
-                            .init(color: .black, location: fy),
-                            .init(color: .black, location: 1 - fy),
-                            .init(color: .clear, location: 1)],
-                    startPoint: .top, endPoint: .bottom))
+            .frame(width: w, height: h)
         }
     }
 
@@ -1988,7 +1971,7 @@ struct GarageWidget: Widget {
             GarageWidgetView(entry: entry)
         }
         .configurationDisplayName("W控车·车库展柜")
-        .description("车库玻璃展柜风格：续航电量，桌面直接锁车/空调/后备箱/寻车")
+        .description("车库地台风格：续航电量，桌面直接锁车/空调/后备箱/寻车")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
         .contentMarginsDisabled()
     }
