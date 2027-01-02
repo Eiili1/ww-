@@ -24,8 +24,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.wcard.arcfox
         PRODUCT_NAME: WCar
-        MARKETING_VERSION: "1.6.1"
-        CURRENT_PROJECT_VERSION: "316"
+        MARKETING_VERSION: "1.6.2"
+        CURRENT_PROJECT_VERSION: "317"
         TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: ""
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
@@ -80,6 +80,7 @@ targets:
       - path: Shared/CarT5Image.swift
       - path: Shared/CustomCarImage.swift
       - path: Shared/TrunkIcon.swift
+      - path: Shared/GarageCaseImage.swift
       - path: Sources/Api.swift
       - path: Sources/Config.swift
       - path: Sources/Keychain.swift
@@ -90,8 +91,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.wcard.arcfox.widget
         PRODUCT_NAME: WCarWidget
-        MARKETING_VERSION: "1.6.1"
-        CURRENT_PROJECT_VERSION: "316"
+        MARKETING_VERSION: "1.6.2"
+        CURRENT_PROJECT_VERSION: "317"
         TARGETED_DEVICE_FAMILY: "1"
     entitlements:
       path: Widget/WCarWidget.entitlements

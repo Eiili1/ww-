@@ -1616,15 +1616,14 @@ struct WCarWidgetView: View {
 }
 
 
-// MARK: - 车库展柜小组件（v1.6.1 自测，按预览 v3）
+// MARK: - 车库展柜小组件（v1.6.2 自测，真实展柜图）
 // 独立小组件「W控车·车库展柜」，不改原有模块化小组件：
 // 小号续航大数字+黄色电量胶囊+锁车/空调两快捷；
 // 中号左数据右玻璃展柜车图+四快捷；大号展柜车图+
 // 续航电量+温度/总里程/胎压+四快捷。暗底黄强调、
 // 斜体大数字，与车库主页同一风格。数据与控车意图
-// 与原小组件同一套快照/意图，不另造状态；展柜为
-// 代码绘制的玻璃框+现有车图（跟车型/自定义车图），
-// 不把主页大背景图塞进小组件扩展以免内存超限。
+// 与原小组件同一套快照/意图，不另造状态；中/大号
+// 车图区是真实玻璃展柜背景图裁切缩小版，车落在盒内。
 
 struct GarageWidgetView: View {
     var entry: Entry
@@ -1715,36 +1714,42 @@ struct GarageWidgetView: View {
         }
     }
 
-    /// 玻璃展柜：深色展厅渐变+玻璃框线+顶灯线+展台光，
-    /// 车图完整放框内不裁（跟车型/自定义车图）。
+    /// 玻璃展柜：真实展柜背景图裁切（盒体+展台发光框），
+    /// 车图落在盒内展台上，底部整车淡影贴轮底。
     private var showCase: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(LinearGradient(
-                    colors: [Color(red: 0.16, green: 0.17, blue: 0.19),
-                             Color(red: 0.05, green: 0.05, blue: 0.06)],
-                    startPoint: .top, endPoint: .bottom))
-            VStack(spacing: 0) {
-                Rectangle().fill(Color.white.opacity(0.75))
-                    .frame(height: 2).padding(.horizontal, 18)
-                    .padding(.top, 7)
-                Spacer(minLength: 0)
-                Ellipse().fill(Color.white.opacity(0.20))
-                    .frame(height: 10).blur(radius: 5)
-                    .padding(.horizontal, 14).padding(.bottom, 5)
+        GeometryReader { geo in
+            ZStack {
+                if let bgImg = GarageCaseImage.image {
+                    Image(uiImage: bgImg).resizable()
+                        .scaledToFill()
+                        .frame(width: geo.size.width,
+                               height: geo.size.height)
+                        .clipped()
+                } else {
+                    Color(red: 0.08, green: 0.08, blue: 0.09)
+                }
+                Ellipse().fill(Color.black.opacity(0.55))
+                    .frame(width: geo.size.width * 0.72,
+                           height: geo.size.height * 0.10)
+                    .blur(radius: 6)
+                    .position(x: geo.size.width * 0.52,
+                              y: geo.size.height * 0.80)
+                if let img = CustomCarImage.load(isT5: Prefs.isT5)
+                    ?? (Prefs.isT5 ? CarT5Image.front45
+                        : CarFront45Image.front45Dark) {
+                    Image(uiImage: img).resizable().scaledToFit()
+                        .frame(width: geo.size.width * 0.80,
+                               height: geo.size.height * 0.62)
+                        .position(x: geo.size.width * 0.52,
+                                  y: geo.size.height * 0.58)
+                }
             }
-            if let img = CustomCarImage.load(isT5: Prefs.isT5)
-                ?? (Prefs.isT5 ? CarT5Image.front45
-                    : CarFront45Image.front45Dark) {
-                Image(uiImage: img).resizable().scaledToFit()
-                    .padding(.horizontal, 8).padding(.vertical, 6)
-            }
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .stroke(Color.white.opacity(0.28), lineWidth: 1)
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .stroke(Color.white.opacity(0.10), lineWidth: 1)
-                .padding(4)
         }
+        .clipShape(RoundedRectangle(cornerRadius: 10,
+                                    style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 10,
+                                  style: .continuous)
+            .stroke(Color.white.opacity(0.28), lineWidth: 1))
     }
 
     /// 小号胶囊快捷（锁车/空调）：图标+文字，状态色表状态
@@ -1894,12 +1899,31 @@ struct GarageWidgetView: View {
 
     // MARK: 大号（展柜车图+续航电量+温度/总里程/胎压+四快捷）
 
-    private var tireText: String {
-        let vals = (snap.tiresKpa ?? []).compactMap { $0 }
-        guard !vals.isEmpty else { return "--" }
-        let avg = vals.reduce(0, +) / Double(vals.count) / 100
-        let ok = vals.allSatisfy { $0 >= 200 && $0 <= 320 }
-        return String(format: "%.1f bar %@", avg, ok ? "正常" : "待确认")
+    /// 大号胎压四轮全显（前左/前右/后左/后右，bar，
+    /// 超 3.2 或低于 2.0 红字），不再只给一个平均值。
+    private var tireGrid: some View {
+        let tires = snap.tiresKpa ?? []
+        let labels = ["前左", "前右", "后左", "后右"]
+        func cell(_ i: Int) -> some View {
+            let v: Double? = i < tires.count ? tires[i] : nil
+            let warn = v.map { $0 < 200 || $0 > 320 } ?? false
+            return HStack(spacing: 3) {
+                Text(labels[i])
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundColor(ink2)
+                Text(v.map { String(format: "%.2f", $0 / 100) } ?? "--")
+                    .font(.system(size: 12, weight: .bold)).italic()
+                    .foregroundColor(warn
+                        ? Color(red: 1, green: 0.35, blue: 0.3)
+                        : .white)
+            }.lineLimit(1)
+        }
+        return VStack(alignment: .leading, spacing: 2) {
+            Text("胎压 bar").font(.system(size: 10, weight: .medium))
+                .foregroundColor(ink2).lineLimit(1)
+            HStack(spacing: 8) { cell(0); cell(1) }
+            HStack(spacing: 8) { cell(2); cell(3) }
+        }.frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func infoCol(_ title: String, _ value: String) -> some View {
@@ -1929,7 +1953,7 @@ struct GarageWidgetView: View {
                 infoCol("总里程",
                         snap.odoKm.map {
                             "\(Int($0.rounded())) km" } ?? "--")
-                infoCol("胎压", tireText)
+                tireGrid
             }
             Spacer(minLength: 0)
             if ready { fourButtons } else { notReady }
