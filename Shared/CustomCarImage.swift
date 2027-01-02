@@ -6,8 +6,21 @@ import UIKit
 /// 读时逐个找；组不可用时退回 App 自己的 Documents（小组件读不到，
 /// 主页照常显示，不假装同步成功）。
 enum CustomCarImage {
+    // v2：旧版保存快照距离太近，车尾在存下的图里就被裁掉，
+    // 显示端等比适配救不回来（1.5.164 缩框没生效就是这个原因）。
+    // 换新文件名让旧裁图自动作废、主页回默认完整车图，
+    // 重新保存一次即得完整车图；旧文件保存/删除时顺手清掉。
     private static func fileName(isT5: Bool) -> String {
+        isT5 ? "custom-car-t5-v2.png" : "custom-car-s5-v2.png"
+    }
+    private static func legacyFileName(isT5: Bool) -> String {
         isT5 ? "custom-car-t5.png" : "custom-car-s5.png"
+    }
+    private static func removeLegacy(isT5: Bool) {
+        for dir in groupDirs + [documentsDir].compactMap({ $0 }) {
+            try? FileManager.default.removeItem(
+                at: dir.appendingPathComponent(legacyFileName(isT5: isT5)))
+        }
     }
 
     private static var groupDirs: [URL] {
@@ -56,12 +69,14 @@ enum CustomCarImage {
             inDocs = (try? data.write(to: docs.appendingPathComponent(name),
                             options: .atomic)) != nil
         }
+        removeLegacy(isT5: isT5)
         bumpRevision()
         // 个人签名无共享容器时存进软件目录也算成功，主页能读
         return inGroup || inDocs
     }
 
     static func delete(isT5: Bool) {
+        removeLegacy(isT5: isT5)
         let name = fileName(isT5: isT5)
         for dir in groupDirs + [documentsDir].compactMap({ $0 }) {
             try? FileManager.default.removeItem(

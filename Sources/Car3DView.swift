@@ -2757,11 +2757,12 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         let savedYaw = yaw, savedPitch = pitch, savedDistance = distance
         // 与主页默认图一致的左前 45°：相机在车头左前方，
         // 车头朝画面左侧、露出左侧车身（yaw 取 π-0.72 镜像侧）。
-        // 快照是竖屏画幅，横向视野窄：距离 9.2 时整车横向投影
+        // 快照是竖屏画幅，横向视野窄：距离太近整车横向投影
         // 超出快照宽度，车头车尾在快照里就被裁掉（主页等比
-        // 适配不裁切，裁的是快照本身）。拉远到 12.6 整车完整
-        // 入画且左右留边，抠图后再放大填画布不丢完整性。
-        yaw = .pi - 0.72; pitch = 0.30; distance = 12.6
+        // 适配不裁切，裁的是快照本身，旧存图车尾被裁即此因）。
+        // 拉远到 14.5 整车完整入画且左右留边，抠图后再放大
+        // 填画布不丢完整性；alphaCutout 另加贴边校验兜底。
+        yaw = .pi - 0.72; pitch = 0.30; distance = 14.5
         updateCamera()
         shadowNode.isHidden = true
         wheelShadowNode.isHidden = true
@@ -2867,7 +2868,10 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         }
         // 抠图失效兜底：不透明像素占满整幅说明双底没生效，
         // 宁可保存失败提示重试，也不把整张黑图存成车图
-        guard opaqueCount < w * h * 85 / 100,
+        // 车身贴到快照左右边缘说明整车没入画、车头/车尾已被
+        // 裁掉：宁可保存失败提示重试，也不存一张裁尾车图
+        guard minX > 2, maxX < w - 3,
+              opaqueCount < w * h * 85 / 100,
               maxX > minX, maxY > minY,
               let ctx = CGContext(
                   data: &out, width: w, height: h, bitsPerComponent: 8,
