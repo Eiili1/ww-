@@ -1869,14 +1869,19 @@ struct VehiclePage: View {
 // 右侧竖排换定位真入口；分类「灯光雨刮」无真功能换充电。
 extension VehiclePage {
     // 车库样式变量（v1.8.1 两底图绑定）：强调黄 #FFD000；
-    // 数据卡 rgba(18,22,28,0.28)+thinMaterial 强模糊，
-    // 边框白 0.14/1pt 极细微亮；分类钮黑 0.28 轻透填充
+    // 数据卡 thinMaterial 强模糊，模型展柜底色
+    // rgba(18,22,28,0.28) 不变，玻璃展柜再透一截
+    // rgba(18,22,28,0.12)（v1.8.3），边框白 0.14/1pt
+    // 极细微亮；分类钮黑 0.28 轻透填充
     // +ultraThinMaterial，边框白 0.10/1pt；上锁绿保留
     private var garageYellow: Color { Color(red: 1.0, green: 208.0/255.0, blue: 0.0) }
     private var garagePanelBg: Color {
-        Color(red: 18.0/255.0, green: 22.0/255.0, blue: 28.0/255.0).opacity(0.28)
+        Color(red: 18.0/255.0, green: 22.0/255.0, blue: 28.0/255.0)
+            .opacity(garageBgNorm == 4 ? 0.28 : 0.12)
     }
-    private var garageGlassBorder: Color { Color.white.opacity(0.14) }
+    private var garageGlassBorder: Color {
+        Color.white.opacity(garageBgNorm == 4 ? 0.14 : 0.10)
+    }
     private var garageCategoryBg: Color { Color.black.opacity(0.28) }
     private var garageCategoryBorder: Color { Color.white.opacity(0.10) }
 
@@ -1998,7 +2003,9 @@ extension VehiclePage {
             // 模型展柜（v1.8.1 底图）：圆台中心约底图
             // (72%,45.5%)，固定下移 18pt 后车中心锁圆台中心、
             // 轮线贴台面；手动调整在此基础上挪，复位回此默认
-            return (102, 55, 0.262, 0.48, 0,
+            // v1.8.3 场景加高后阴影底距比例同步收小，
+            // 阴影绝对位置不变、仍贴圆台台面
+            return (102, 55, 0.236, 0.48, 0,
                     Color(red: 1.0, green: 0.88, blue: 0.72))
         }
         // 玻璃展柜（v1.8.1 底图）：玻璃盒中心约底图
@@ -2152,7 +2159,11 @@ extension VehiclePage {
                         y: garagePlacement.carY + garageCarOffset.height)
                 .id(garageSceneEpoch)
             HStack(alignment: .top, spacing: 8) {
+                // 模型展柜左卡单独下移 36pt：墙面暖光灯带
+                // 在卡上方完整露出、不再穿过卡片；背景图、
+                // 车位和右侧按钮都不动，玻璃展柜卡位置不变
                 garageDataPanel(car)
+                    .padding(.top, garageBgNorm == 4 ? 36 : 0)
                 Spacer(minLength: 0)
                 VStack(alignment: .trailing, spacing: 10) {
                     garageLockBadge(car)
@@ -2283,9 +2294,11 @@ extension VehiclePage {
 
     /// 场景区高约屏高 52%（定版预览量图：场景 11.5%→69.5% 屏高）
     private var garageSceneHeight: CGFloat {
-        // 对齐最终效果图：分类行约在屏高 54%，
-        // 玻璃场景 47%、模型场景 45%，盒子/圆台完整露出
-        UIScreen.main.bounds.height * (garageBgNorm == 4 ? 0.45 : 0.47)
+        // 玻璃场景 47% 不变；模型场景 v1.8.3 由 45%
+        // 加高到 50%：分类行和下面整块按钮/涂装一起
+        // 往下挪，不再挡圆台，底部与悬浮导航仍留距离
+        // （底图顶锚、车位不变，只是按钮行下移）
+        UIScreen.main.bounds.height * (garageBgNorm == 4 ? 0.50 : 0.47)
     }
 
     /// 两张底图固定绑定（v1.8.1）：原图均为 672x1455，
@@ -2379,8 +2392,9 @@ extension VehiclePage {
                 .lineLimit(1).minimumScaleFactor(0.85)
         }
         .padding(.horizontal, 11).padding(.vertical, 10)
-        // 高通透暗毛玻璃：rgba(18,22,28,0.28) 低底色
-        // + thinMaterial 强背景模糊，1pt 极细微亮描边；
+        // 高通透暗毛玻璃：模型 rgba(18,22,28,0.28)、
+        // 玻璃 rgba(18,22,28,0.12) 更透 + thinMaterial
+        // 强背景模糊，1pt 极细微亮描边；
         // 边缘再叠一层内侧柔光，避免实心灰块硬切
         .background(garagePanelBg, in: RoundedRectangle(cornerRadius: 10))
         .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 10))
@@ -6360,6 +6374,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.8.3", "2027-01-02", "自测版：模型展柜整体按钮往下挪——场景区加高，胎压/充电/空调/定位分类行和下面快捷、涂装一起下移，不再挡住圆台地台，底部和悬浮导航仍留一点距离；底图、车位、接触阴影位置不变。模型展柜左上数据卡单独下移，墙面暖光灯带在卡上方完整露出、不再穿过卡片，模型卡透明度不变。玻璃展柜左上数据卡再透一截（底色更淡、边框更弱），字号布局不变。待实机确认：模型分类行不挡地台、灯带与卡不重合、底部不压导航，玻璃卡透但字清。"),
         ("v1.8.2", "2027-01-02", "自测版：按最终效果图对齐车库页——场景高度收紧，分类按钮回到约屏高中间，玻璃盒和圆台完整露出；模型底图固定下移、车中心对准右侧圆台，玻璃车仍锁盒中心，接触阴影贴台面。左上数据卡加宽、圆角收小、暗毛玻璃更接近效果图，分类和右侧圆钮改深色轻透玻璃，已上锁徽标加绿色淡底和绿边。亮光/哑光保持横排、涂装选中保持黄边完整对勾，不照效果图里的竖排和整卡黄底。长按锁定过旧位置的点复位回新锚点。待实机确认：两场景车位、数据卡通透度和分类行位置。"),
         ("v1.8.1", "2027-01-02", "自测版：车库两场景直接绑定你准备好的两张无车底图，不再自己生成背景——玻璃展柜用玻璃盒底图、模型展柜用发光圆台底图，两图固定全宽顶锚缩放，切换不跳。车模默认锚点分别对准玻璃盒中心和圆台中心，车轮接触阴影保留不悬空。左上数据卡改高通透暗毛玻璃（底色更淡、背景模糊更强、极细微亮描边），胎压/充电/空调/定位改轻透玻璃态；中文文案、实时数据、涂装列表和底部悬浮胶囊不变，只保留亮黄强调和绿色上锁。长按锁定过旧位置的，点复位回新锚点。待实机确认：车整车在盒内/圆台内、轮子贴台面、数据卡透但字清。"),
         ("v1.8.0", "2027-01-02", "自测版：模型展柜背景换成你发的那张图——暗色水泥墙、顶部线性灯和墙面暖光带，左边红色饮料柜和黑色沙发，右边发光边圆地台，玻璃隔断、展示牌、小人偶都在。原图前景地面占比大，背景整体下移让地台落到分类按钮上方，车重新对准地台中心、轮子贴台面，阴影收窄贴合地台。长按锁定过位置的点复位回新默认。待实机确认：车整车落在地台内不探边、地台不被分类钮挡、饮料柜沙发看得见。"),
