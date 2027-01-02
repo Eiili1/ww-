@@ -1968,8 +1968,9 @@ extension VehiclePage {
         // 默认构图回退 v1.5.176（177 竖向大车头太丑作废）；
         // 手动调整在此基础上挪，长按按场景锁定记住。
         switch ((garageBgIndex % 4) + 4) % 4 {
-        case 2: // 改装车间（176 构图），居中光池
-            return (6, 58, 0.272, 0.34, 0,
+        case 2: // 改装车间（176 构图），车抬升放在举升机上
+                // （carY 上移 44，阴影留在地面，举升机托在车下）
+            return (6, 14, 0.272, 0.34, 0,
                     Color(red: 1.0, green: 0.62, blue: 0.38))
         case 3: // 玻璃展柜：发光框保留，车盒内居中，
                 // 四轮在发光框内不压线
@@ -2090,6 +2091,15 @@ extension VehiclePage {
             }
             .frame(maxWidth: .infinity)
             .allowsHitTesting(false)
+            // 改装车间举升机：双柱+托臂托在车下，车抬升离地；
+            // 跟着手动位置偏移一起动，阴影留在地面
+            if garageBgNorm == 2 {
+                garageLift
+                    .frame(maxWidth: .infinity)
+                    .frame(height: garageSceneHeight)
+                    .opacity(garageDriveIn ? 1 : 0)
+                    .allowsHitTesting(false)
+            }
             CarSceneView(config: garageSceneConfig(car),
                          onPartTap: { _, _ in },
                          onWindowSwipe: { _, _ in },
@@ -2179,6 +2189,57 @@ extension VehiclePage {
             }
         }
         .onDisappear { garageDriveIn = false }
+    }
+
+    /// 改装车间双柱举升机：两根立柱+黄色托臂+底座，
+    /// 托臂顶在车底、车轮离地，地面影子在举升机下方。
+    /// 位置跟车模手动偏移走，宽度跟车大小缩放走。
+    private var garageLift: some View {
+        GeometryReader { geo in
+            let w = geo.size.width, h = geo.size.height
+            let floorY = h - max(4, h * garagePlacement.shadowBottom
+                                 - garageCarOffset.height) - 14
+            let platformY = floorY - 52
+            let centerX = w / 2 + garagePlacement.carX
+                + garageCarOffset.width + (garageDriveIn ? 0 : 60)
+            let postDX = w * 0.30 * min(1.4, max(0.7, garageShadowScale))
+            let steel = Color(red: 0.16, green: 0.17, blue: 0.20)
+            let steelLight = Color(red: 0.32, green: 0.34, blue: 0.38)
+            let liftYellow = Color(red: 0.85, green: 0.62, blue: 0.10)
+            ZStack {
+                // 横梁（两柱之间、车底下方）
+                Rectangle().fill(steel)
+                    .frame(width: postDX * 2, height: 7)
+                    .position(x: centerX, y: platformY + 8)
+                ForEach([-1, 1], id: \.self) { side in
+                    let postX = centerX + CGFloat(side) * postDX
+                    // 立柱
+                    Rectangle().fill(LinearGradient(
+                        colors: [steelLight, steel],
+                        startPoint: .leading, endPoint: .trailing))
+                        .frame(width: 15, height: floorY - platformY + 92)
+                        .position(x: postX,
+                                  y: (platformY - 84 + floorY + 8) / 2)
+                    // 立柱黄色警示条
+                    Rectangle().fill(liftYellow)
+                        .frame(width: 15, height: 10)
+                        .position(x: postX, y: platformY - 70)
+                    // 托臂（向内伸到车底）+ 托盘
+                    Rectangle().fill(liftYellow)
+                        .frame(width: w * 0.17, height: 8)
+                        .position(x: postX - CGFloat(side) * w * 0.075,
+                                  y: platformY + 2)
+                    Rectangle().fill(steel)
+                        .frame(width: 26, height: 6)
+                        .position(x: postX - CGFloat(side) * w * 0.145,
+                                  y: platformY - 3)
+                    // 底座
+                    Rectangle().fill(steel)
+                        .frame(width: 48, height: 9)
+                        .position(x: postX, y: floorY + 6)
+                }
+            }
+        }
     }
 
     /// 玻璃盒反光层：右侧玻璃和车尾后方玻璃各一道斜向
@@ -6263,7 +6324,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
-        ("v1.5.178", "2027-01-02", "车库回退上一版构图，手动调整恢复。问题：1.5.177 改装车间车竖向后车头太大贴脸、玻璃盒车又缩太小，越改越丑。改法：车库构图整体回退到 1.5.176 的样子，177 的竖向大车头不要了。手动调整权限恢复，自己挪：单指拖动转角度、双指捏合调大小、双指拖动挪位置，车底阴影跟着位置和大小一起动。挪好后长按车模锁定，震一下并提示已锁定；红鸟、改装车间、玻璃展柜三个场景分别锁定、分别记住，切场景自动切到该场景锁定的样子，下次打开也一样。再调再长按一次就覆盖该场景锁定；点复位按钮或双击车模，回到该场景锁定的样子（没锁过回默认构图）。待实机确认：三场景分别挪好锁定后切来切去不串、重开软件还在、阴影跟得上不脱节。"),
+        ("v1.5.178", "2027-01-02", "车库回退上一版构图，手动调整恢复。问题：1.5.177 改装车间车竖向后车头太大贴脸、玻璃盒车又缩太小，越改越丑。改法：车库构图整体回退到 1.5.176 的样子，177 的竖向大车头不要了。手动调整权限恢复，自己挪：单指拖动转角度、双指捏合调大小、双指拖动挪位置，车底阴影跟着位置和大小一起动。挪好后长按车模锁定，震一下并提示已锁定；红鸟、改装车间、玻璃展柜三个场景分别锁定、分别记住，切场景自动切到该场景锁定的样子，下次打开也一样。再调再长按一次就覆盖该场景锁定；点复位按钮或双击车模，回到该场景锁定的样子（没锁过回默认构图）。改装车间场景车抬升放在双柱举升机上，托臂托住车底、车轮离地，阴影留在地面，举升机跟着手动位置一起动。待实机确认：举升机托得对不对位、三场景分别挪好锁定后切来切去不串、重开软件还在、阴影跟得上不脱节。"),
         ("v1.5.177", "2027-01-02", "车库照效果图改好：车间车真竖向、车底实阴影。问题：改装车间说好竖向停，车还是横着的；所有场景车子底部都看不到阴影，车像飘在地面上；玻璃盒车位置和玻璃反光也不对。根源查清了：车间车头朝向角度写反了，写的是纯侧面角度，所以怎么调都是横停；地面阴影宽度只有车宽的一半，又被柔边化没了。改法：车间车头转到朝外略带侧面，车身往车间深处竖着停，居中过道；地面阴影按车宽压满一整片实影，紧贴车底；玻璃盒车再收小居中，四轮离发光线留边，右侧和车尾玻璃反光加深。进包前已出合成预览自查构图。固定构图不变，车库页仍不能手动调。待实机确认：车间车竖向、车底阴影压得住、玻璃盒居中不压线、玻璃反光看得见。"),
         ("v1.5.176", "2027-01-02", "玻璃盒左后轮不压线、玻璃补反光，日式停车场删掉。问题：玻璃展柜里左后轮压着展台发光线，右侧和车尾后面的玻璃一片死黑、没有反光，看着不像玻璃；日式停车场场景不要了。改法：展柜车再上移一点、略缩小，阴影跟着上移贴轮线，四个轮子都在发光框内不压线；右侧玻璃和车尾后方玻璃各补一道斜向反光，顶部再映一条天花灯带。车库背景删掉日式停车场，只剩红鸟车库、改装车间、玻璃展柜三张轮换，原来选的是日式停车场的自动回红鸟，选车间/展柜的不受影响；改装车间车改竖向停放，车头朝外略带侧面，居中停在光池里，阴影跟着收窄；车子底部再压一层整车实影，贴地不飘。固定构图不变，车库页仍不能手动调。待实机确认：左后轮离开发光线、右侧和车尾玻璃反光自然不假、背景只剩三张、改装车间车竖向停放顺眼、车底阴影压得住。"),
         ("v1.5.175", "2027-01-02", "车库背景重新生成干净图、玻璃盒车居中。问题：上一版把停车线涂抹擦掉，地面留下一片糊痕，看着太粗糙；玻璃盒里车位置也不对，偏右偏前贴着盒子前沿。改法：红鸟、日式停车场、改装车间三张背景整张重新生成，地面天生没有停车线、没有涂抹痕迹，红鸟眼睛、黄色缴费机、楼梯工具墙都还在，车停地面光池中心、整车淡淡黑影不变；玻璃展柜背景原样保留，车左移回正、上移一点，调到盒内左右和深度都居中，完整落在展台发光框里。固定构图不变，车库页仍不能手动调。待实机确认：三场景地面干净无糊痕、玻璃盒车居中。"),
