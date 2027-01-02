@@ -1959,17 +1959,19 @@ extension VehiclePage {
                                   shadowBottom: CGFloat, shadowW: CGFloat,
                                   bgShift: CGFloat, tint: Color) {
         switch ((garageBgIndex % 4) + 4) % 4 {
-        case 1: // 日式停车场：车位在右、地面低，车下移进车位框
-            return (14, 100, 0.215, 0.66, -42,
+        // 照效果图：车放大居中停在场景中心，左前 3/4，
+        // 背景已重构成竖版完整构图，不再横移裁切
+        case 1: // 日式停车场：车大居中停在车位线前地面
+            return (0, 86, 0.235, 0.80, 0,
                     Color(red: 1.0, green: 0.72, blue: 0.42))
-        case 2: // 改装车间：车位居中、木地板反光，车居中下移
-            return (8, 94, 0.235, 0.64, 18,
+        case 2: // 改装车间：车大居中停在车间地面中心
+            return (0, 80, 0.25, 0.80, 0,
                     Color(red: 1.0, green: 0.62, blue: 0.38))
-        case 3: // 玻璃展柜：车停展台台面上，比地面高一截
-            return (12, 70, 0.29, 0.62, 10,
+        case 3: // 玻璃展柜：车大居中停展台中心，柜体完整框住
+            return (0, 64, 0.245, 0.78, 0,
                     Color(red: 0.75, green: 0.85, blue: 1.0))
-        default: // 红鸟车库：原定版位置
-            return (28, 84, 0.255, 0.62, 0,
+        default: // 红鸟车库：车大居中
+            return (0, 74, 0.26, 0.80, 0,
                     Color(red: 1.0, green: 0.35, blue: 0.38))
         }
     }
@@ -1982,24 +1984,26 @@ extension VehiclePage {
             VStack {
                 Spacer()
                 ZStack {
-                    // 整车透黑：压实一点，亮台面/浅地面也看得见
-                    Ellipse().fill(Color.black.opacity(0.68))
+                    // 整车底部淡淡黑影倒影：整车轮廓一层柔和
+                    // 渐隐，不做轮胎印小团。最下层是向下漫开的
+                    // 倒影晕，中层整车宽黑影，内层车底暗芯，
+                    // 三层叠出淡淡一整片，边缘化进地面
+                    Ellipse().fill(Color.black.opacity(0.16))
                         .frame(width: UIScreen.main.bounds.width
-                               * garagePlacement.shadowW, height: 34)
-                        .blur(radius: 7)
-                    Ellipse().fill(Color.black.opacity(0.72))
+                               * garagePlacement.shadowW * 1.04,
+                               height: 48)
+                        .blur(radius: 14)
+                        .offset(y: 13)
+                    Ellipse().fill(Color.black.opacity(0.34))
                         .frame(width: UIScreen.main.bounds.width
-                               * garagePlacement.shadowW * 0.74, height: 20)
-                        .blur(radius: 4)
-                    // 前后轮各自一团接触阴影，贴在轮胎正下方，
-                    // 车轮像压在地面上而不是浮在地面上方
-                    ForEach([-0.16, 0.16], id: \.self) { fx in
-                        Ellipse().fill(Color.black.opacity(0.80))
-                            .frame(width: 98, height: 16)
-                            .blur(radius: 3.5)
-                            .offset(x: UIScreen.main.bounds.width * fx,
-                                    y: 7)
-                    }
+                               * garagePlacement.shadowW, height: 36)
+                        .blur(radius: 10)
+                    Ellipse().fill(Color.black.opacity(0.38))
+                        .frame(width: UIScreen.main.bounds.width
+                               * garagePlacement.shadowW * 0.82,
+                               height: 22)
+                        .blur(radius: 6)
+                        .offset(y: -2)
                 }
                 .scaleEffect(garageDriveIn ? 1 : 0.45, anchor: .center)
                 .opacity(garageDriveIn ? 1 : 0.35)
@@ -2105,7 +2109,8 @@ extension VehiclePage {
             if let img = GarageBgImage.image(at: garageBgIndex) {
                 Image(uiImage: img)
                     .resizable().scaledToFill()
-                    .scaleEffect(1.07)
+                    // 背景已是竖版完整构图，不放大不横移，
+                    // 玻璃柜/台面发光框完整露出不被裁
                     .offset(x: garagePlacement.bgShift)
             }
         }
@@ -6095,6 +6100,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.5.168", "2027-01-02", "车库照效果图重构图、车底整片淡淡黑影。问题：玻璃展柜里车太小、柜子被裁得框不住，轮子下面两团轮胎印太丑；大数字页车图裁剪已修好。根源：背景图是横图，场景区是竖的，铺满时左右被裁掉一半，柜体和台面发光框都露不全。改法：四张背景重构成竖版完整构图——玻璃柜完整框住、台面发光框完整，日式停车场缴费机和车位线、改装车间楼梯工具墙、红鸟眼都在画面里。车放大居中、左前四分之三停在场景中心，展柜停展台中心。轮胎印小阴影全删，车底改整车一层淡淡黑影倒影，整车轮廓柔和渐隐进地面。旧的锁定视角作废一次，按新构图显示，调好可重新长按锁定。待实机确认：四张背景车大居中融合、展柜柜体完整、车底一整片淡淡黑影不飘。"),
         ("v1.5.167", "2027-01-02", "大数字主页车图完整不裁剪。问题：胎压旁车图车尾还是被裁，1.5.164 缩小图框没生效。根源查清：显示是等比适配、本来不裁切，裁的是以前保存自定义车图时快照距离太近，车尾在存下的图里就没了，缩框救不回来。改法：旧的裁尾车图自动作废，主页先回默认完整白车图；保存快照再拉远并加校验，整车没完整入画就不存、提示重试，不再存裁尾图。想要迷彩等自定义车图，在车库页或3D页点一次保存车图重新存即可，整车完整。待实机确认：大数字页车图整车完整、重新保存后自定义车图不裁尾。"),
         ("v1.5.166", "2027-01-02", "车轮阴影贴轮。问题：玻璃展柜里轮子下面还是没有阴影，车像浮在台面上——整车阴影中心落在轮子下方，掉到展台暗色前脸里看不见，场景接触阴影又太散，轮下没有实影。改法：四张背景的整车透黑阴影整体上移到轮子底线并压实，亮台面也看得见；前后轮正下方各加一团接触阴影；3D 场景里四个轮子位置也各加一团实影，跟着车开出、转角度一起走，离开车库页自动撤掉不影响 3D 页。待实机确认：四张背景轮子下面都有明显阴影、车压在地面上不飘。"),
         ("v1.5.165", "2027-01-02", "车库背景车落地融合。问题：换了真实场景背景后，车像悬在空中——四张背景地面透视不一样，车却共用一个位置，车底阴影还固定在场景最下面，和轮子脱开，日式停车场、改装车间、玻璃展柜都飘。改法：每张背景单独对车位——日式停车场车下移进右边车位框、背景横移让车位线对准车；改装车间车居中停进车位线里；玻璃展柜车停在展台台面上；红鸟保持原位。透黑阴影改贴轮子底下，不再飘在场景底部；场景里的接触阴影也加实，跟着车走。光色按场景融：停车场和车间给车身加暖光、展柜加冷白光、红鸟带一点红，地面光晕漫到车底，车不再像贴图。待实机确认：四张背景车轮都贴地、阴影在轮下、光色不洗白车漆。"),
