@@ -982,7 +982,8 @@ struct VehiclePage: View {
     @AppStorage("car3d.lightEnvOn.v1") private var garageLightEnvOn = true
     @AppStorage("car3d.lights.v1") private var garageLightsOn = true
     @AppStorage("car3d.bgMode.v1") private var garageBgMode = 0
-    // 车库只保留玻璃展柜（序号固定 3，老锁定不丢）
+    // 车库场景：3=玻璃展柜，4=模型展柜（水泥墙圆转台，
+    // v1.6.5 新增）；老锁定按场景分别记，玻璃展柜不丢
     @AppStorage("garage.bgIndex.v1") private var garageBgIndex = 3
     @AppStorage("car3d.wrap.v1") private var garageWrapIndex = 0
     @State private var garageSaveToken = 0
@@ -1969,20 +1970,28 @@ extension VehiclePage {
     private var garagePlacement: (carX: CGFloat, carY: CGFloat,
                                   shadowBottom: CGFloat, shadowW: CGFloat,
                                   bgShift: CGFloat, tint: Color) {
-        // 只保留玻璃展柜：发光框保留，车盒内居中，
+        if garageBgNorm == 4 {
+            // 模型展柜：车停右侧圆转台上，略小一点整车
+            // 落在转台内；手动调整在此基础上挪，长按锁定
+            return (52, 104, 0.175, 0.56, 0,
+                    Color(red: 1.0, green: 0.88, blue: 0.72))
+        }
+        // 玻璃展柜：发光框保留，车盒内居中，
         // 四轮在发光框内不压线；手动调整在此基础上挪，
         // 长按锁定记住
         return (28, 78, 0.268, 0.44, 28,
                 Color(red: 0.75, green: 0.85, blue: 1.0))
     }
 
-    /// 场景序号固定玻璃展柜 3（红鸟/改装车间已删，
-    /// 老选择自动落到展柜，老的展柜锁定不丢）
-    private var garageBgNorm: Int { 3 }
+    /// 场景序号：3=玻璃展柜，4=模型展柜；其它老选择
+    /// 自动落回玻璃展柜，老的展柜锁定不丢
+    private var garageBgNorm: Int { garageBgIndex == 4 ? 4 : 3 }
 
-    /// 玻璃展柜默认距离（算阴影缩放用：车调大阴影
+    /// 各场景默认距离（算阴影缩放用：车调大阴影
     /// 跟着宽、调小跟着窄）
-    private func garageDefaultDistance(bg: Int) -> CGFloat { 11.9 }
+    private func garageDefaultDistance(bg: Int) -> CGFloat {
+        bg == 4 ? 12.6 : 11.9
+    }
 
     /// 载入当前场景长按锁定的位置/大小（没锁过回默认）；
     /// 进页、切场景、点复位时调，角度由 3D 层同步锁定值
@@ -2007,7 +2016,7 @@ extension VehiclePage {
             Color.clear
             // 玻璃展柜右侧和车尾后面玻璃补反光：斜向光带+
             // 顶部灯带倒影，压在背景上、车模下，不洗车身
-            do {
+            if garageBgNorm == 3 {
                 garageGlassReflection
                     .frame(maxWidth: .infinity)
                     .frame(height: garageSceneHeight)
@@ -2159,7 +2168,7 @@ extension VehiclePage {
         // 车库手动调整：单指转角度、捏合调大小、双指拖动
         // 挪位置，长按按场景锁定；背景切换只走涂装行右上按钮
         .onAppear {
-            garageBgIndex = 3 // 只保留玻璃展柜，老选择迁过来
+            if garageBgIndex != 4 { garageBgIndex = 3 } // 老选择迁玻璃展柜
             syncGarageAdjustState()
             garageSceneEpoch += 1
             garageDriveIn = false
@@ -2239,7 +2248,112 @@ extension VehiclePage {
         UIScreen.main.bounds.height * 0.52
     }
 
-    private var garageBackdrop: some View {
+    @ViewBuilder private var garageBackdrop: some View {
+        if garageBgNorm == 4 {
+            garageModelBackdrop
+        } else {
+            garageGlassBackdrop
+        }
+    }
+
+    /// 模型展柜背景（v1.6.5）：照模型盒子自绘——黑顶盖、
+    /// 水泥分格墙、浅色地面、右侧圆转台，左边红色饮料柜
+    /// 和休闲角只作小景，不搬品牌字样。铺满上半部分，
+    /// 信息叠加在上面；转台位置与车模默认位置对齐。
+    private var garageModelBackdrop: some View {
+        GeometryReader { geo in
+            let w = geo.size.width, h = geo.size.height
+            ZStack {
+                // 盒外暗底
+                Color(red: 0.035, green: 0.04, blue: 0.055)
+                // 水泥墙
+                VStack(spacing: 0) {
+                    Color.black.frame(height: h * 0.16) // 黑顶盖
+                    ZStack {
+                        LinearGradient(
+                            colors: [Color(red: 0.72, green: 0.71, blue: 0.68),
+                                     Color(red: 0.58, green: 0.57, blue: 0.54)],
+                            startPoint: .top, endPoint: .bottom)
+                        // 水泥分格线 + 螺栓点
+                        Path { p in
+                            for i in 1..<4 {
+                                let x = w * CGFloat(i) / 4
+                                p.move(to: CGPoint(x: x, y: 0))
+                                p.addLine(to: CGPoint(x: x, y: h * 0.56))
+                            }
+                            for i in 1..<3 {
+                                let y = h * 0.56 * CGFloat(i) / 3
+                                p.move(to: CGPoint(x: 0, y: y))
+                                p.addLine(to: CGPoint(x: w, y: y))
+                            }
+                        }
+                        .stroke(Color.black.opacity(0.28), lineWidth: 1)
+                        ForEach(0..<12, id: \.self) { i in
+                            Circle().fill(Color.black.opacity(0.30))
+                                .frame(width: 4, height: 4)
+                                .position(x: w * (0.08 + 0.28 * CGFloat(i % 4)),
+                                          y: h * 0.56 * (0.18 + 0.32 * CGFloat(i / 4)))
+                        }
+                        Text("W GARAGE")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundColor(Color.black.opacity(0.55))
+                            .position(x: w * 0.30, y: h * 0.13)
+                    }
+                    .frame(height: h * 0.56)
+                    // 浅色地面
+                    LinearGradient(
+                        colors: [Color(red: 0.78, green: 0.78, blue: 0.76),
+                                 Color(red: 0.42, green: 0.42, blue: 0.42)],
+                        startPoint: .top, endPoint: .bottom)
+                }
+                // 左边红色饮料柜小景（无品牌）
+                HStack(spacing: 3) {
+                    ForEach(0..<2, id: \.self) { _ in
+                        RoundedRectangle(cornerRadius: 2)
+                            .fill(Color(red: 0.78, green: 0.08, blue: 0.10))
+                            .overlay {
+                                VStack(spacing: 3) {
+                                    ForEach(0..<5, id: \.self) { _ in
+                                        Rectangle().fill(Color.white.opacity(0.35))
+                                            .frame(height: 2)
+                                    }
+                                }.padding(4)
+                            }
+                            .frame(width: w * 0.075, height: h * 0.17)
+                    }
+                }
+                .position(x: w * 0.16, y: h * 0.635)
+                // 黑色沙发小景
+                RoundedRectangle(cornerRadius: 5)
+                    .fill(Color.black.opacity(0.85))
+                    .frame(width: w * 0.20, height: h * 0.055)
+                    .position(x: w * 0.34, y: h * 0.685)
+                // 圆转台：深色边圈 + 浅色台面，车停台面上慢慢转
+                Ellipse().fill(Color.black.opacity(0.88))
+                    .frame(width: w * 0.72, height: h * 0.115)
+                    .position(x: w * 0.63, y: h * 0.835)
+                Ellipse().fill(LinearGradient(
+                    colors: [Color(red: 0.86, green: 0.86, blue: 0.84),
+                             Color(red: 0.62, green: 0.62, blue: 0.60)],
+                    startPoint: .top, endPoint: .bottom))
+                    .frame(width: w * 0.68, height: h * 0.10)
+                    .position(x: w * 0.63, y: h * 0.828)
+                // 盒底黑座
+                Rectangle().fill(Color.black.opacity(0.92))
+                    .frame(height: h * 0.075)
+                    .position(x: w / 2, y: h * 0.962)
+                // 顶部灯光漫射，压暗上沿让标题看得清
+                LinearGradient(
+                    colors: [Color.black.opacity(0.55), Color.clear,
+                             Color.black.opacity(0.30)],
+                    startPoint: .top, endPoint: .bottom)
+            }
+            .frame(width: w, height: h)
+            .clipped()
+        }
+    }
+
+    private var garageGlassBackdrop: some View {
         // 展柜背景铺满整个上半部分（标题+场景整块），
         // 信息全叠加在背景上；图放大铺满不留左边/顶部
         // 空白条，玻璃盒仍偏右下、灯光避开左上信息区。
@@ -2507,11 +2621,29 @@ extension VehiclePage {
                 .background(Color.white.opacity(0.10),
                             in: RoundedRectangle(cornerRadius: 8))
                 Spacer()
-                // 只保留玻璃展柜一个场景，不再切换背景
-                Label("玻璃展柜", systemImage: "photo.on.rectangle")
-                    .font(.footnote.weight(.semibold)).foregroundColor(.white)
-                    .padding(.horizontal, 10).padding(.vertical, 6)
-                    .background(Color.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 8))
+                // 场景切换：玻璃展柜 / 模型展柜（水泥墙圆转台，
+                // 车在转台上慢慢转动），选择记住
+                Button {
+                    garageBgIndex = garageBgNorm == 4 ? 3 : 4
+                    syncGarageAdjustState()
+                    garageSceneEpoch += 1
+                    garageDriveIn = false
+                    DispatchQueue.main.async {
+                        withAnimation(.timingCurve(0.16, 0.84, 0.30, 1.0,
+                                                   duration: 1.2)) {
+                            garageDriveIn = true
+                        }
+                    }
+                } label: {
+                    Label(garageBgNorm == 4 ? "模型展柜" : "玻璃展柜",
+                          systemImage: "arrow.triangle.2.circlepath")
+                        .font(.footnote.weight(.semibold)).foregroundColor(.white)
+                        .padding(.horizontal, 10).padding(.vertical, 6)
+                        .background(Color.white.opacity(0.10),
+                                    in: RoundedRectangle(cornerRadius: 8))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("切换车库场景，当前\(garageBgNorm == 4 ? "模型展柜" : "玻璃展柜")")
             }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
@@ -2656,7 +2788,7 @@ extension VehiclePage {
             charging: car.charging ?? false,
             clearToken: 0, saveToken: garageSaveToken,
             partsOpen: parts, panelExpanded: false, homeFraming: true, garageFraming: true,
-            resetToken: garageResetToken, garageBgIndex: 3,
+            resetToken: garageResetToken, garageBgIndex: garageBgNorm,
             garageOffsetX: Double(garageCarOffset.width),
             garageOffsetY: Double(garageCarOffset.height))
     }
@@ -6250,6 +6382,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.6.5", "2027-01-02", "自测版：车库新增模型展柜场景，水泥分格墙、左边红色饮料柜小景、右边圆转台，车模停在转台上慢慢转动。涂装行右上按钮在玻璃展柜和模型展柜之间切换，选择会记住；手动挪位置、捏大小、长按锁定两个场景分别记。待实机确认：车在转台上位置对、转动速度合适、切换不闪。"),
         ("v1.6.4", "2027-01-02", "自测版：车库展柜小组件中号和大号的展柜图边缘改羽化渐隐、去掉硬框和描边，展柜融进小组件底色，不再像被框住贴上去。大号胎压四轮数字完整显示，不再截断成省略号。待实机确认：中大号展柜过渡自然、胎压四轮数看得全。"),
         ("v1.6.3", "2027-01-02", "自测版：车库主页背景铺满整个上半部分，标题、数据、按钮和车模全叠加在展柜背景上，左边和顶部不再空着黑底，也没有中间一条带背景的感觉。待实机确认：上半部分背景连成一片、信息叠加看得清、车还在盒子里。"),
         ("v1.6.2", "2027-01-02", "自测版：车库展柜小组件中号和大号的车图区换成真实玻璃展柜背景图，车停在透明盒子里的展台上，不再是代码画的框。大号胎压改四轮全显示，前左、前右、后左、后右各一个数，不再只显示一个平均值。车库主页玻璃盒往右下挪，顶部灯光避开左上信息区。待实机确认：中大号车在盒子里融合、胎压四轮数对、主页灯光不压信息区。"),
