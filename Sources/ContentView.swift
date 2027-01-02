@@ -1872,14 +1872,21 @@ extension VehiclePage {
     private var garagePage: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 12) {
-                garageHeader.padding(.horizontal, 16)
                 if let car = state.car {
-                    // 场景全幅铺满（无卡片边框圆角），分类行贴场景底部
-                    garageScene(car)
+                    // 上半部分整块都是展柜背景：标题、数据面板、
+                    // 按钮、车模全叠加在背景上，不再只有中间
+                    // 一条带背景、左边和顶部空着黑底
+                    VStack(alignment: .leading, spacing: 12) {
+                        garageHeader.padding(.horizontal, 16)
+                        garageScene(car)
+                    }
+                    .background { garageBackdrop }
+                    .clipped()
                     garageShortcuts(car).padding(.horizontal, 12)
                     garagePaintRow.padding(.horizontal, 16)
                     homeFeedbackLine.padding(.horizontal, 16)
                 } else {
+                    garageHeader.padding(.horizontal, 16)
                     emptyCard.padding(.horizontal, 16)
                     homeFeedbackLine.padding(.horizontal, 16)
                 }
@@ -1997,12 +2004,11 @@ extension VehiclePage {
 
     private func garageScene(_ car: CarState) -> some View {
         ZStack(alignment: .topLeading) {
-            garageBackdrop
+            Color.clear
             // 玻璃展柜右侧和车尾后面玻璃补反光：斜向光带+
             // 顶部灯带倒影，压在背景上、车模下，不洗车身
             do {
                 garageGlassReflection
-                    .offset(x: 28, y: 36)
                     .frame(maxWidth: .infinity)
                     .frame(height: garageSceneHeight)
                     .allowsHitTesting(false)
@@ -2234,21 +2240,25 @@ extension VehiclePage {
     }
 
     private var garageBackdrop: some View {
-        // 真车库场景图铺满（墙面涂鸦/工具柜/反光地面），
-        // 数据面板与按钮浮在上面；图缺失时回退深色底
-        Color(red: 0.06, green: 0.07, blue: 0.10)
-        .frame(maxWidth: .infinity)
-        .frame(height: garageSceneHeight)
-        .overlay {
-            if let img = GarageBgImage.image(at: 3) {
-                Image(uiImage: img)
-                    .resizable().scaledToFill()
-                    // 玻璃盒整体往右下挪，顶部灯光避开
-                    // 左上信息区，不再和数据面板重合
-                    .offset(x: garagePlacement.bgShift, y: 36)
+        // 展柜背景铺满整个上半部分（标题+场景整块），
+        // 信息全叠加在背景上；图放大铺满不留左边/顶部
+        // 空白条，玻璃盒仍偏右下、灯光避开左上信息区。
+        // 图缺失时回退深色底
+        GeometryReader { geo in
+            Color(red: 0.06, green: 0.07, blue: 0.10)
+            .overlay {
+                if let img = GarageBgImage.image(at: 3) {
+                    Image(uiImage: img)
+                        .resizable().scaledToFill()
+                        .frame(width: geo.size.width * 1.22,
+                               height: geo.size.height * 1.22)
+                        .offset(x: geo.size.width * 0.06,
+                                y: geo.size.height * 0.05)
+                }
             }
+            .frame(width: geo.size.width, height: geo.size.height)
+            .clipped()
         }
-        .clipped()
         .overlay(LinearGradient(
             colors: [Color.black.opacity(0.35), Color.clear,
                      Color.black.opacity(0.25)],
@@ -2315,7 +2325,7 @@ extension VehiclePage {
                 .lineLimit(1).minimumScaleFactor(0.85)
         }
         .padding(12)
-        .background(Color.black.opacity(0.65),
+        .background(Color.black.opacity(0.45),
                     in: RoundedRectangle(cornerRadius: 4))
         .overlay(alignment: .top) {
             Rectangle().fill(Color.white.opacity(0.55)).frame(height: 1.5)
@@ -6240,6 +6250,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.6.3", "2027-01-02", "自测版：车库主页背景铺满整个上半部分，标题、数据、按钮和车模全叠加在展柜背景上，左边和顶部不再空着黑底，也没有中间一条带背景的感觉。待实机确认：上半部分背景连成一片、信息叠加看得清、车还在盒子里。"),
         ("v1.6.2", "2027-01-02", "自测版：车库展柜小组件中号和大号的车图区换成真实玻璃展柜背景图，车停在透明盒子里的展台上，不再是代码画的框。大号胎压改四轮全显示，前左、前右、后左、后右各一个数，不再只显示一个平均值。车库主页玻璃盒往右下挪，顶部灯光避开左上信息区。待实机确认：中大号车在盒子里融合、胎压四轮数对、主页灯光不压信息区。"),
         ("v1.6.1", "2027-01-02", "自测版：新增车库展柜风格小组件，小号、中号、大号都有。在桌面长按添加小组件，选「W控车·车库展柜」。小号是续航大数字加黄色电量，下面锁车、空调两个快捷；中号左边续航电量、右边玻璃展柜车图，下面车门、后备箱、寻车、空调四个快捷；大号上面展柜车图，下面续航、电量、车内温度、总里程、胎压和四个快捷。数据和控车与原小组件同一套，原小组件不变。待实机确认：小中大排版不挤、按钮能控车、状态颜色对。"),
         ("v1.6.0", "2027-01-02", "从 v1.5.88 到 v1.6.0 一次合并更新。新增车库主页（玻璃展柜）：主页多一种样式可选，升级后默认还是原来的大数字主页，不会自己换掉，想试的点主页右上样式按钮切到车库。车库里续航、电量、温度、总里程都是真数据，快捷按钮照常控车；下面一排是车身涂装，S5 和 T5 各用各的车图，最后一张自定义可以选相册图当涂装；车模可以自己挪——单指转角度、双指捏大小、双指拖位置，挪好长按锁定，下次打开还是这样。行程加了速度和电量曲线（按住拖看某一时刻，旧行程没记电量的如实提示不编造）和今日/本周/本月/总里程统计。充电页加附近充电站整行入口，点一下跳高德搜；充电上限改成小胶囊不挡百分比，演示点选只改本地、真车才发指令。操作按钮切换锁车可开提速（默认关，开启前有说明）。靠近雷达是走远提醒和补位实验：新装默认自动解锁关、远离自动上锁关，官方蓝牙钥匙是主力，雷达不保证每次成功，想试走远提醒的再自己开。激活码到期前 3 天内每天第一次打开会提醒续期。大数字主页车图裁尾修好，旧裁尾图自动作废回默认完整车图，想用自定义车图的在车库或 3D 页重新保存一次。界面数字滚动、按键机械音等细节也一并带上。"),
