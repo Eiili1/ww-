@@ -1733,57 +1733,46 @@ struct GarageWidgetView: View {
         }
     }
 
-    /// 完整玻璃盒（v1.7.5 照 Gemini 图）：盒体整图等比
-    /// 完整显示不裁边，车居中停在盒内台面上；左右侧面
-    /// 玻璃各映一层翻转淡车影（左浓右淡、虚化压暗），
-    /// 像真玻璃倒影，不抢主车。
+    /// 真车抠图整图背景（v1.8.4）：S5/T5 真车缩小
+    /// 合成进空玻璃展柜，整车在发光车位线内、轮底
+    /// 接触阴影，一体烘焙 560x270；整图等比显示不
+    /// 裁盒边，四边羽化融进底色，数据/按钮图上叠加。
     private var showCase: some View {
         GeometryReader { geo in
             let w = geo.size.width, h = geo.size.height
-            let boxW = min(w, h * 1.588), boxH = boxW / 1.588
-            let ox = (w - boxW) / 2, oy = (h - boxH) / 2
-            let car = CustomCarImage.load(isT5: Prefs.isT5)
-                ?? (Prefs.isT5 ? CarT5Image.front45
-                    : CarFront45Image.front45Dark)
+            let ratio: CGFloat = 560.0 / 270.0
+            let boxW = min(w, h * ratio), boxH = boxW / ratio
             ZStack {
-                if let bgImg = GarageCaseImage.image {
+                if let bgImg = Prefs.isT5
+                    ? GarageCaseImage.t5 : GarageCaseImage.s5 {
                     Image(uiImage: bgImg).resizable().scaledToFit()
                         .frame(width: boxW, height: boxH)
+                        .mask(featherMask)
                         .position(x: w / 2, y: h / 2)
-                }
-                if let img = car {
-                    // 左侧玻璃倒影
-                    Image(uiImage: img).resizable().scaledToFit()
-                        .frame(width: boxW * 0.36, height: boxH * 0.52)
-                        .scaleEffect(x: -1, y: 1)
-                        .opacity(0.17).blur(radius: 1.6)
-                        .saturation(0.55).brightness(-0.12)
-                        .position(x: ox + boxW * 0.17,
-                                  y: oy + boxH * 0.60)
-                    // 右侧玻璃倒影（更淡）
-                    Image(uiImage: img).resizable().scaledToFit()
-                        .frame(width: boxW * 0.32, height: boxH * 0.48)
-                        .scaleEffect(x: -1, y: 1)
-                        .opacity(0.12).blur(radius: 1.8)
-                        .saturation(0.55).brightness(-0.15)
-                        .position(x: ox + boxW * 0.87,
-                                  y: oy + boxH * 0.60)
-                    // 车底淡影贴轮底
-                    Ellipse().fill(Color.black.opacity(0.55))
-                        .frame(width: boxW * 0.58, height: boxH * 0.09)
-                        .blur(radius: 5)
-                        .position(x: ox + boxW * 0.53,
-                                  y: oy + boxH * 0.80)
-                    // 主车居中
-                    Image(uiImage: img).resizable().scaledToFit()
-                        .frame(width: boxW * 0.66, height: boxH * 0.72)
-                        .position(x: ox + boxW * 0.53,
-                                  y: oy + boxH * 0.58)
                 }
             }
             .frame(width: w, height: h)
             .clipped()
         }
+    }
+
+    /// 四边羽化蒙版：横竖渐变相乘，盒图边缘渐隐
+    /// 融进小组件底色，不露矩形硬边
+    private var featherMask: some View {
+        ZStack {
+            LinearGradient(
+                stops: [.init(color: .clear, location: 0),
+                        .init(color: .white, location: 0.07),
+                        .init(color: .white, location: 0.93),
+                        .init(color: .clear, location: 1)],
+                startPoint: .leading, endPoint: .trailing)
+            LinearGradient(
+                stops: [.init(color: .clear, location: 0),
+                        .init(color: .white, location: 0.12),
+                        .init(color: .white, location: 0.88),
+                        .init(color: .clear, location: 1)],
+                startPoint: .top, endPoint: .bottom)
+        }.compositingGroup().luminanceToAlpha()
     }
 
     /// 小号胶囊快捷（锁车/空调）：图标+文字，状态色表状态
