@@ -1715,9 +1715,14 @@ struct GarageWidgetView: View {
     }
 
     /// 玻璃展柜：真实展柜背景图裁切（盒体+展台发光框），
-    /// 车图落在盒内展台上，底部整车淡影贴轮底。
+    /// 车图放大落在盒内展台上，底部整车淡影贴轮底。
+    /// v1.7.3：羽化改 alpha 蒙版真渐隐（旧版往固定底色
+    /// 渐变的叠层与小组件实际底色对不上，仍露硬边矩形），
+    /// 四边透明度渐隐融进小组件背景，不再是贴上去的图块。
     private var showCase: some View {
         GeometryReader { geo in
+            let fx = min(38 / max(geo.size.width, 1), 0.28)
+            let fy = min(30 / max(geo.size.height, 1), 0.34)
             ZStack {
                 if let bgImg = GarageCaseImage.image {
                     Image(uiImage: bgImg).resizable()
@@ -1729,44 +1734,39 @@ struct GarageWidgetView: View {
                     Color(red: 0.08, green: 0.08, blue: 0.09)
                 }
                 Ellipse().fill(Color.black.opacity(0.55))
-                    .frame(width: geo.size.width * 0.72,
-                           height: geo.size.height * 0.10)
+                    .frame(width: geo.size.width * 0.86,
+                           height: geo.size.height * 0.12)
                     .blur(radius: 6)
                     .position(x: geo.size.width * 0.52,
-                              y: geo.size.height * 0.80)
+                              y: geo.size.height * 0.84)
                 if let img = CustomCarImage.load(isT5: Prefs.isT5)
                     ?? (Prefs.isT5 ? CarT5Image.front45
                         : CarFront45Image.front45Dark) {
                     Image(uiImage: img).resizable().scaledToFit()
-                        .frame(width: geo.size.width * 0.80,
-                               height: geo.size.height * 0.62)
+                        .frame(width: geo.size.width * 1.02,
+                               height: geo.size.height * 0.94)
                         .position(x: geo.size.width * 0.52,
-                                  y: geo.size.height * 0.58)
+                                  y: geo.size.height * 0.56)
                 }
             }
+            .frame(width: geo.size.width, height: geo.size.height)
+            // 双向 alpha 羽化蒙版：横竖各一层，透明度相乘，
+            // 四边和四角都渐隐，与底色无关、真融合。
+            .mask(
+                LinearGradient(
+                    stops: [.init(color: .clear, location: 0),
+                            .init(color: .black, location: fx),
+                            .init(color: .black, location: 1 - fx),
+                            .init(color: .clear, location: 1)],
+                    startPoint: .leading, endPoint: .trailing))
+            .mask(
+                LinearGradient(
+                    stops: [.init(color: .clear, location: 0),
+                            .init(color: .black, location: fy),
+                            .init(color: .black, location: 1 - fy),
+                            .init(color: .clear, location: 1)],
+                    startPoint: .top, endPoint: .bottom))
         }
-        // 边缘羽化：四边渐隐进小组件底色，不要硬框/描边，
-        // 展柜像融进背景而不是被框住贴上去。
-        .overlay(
-            VStack(spacing: 0) {
-                LinearGradient(colors: [bg, bg.opacity(0)],
-                               startPoint: .top, endPoint: .bottom)
-                    .frame(height: 30)
-                Spacer(minLength: 0)
-                LinearGradient(colors: [bg.opacity(0), bg],
-                               startPoint: .top, endPoint: .bottom)
-                    .frame(height: 34)
-            }.allowsHitTesting(false))
-        .overlay(
-            HStack(spacing: 0) {
-                LinearGradient(colors: [bg, bg.opacity(0)],
-                               startPoint: .leading, endPoint: .trailing)
-                    .frame(width: 30)
-                Spacer(minLength: 0)
-                LinearGradient(colors: [bg.opacity(0), bg],
-                               startPoint: .leading, endPoint: .trailing)
-                    .frame(width: 30)
-            }.allowsHitTesting(false))
     }
 
     /// 小号胶囊快捷（锁车/空调）：图标+文字，状态色表状态
@@ -1894,7 +1894,7 @@ struct GarageWidgetView: View {
     // MARK: 中号（左数据，右展柜车图+四快捷）
 
     private var medium: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 5) {
                 Text("剩余续航")
                     .font(.system(size: 11, weight: .medium))
@@ -1904,13 +1904,13 @@ struct GarageWidgetView: View {
                 Spacer(minLength: 0)
                 lockStatus
             }
-            .frame(width: 118, alignment: .leading)
-            VStack(spacing: 5) {
+            .frame(width: 112, alignment: .leading)
+            VStack(spacing: 2) {
                 showCase.frame(maxHeight: .infinity)
                 if ready { fourButtons } else { notReady }
             }
         }
-        .padding(13)
+        .padding(.horizontal, 12).padding(.vertical, 10)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
