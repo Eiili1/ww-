@@ -2601,8 +2601,8 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     /// 同一相机几何（地平线40%、车位居中、轮底约76%），
     /// 不读旧锁定视角。进车库页、切背景、点复位、双击都走这里。
     private func applyGarageDefaultView(bg: Int) {
-        // 固定构图（v1.5.174）：前景停车线已去掉，车停地面
-        // 光池中心；玻璃盒车收回盒内，不再跑出前沿。
+        // 固定构图（v1.5.175）：三场景背景重新生成干净图，
+        // 地面无停车线，车停光池中心；玻璃盒车盒内居中。
         // 位置偏移在 ContentView.garagePlacement 逐场景配对上移
         switch ((bg % 4) + 4) % 4 {
         case 1: // 日式停车场：无停车线，停地面光池中心
