@@ -1578,7 +1578,7 @@ struct VehiclePage: View {
             HStack(spacing: 6) {
                 Image(systemName: icon).font(.caption)
                     .foregroundColor(Theme.mint)
-                Text(label).font(.subheadline).foregroundColor(Theme.ink3)
+                Text(label).font(.system(size: 15, weight: .medium)).foregroundColor(Theme.ink3)
             }
             Text(value)
                 .font(.system(size: 26, weight: .semibold, design: .rounded))
@@ -1877,7 +1877,7 @@ extension VehiclePage {
                 if let car = state.car {
                     // 两场景背景整块铺到状态栏顶，不留黑条：
                     // 标题、数据、按钮、车模全叠加在背景上
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
                         garageHeader.padding(.horizontal, 16)
                             .padding(.top, geo.safeAreaInsets.top)
                         garageScene(car)
@@ -1983,7 +1983,7 @@ extension VehiclePage {
         if garageBgNorm == 4 {
             // 模型展柜：车停右侧圆转台上，略小一点整车
             // 落在转台内；手动调整在此基础上挪，长按锁定
-            return (36, 128, 0.12, 0.48, 0,
+            return (36, 74, 0.205, 0.48, 0,  // 车/转台上抬，分类按钮不挡转台
                     Color(red: 1.0, green: 0.88, blue: 0.72))
         }
         // 玻璃展柜：发光框保留，车盒内居中，
@@ -2165,7 +2165,7 @@ extension VehiclePage {
                     .accessibilityLabel("进 3D 车模页")
                 }
             }
-            .padding(.horizontal, 14).padding(.top, 22)
+            .padding(.horizontal, 14).padding(.top, 4)  // 数据卡上移贴标题，右锁徽标与左卡同顶平行
             .zIndex(3)
             // 分类行贴场景底部（参考图比例），完整露出可点，
             // 层级在车模之上不被场景挡
@@ -2277,6 +2277,8 @@ extension VehiclePage {
                             .resizable().scaledToFill()
                             .frame(width: geo.size.width,
                                    height: geo.size.height)
+                            .scaleEffect(1.07)
+                            .offset(y: -26)  // 顶灯带推出画面取消，转台上抬避开分类钮
                             .clipped()
                     }
                 }
@@ -2286,7 +2288,7 @@ extension VehiclePage {
         // 只压一点上下沿让标题和分类行看得清，
         // 顶部不做黑条，背景灯光露到边
         .overlay(LinearGradient(
-            colors: [Color.black.opacity(0.28), Color.clear,
+            colors: [Color.black.opacity(0.42), Color.black.opacity(0.10),
                      Color.clear, Color.black.opacity(0.22)],
             startPoint: .top, endPoint: .bottom))
     }
@@ -2341,14 +2343,14 @@ extension VehiclePage {
     }
 
     private func garageDataPanel(_ car: CarState) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 4) {
             Text(garageModelName)
                 .font(.system(size: 19, weight: .black)).italic()
                 .foregroundColor(.white)
                 .lineLimit(1).minimumScaleFactor(0.8)
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(intText(car.rangeKm))
-                    .font(.system(size: 44, weight: .black)).italic()
+                    .font(.system(size: 38, weight: .black)).italic()
                     .tracking(-1)
                     .scaleEffect(x: 0.82, anchor: .leading)
                     .foregroundColor(.white)
@@ -2393,7 +2395,7 @@ extension VehiclePage {
                 .foregroundColor(.white.opacity(0.5))
                 .lineLimit(1).minimumScaleFactor(0.85)
         }
-        .padding(12)
+        .padding(10)
         .background(Color.black.opacity(garageBgNorm == 4 ? 0.45 : 0.65),
                     in: RoundedRectangle(cornerRadius: 4))
         .overlay(alignment: .top) {
@@ -2412,7 +2414,7 @@ extension VehiclePage {
                 .scaleEffect(x: 0.85, anchor: .trailing)
                 .foregroundColor(.white)
         }
-        .frame(width: 128)
+        .frame(width: 118)
     }
 
     private var garageModelName: String {
@@ -6359,6 +6361,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.7.2", "2027-01-02", "自测版：胎压页引导线画直——横线在 kPa 和正常状态之间、斜线一笔直达轮位圆点，不再歪歪扭扭穿文字，数字换干净字体，卡片收高不留大片空白。模型展柜转台上抬，分类按钮不挡转台；数据卡缩小上移贴车库标题、不再压红色饮料柜，右侧已上锁和左卡同顶平行；顶部灯带推出画面取消。待实机确认：引导线直、转台完整露出、数据卡不压柜子。"),
         ("v1.7.1", "2027-01-02", "自测版：空调风量查过了，云端空调指令只有温度、没有风量档位，车况也不上报风量，所以空调页加了一行说明，风量由车机自动调节、远程只能调温度，不摆假档位按钮。哨兵状态加到车库主页数据面板（只显示开关，云端没有核实过的远程开关指令）。充电页加需求功率和充电电压一行，都是云端真数据，没上报显示 --，演示时标演示不编数。待实机确认：三处显示对、充电页一屏不溢出。"),
         ("v1.7.0", "2027-01-02", "自测版：胎压页照参考图重做，中间俯视车、四角大数字胎压，分隔线斜线引导连到轮位圆点，下面绿点正常、异常变红。云端没有胎温数据，那一行显示 kPa，不编温度。待实机确认：引导线对准四轮、深浅色都看得清。"),
         ("v1.6.9", "2027-01-02", "自测版：玻璃展柜严格回 v1.6.0 图样子，盒子完整居中、左侧不空、不放大不偏移；模型展柜换正面视角背景，水泥墙正对画面，饮料柜沙发在左下，圆转台整圈在画面内不斜切，车停转台上慢慢转。分类行「外观内饰」改「胎压」入口，右侧下载钮换 3D 钮点进车模页。整页上移，底部涂装卡不与悬浮导航重叠；两场景背景铺到状态栏顶，不留黑条。待实机确认：玻璃左侧无空边、模型转台完整、胎压和 3D 入口对、底部不压导航。"),
@@ -6737,7 +6740,7 @@ struct TireDetailPage: View {
                 GeometryReader { geo in
                     let w = geo.size.width
                     let h = geo.size.height
-                    let carH = min(h - 170, w * 1.05)
+                    let carH = min(h - 90, w * 1.02)
                     let carW = carH * 0.47
                     let blockW: CGFloat = 104
                     let frontY = h / 2 - carH * 0.30
@@ -6747,15 +6750,19 @@ struct TireDetailPage: View {
                         ForEach(0..<4, id: \.self) { i in
                             let left = i % 2 == 0
                             let y = i < 2 ? frontY : rearY
-                            let wheel = CGPoint(x: w / 2 + (left ? -carW * 0.46 : carW * 0.46), y: y)
-                            let lineY = y + 52
-                            let innerX = left ? blockW + 6 : w - blockW - 6
+                            // 直线引导：横线在 kPa 与状态之间，
+                            // 斜线一笔直达轮位圆点，不穿文字
+                            let wheel = CGPoint(x: w / 2 + (left ? -carW * 0.44 : carW * 0.44),
+                                                y: y + (i < 2 ? 6 : -6))
+                            let lineY = y + 40
+                            let innerX = left ? blockW + 2 : w - blockW - 2
                             Path { p in
-                                p.move(to: CGPoint(x: left ? 4 : w - 4, y: lineY))
+                                p.move(to: CGPoint(x: left ? 2 : w - 2, y: lineY))
                                 p.addLine(to: CGPoint(x: innerX, y: lineY))
                                 p.addLine(to: wheel)
                             }
-                            .stroke(Theme.ink3.opacity(0.45), lineWidth: 1)
+                            .stroke(Theme.ink3.opacity(0.5),
+                                    style: StrokeStyle(lineWidth: 1, lineCap: .round, lineJoin: .round))
                             Circle().fill(Theme.ink3.opacity(0.7))
                                 .frame(width: 6, height: 6)
                                 .position(wheel)
@@ -6778,7 +6785,9 @@ struct TireDetailPage: View {
                 .padding(14)
                 .background(RoundedRectangle(cornerRadius: 24)
                     .fill(Theme.cardSolid))
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .frame(maxWidth: .infinity)
+                .frame(height: min(UIScreen.main.bounds.height * 0.66,
+                                   UIScreen.main.bounds.width * 1.62))
                 Text("胎压为车辆上报值，冷胎参考 2.3–2.5 bar，以车门框标签为准。")
                     .font(.footnote).foregroundColor(Theme.ink3)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -6803,12 +6812,13 @@ struct TireDetailPage: View {
             Text(label).font(.subheadline).foregroundColor(Theme.ink3)
             HStack(alignment: .firstTextBaseline, spacing: 3) {
                 Text(tireBar(kpa))
-                    .font(.system(size: 30, weight: .bold, design: .rounded))
+                    .font(.system(size: 32, weight: .semibold)).monospacedDigit()
                     .foregroundColor(warn ? Theme.socLow : Theme.ink)
                 Text("bar").font(.subheadline).foregroundColor(Theme.ink3)
             }
-            Text(tireKpa(kpa)).font(.subheadline).foregroundColor(Theme.ink3)
-            Spacer().frame(height: 26)
+            Text(tireKpa(kpa)).font(.system(size: 15)).monospacedDigit()
+                .foregroundColor(Theme.ink3)
+            Spacer().frame(height: 22)
             HStack(spacing: 6) {
                 Circle()
                     .fill(kpa == nil ? Theme.ink3 : (warn ? Theme.socLow : Color.green))
