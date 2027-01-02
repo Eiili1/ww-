@@ -2852,9 +2852,9 @@ extension VehiclePage {
             clearToken: 0, saveToken: garageSaveToken,
             partsOpen: parts, panelExpanded: false, homeFraming: true, garageFraming: true,
             resetToken: garageResetToken, garageBgIndex: garageBgNorm,
-            garageEditMode: garageEditMode,
             garageOffsetX: Double(garageCarOffset.width),
-            garageOffsetY: Double(garageCarOffset.height))
+            garageOffsetY: Double(garageCarOffset.height),
+            garageEditMode: garageEditMode)
     }
 }
 
@@ -6469,6 +6469,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.8.8", "2027-01-02", "自测版：修编译参数顺序——车库场景配置里位置偏移参数排到编辑模式前面，与定义顺序一致，其余功能不变。含 v1.8.7 编辑模式才可调、长按锁定后不可调。待打包实机确认。"),
         ("v1.8.7", "2027-01-02", "自测版：车库车模改成编辑模式才可调——平时单指滑、双指捏/拖都不会再把车模角度大小位置弄乱。右上已上锁下面新增状态胶囊常显：已锁定显示绿锁、点它解锁进编辑，编辑中黄底加场景黄虚线框、单指转角度双指捏大小拖位置，调好长按锁定就自动退出编辑并记住；没长按就点状态胶囊完成，会放弃这次调整回到锁定样子。没锁过的场景显示未锁定、点此编辑。切场景自动退出编辑，模型展柜转台在编辑时暂停方便对角度、锁定后照常慢转。待实机确认：平时滑车模不动、进编辑能调、长按后胶囊变已锁定且再滑不动。"),
         ("v1.8.6", "2027-01-02", "自测版：模型展柜右上已上锁和圆钮整列往下挪，与左边资料卡对齐，不再挡墙面灯带；车底阴影变浅，不压圆台灯光；模型页图片区再拉长，下面整块按钮往下挪，底部空白收掉。含 v1.8.5 玻璃页资料卡更透、总里程对齐、图片区拉长。待实机确认：灯带完整露出、左右对齐、阴影够浅车不飘、底部不挤导航。"),
         ("v1.8.5", "2027-01-02", "自测版：玻璃展柜资料卡再透一截，背景透出来更多；总里程、车内温度、哨兵模式几行标签和数值上下对齐；玻璃页图片区拉长，分类和下面整块按钮往下挪，底部空白收掉。模型展柜不变。待实机确认：卡够透字看得清、几行对齐、底部不挤导航。"),
