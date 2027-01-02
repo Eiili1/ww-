@@ -1146,7 +1146,7 @@ struct VehiclePage: View {
                         .font(.body.weight(.semibold))
                         .foregroundColor(.white)
                         .frame(maxWidth: .infinity).padding(.vertical, 10)
-                        .background(Color.white.opacity(0.16),
+                        .background(Color.white.opacity(0.24),
                                     in: RoundedRectangle(cornerRadius: 10))
                 }
             }
@@ -1925,7 +1925,7 @@ extension VehiclePage {
                 Image(systemName: "rectangle.grid.2x2")
                     .font(.system(size: 15, weight: .semibold))
                     .frame(width: 36, height: 36)
-                    .background(Color.white.opacity(0.10), in: Circle())
+                    .background(Color.white.opacity(0.16), in: Circle())
                     .foregroundColor(.white)
             }
             .accessibilityLabel("切换主页风格")
@@ -1958,23 +1958,20 @@ extension VehiclePage {
     private var garagePlacement: (carX: CGFloat, carY: CGFloat,
                                   shadowBottom: CGFloat, shadowW: CGFloat,
                                   bgShift: CGFloat, tint: Color) {
-        // 固定构图（v1.5.176）：日式停车场场景删掉，只剩
-        // 红鸟/改装车间/玻璃展柜三张（旧序号 1 作废回红鸟，
-        // 车间/展柜序号不变，老选择不串位）。地面无停车线，
-        // 车停光池中心；玻璃盒车上移收小，左后轮不压发光线。
+        // 固定构图（v1.5.177）：照效果图对齐。阴影宽度按
+        // 车宽走（旧值只有车宽一半，地面看着没影）；车间车
+        // 真竖向后影宽收窄但仍压满车底；玻璃盒居中不压线。
         switch ((garageBgIndex % 4) + 4) % 4 {
-        case 2: // 改装车间：车竖向停放（车头朝外），居中
-                // 光池，阴影跟着收窄贴轮线
-            return (6, 58, 0.272, 0.34, 0,
+        case 2: // 改装车间：车真竖向（车头朝外略带侧面，
+                // 车身往场景深处走），居中过道光池
+            return (14, 62, 0.252, 0.58, 0,
                     Color(red: 1.0, green: 0.62, blue: 0.38))
-        case 3: // 玻璃展柜：发光框保留，车盒内居中
-                // （上一版左后轮压着展台发光线，这版车再
-                // 上移 8、略缩小，阴影跟着上移贴轮线，
-                // 四个轮子都在发光框内不压线）
-            return (0, 46, 0.328, 0.44, 0,
+        case 3: // 玻璃展柜：发光框保留，车盒内居中收小，
+                // 四轮离发光线都留边，影宽压满车底
+            return (0, 40, 0.345, 0.62, 0,
                     Color(red: 0.75, green: 0.85, blue: 1.0))
         default: // 红鸟车库：新背景无停车线，车停光池中心
-            return (-2, 58, 0.280, 0.48, 0,
+            return (-2, 58, 0.280, 0.66, 0,
                     Color(red: 1.0, green: 0.35, blue: 0.38))
         }
     }
@@ -2005,11 +2002,11 @@ extension VehiclePage {
                                height: 48)
                         .blur(radius: 14)
                         .offset(y: 13)
-                    Ellipse().fill(Color.black.opacity(0.52))
+                    Ellipse().fill(Color.black.opacity(0.62))
                         .frame(width: UIScreen.main.bounds.width
                                * garagePlacement.shadowW, height: 36)
                         .blur(radius: 10)
-                    Ellipse().fill(Color.black.opacity(0.58))
+                    Ellipse().fill(Color.black.opacity(0.68))
                         .frame(width: UIScreen.main.bounds.width
                                * garagePlacement.shadowW * 0.82,
                                height: 22)
@@ -2017,11 +2014,11 @@ extension VehiclePage {
                         .offset(y: -2)
                     // 车子底部实影芯：紧贴车底一整片压实，
                     // 车压在地面上不飘（整车一片，不做轮胎印）
-                    Ellipse().fill(Color.black.opacity(0.62))
+                    Ellipse().fill(Color.black.opacity(0.80))
                         .frame(width: UIScreen.main.bounds.width
-                               * garagePlacement.shadowW * 0.72,
-                               height: 17)
-                        .blur(radius: 5)
+                               * garagePlacement.shadowW * 0.80,
+                               height: 20)
+                        .blur(radius: 3)
                         .offset(y: 3)
                     // 侧面+后面影子：车身两侧和车尾后方各漫一层，
                     // 地面影子不再只有车底一小片
@@ -2154,7 +2151,7 @@ extension VehiclePage {
                     colors: [Color.white.opacity(0.16),
                              Color.white.opacity(0.03)],
                     startPoint: .topLeading, endPoint: .bottomTrailing))
-                .blur(radius: 7)
+                .blur(radius: 4)
                 // 右侧玻璃：斜光带（更亮一点，侧面受光）
                 Path { p in
                     p.move(to: CGPoint(x: w * 0.80, y: h * 0.29))
@@ -2164,10 +2161,10 @@ extension VehiclePage {
                     p.closeSubpath()
                 }
                 .fill(LinearGradient(
-                    colors: [Color.white.opacity(0.20),
+                    colors: [Color.white.opacity(0.30),
                              Color.white.opacity(0.04)],
                     startPoint: .topLeading, endPoint: .bottomTrailing))
-                .blur(radius: 7)
+                .blur(radius: 4)
                 // 右侧玻璃第二道窄反光，和主光带错开
                 Path { p in
                     p.move(to: CGPoint(x: w * 0.93, y: h * 0.30))
@@ -2187,7 +2184,7 @@ extension VehiclePage {
                     p.closeSubpath()
                 }
                 .fill(LinearGradient(
-                    colors: [Color.white.opacity(0.14),
+                    colors: [Color.white.opacity(0.20),
                              Color.white.opacity(0.02)],
                     startPoint: .top, endPoint: .bottom))
                 .blur(radius: 6)
@@ -6215,6 +6212,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.5.177", "2027-01-02", "车库照效果图改好：车间车真竖向、车底实阴影。问题：改装车间说好竖向停，车还是横着的；所有场景车子底部都看不到阴影，车像飘在地面上；玻璃盒车位置和玻璃反光也不对。根源查清了：车间车头朝向角度写反了，写的是纯侧面角度，所以怎么调都是横停；地面阴影宽度只有车宽的一半，又被柔边化没了。改法：车间车头转到朝外略带侧面，车身往车间深处竖着停，居中过道；地面阴影按车宽压满一整片实影，紧贴车底；玻璃盒车再收小居中，四轮离发光线留边，右侧和车尾玻璃反光加深。进包前已出合成预览自查构图。固定构图不变，车库页仍不能手动调。待实机确认：车间车竖向、车底阴影压得住、玻璃盒居中不压线、玻璃反光看得见。"),
         ("v1.5.176", "2027-01-02", "玻璃盒左后轮不压线、玻璃补反光，日式停车场删掉。问题：玻璃展柜里左后轮压着展台发光线，右侧和车尾后面的玻璃一片死黑、没有反光，看着不像玻璃；日式停车场场景不要了。改法：展柜车再上移一点、略缩小，阴影跟着上移贴轮线，四个轮子都在发光框内不压线；右侧玻璃和车尾后方玻璃各补一道斜向反光，顶部再映一条天花灯带。车库背景删掉日式停车场，只剩红鸟车库、改装车间、玻璃展柜三张轮换，原来选的是日式停车场的自动回红鸟，选车间/展柜的不受影响；改装车间车改竖向停放，车头朝外略带侧面，居中停在光池里，阴影跟着收窄；车子底部再压一层整车实影，贴地不飘。固定构图不变，车库页仍不能手动调。待实机确认：左后轮离开发光线、右侧和车尾玻璃反光自然不假、背景只剩三张、改装车间车竖向停放顺眼、车底阴影压得住。"),
         ("v1.5.175", "2027-01-02", "车库背景重新生成干净图、玻璃盒车居中。问题：上一版把停车线涂抹擦掉，地面留下一片糊痕，看着太粗糙；玻璃盒里车位置也不对，偏右偏前贴着盒子前沿。改法：红鸟、日式停车场、改装车间三张背景整张重新生成，地面天生没有停车线、没有涂抹痕迹，红鸟眼睛、黄色缴费机、楼梯工具墙都还在，车停地面光池中心、整车淡淡黑影不变；玻璃展柜背景原样保留，车左移回正、上移一点，调到盒内左右和深度都居中，完整落在展台发光框里。固定构图不变，车库页仍不能手动调。待实机确认：三场景地面干净无糊痕、玻璃盒车居中。"),
         ("v1.5.174", "2027-01-02", "车库停车线去掉、玻璃盒车收回盒内。问题：四个场景地上的停车线框怎么对都别扭，车停进去总像压线；玻璃展柜上一版车前移过头，前轮跑出盒子前沿；总里程标签还换行。改法：红鸟、日式停车场、改装车间三张背景前景停车线全部擦掉，只剩干净地面，车停在地面光池中心、整车淡淡黑影不变；玻璃展柜保留完整玻璃盒和展台发光框，车往回收、略缩小，完整落在盒内；总里程标签单行显示。固定构图不变，车库页仍不能手动调。待实机确认：三场景地面无停车线不留痕、玻璃盒车完整在盒内、总里程单行。"),
