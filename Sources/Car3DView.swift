@@ -1772,7 +1772,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         }
         // 整车接触阴影跟着车走：车库页和页面整车淡淡黑影
         // 叠出落地感，不做轮胎印小团；离页恢复原接触阴影
-        shadowNode.opacity = on ? 0.9 : 1
+        shadowNode.opacity = 1
         lastLightEnv = -999 // 环境图走3D页同一光影档
     }
 
@@ -2610,7 +2610,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         case 2: // 改装车间：停进工位白线框内，离前线留边
             yaw = Float.pi - 0.40; pitch = 0.16; distance = 10.4
         case 3: // 玻璃展柜（完整玻璃盒）：完整落在盒内发光框里
-            yaw = Float.pi - 0.40; pitch = 0.14; distance = 11.6
+            yaw = Float.pi - 0.40; pitch = 0.14; distance = 10.9
         default: // 红鸟车库：停进黄色车位框，前轮收回框内
             yaw = Float.pi - 0.40; pitch = 0.16; distance = 11.2
         }

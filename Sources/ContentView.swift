@@ -1969,9 +1969,9 @@ extension VehiclePage {
         case 2: // 改装车间：工位白线框宽，车上移离前线留边
             return (6, 60, 0.276, 0.52, 0,
                     Color(red: 1.0, green: 0.62, blue: 0.38))
-        case 3: // 玻璃展柜：完整玻璃盒，车右移上移，
-                // 完整落在盒内展台发光框里不压前线
-            return (12, 48, 0.322, 0.45, 0,
+        case 3: // 玻璃展柜：完整玻璃盒，车前移（往盒子前沿挪，
+                // 不再靠后贴后壁），完整落在盒内展台发光框里
+            return (12, 82, 0.268, 0.48, 0,
                     Color(red: 0.75, green: 0.85, blue: 1.0))
         default: // 红鸟车库：黄色车位框，车右移上移，
                  // 前轮收回框内、车头不越左侧黄线
@@ -1992,22 +1992,44 @@ extension VehiclePage {
                     // 渐隐，不做轮胎印小团。最下层是向下漫开的
                     // 倒影晕，中层整车宽黑影，内层车底暗芯，
                     // 三层叠出淡淡一整片，边缘化进地面
-                    Ellipse().fill(Color.black.opacity(0.16))
+                    Ellipse().fill(Color.black.opacity(0.30))
                         .frame(width: UIScreen.main.bounds.width
                                * garagePlacement.shadowW * 1.04,
                                height: 48)
                         .blur(radius: 14)
                         .offset(y: 13)
-                    Ellipse().fill(Color.black.opacity(0.34))
+                    Ellipse().fill(Color.black.opacity(0.52))
                         .frame(width: UIScreen.main.bounds.width
                                * garagePlacement.shadowW, height: 36)
                         .blur(radius: 10)
-                    Ellipse().fill(Color.black.opacity(0.38))
+                    Ellipse().fill(Color.black.opacity(0.58))
                         .frame(width: UIScreen.main.bounds.width
                                * garagePlacement.shadowW * 0.82,
                                height: 22)
                         .blur(radius: 6)
                         .offset(y: -2)
+                    // 侧面+后面影子：车身两侧和车尾后方各漫一层，
+                    // 地面影子不再只有车底一小片
+                    Ellipse().fill(Color.black.opacity(0.34))
+                        .frame(width: UIScreen.main.bounds.width
+                               * garagePlacement.shadowW * 0.62,
+                               height: 30)
+                        .blur(radius: 12)
+                        .offset(x: -UIScreen.main.bounds.width
+                                * garagePlacement.shadowW * 0.30, y: 4)
+                    Ellipse().fill(Color.black.opacity(0.34))
+                        .frame(width: UIScreen.main.bounds.width
+                               * garagePlacement.shadowW * 0.62,
+                               height: 30)
+                        .blur(radius: 12)
+                        .offset(x: UIScreen.main.bounds.width
+                                * garagePlacement.shadowW * 0.30, y: -4)
+                    Ellipse().fill(Color.black.opacity(0.30))
+                        .frame(width: UIScreen.main.bounds.width
+                               * garagePlacement.shadowW * 0.90,
+                               height: 34)
+                        .blur(radius: 13)
+                        .offset(y: -16)
                 }
                 .scaleEffect(garageDriveIn ? 1 : 0.45, anchor: .center)
                 .opacity(garageDriveIn ? 1 : 0.35)
@@ -2197,6 +2219,8 @@ extension VehiclePage {
             Text(label).font(.caption).foregroundColor(.white.opacity(0.75))
             Spacer(minLength: 0)
             Text(value).font(.system(size: 13, weight: .black)).italic()
+                .lineLimit(1).minimumScaleFactor(0.6)
+                .fixedSize(horizontal: true, vertical: false)
                 .scaleEffect(x: 0.85, anchor: .trailing)
                 .foregroundColor(.white)
         }
@@ -6106,6 +6130,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.5.173", "2027-01-02", "车库展柜车前移、地面影子补齐。问题：玻璃展柜里车太靠后、贴着后壁，侧面和后面没有车子影子；日式停车场车位线方向和车子不一致，车像横停在竖车位里；所有场景地面都看不到车子阴影，车像飘着；总里程数字还会换行。改法：展柜车往前挪到盒子前半段、略放大；停车场背景车位线重画成和车子同方向的横向车位，旧线擦掉；四个场景地面整车黑影加深，车身两侧和车尾后方各补一层影子；总里程单行显示不换行。固定构图不变，车库页仍不能手动调。待实机确认：展柜车位置、侧面后面影子、停车线方向、地面阴影、总里程单行。"),
         ("v1.5.172", "2027-01-02", "车库按停车线框停进框里。问题：上一版四个场景车还是没停进地上的停车线框，轮子压着框的前线、车头还越出侧线，看着像停在框外。改法：照每张背景地上线框的位置逐个对——车再缩小、上移进框内，四个轮子都在框里、离前线留一截边不压线；日式停车场车右移，车头收进左侧白线内；红鸟车右移上移，前轮收回黄色框内；改装车间车上移离工位前线留边；玻璃展柜车右移上移，完整落在盒内发光框里。车头朝向略收、更顺着框的前线。车底整车淡淡黑影跟着轮线一起上移收窄。固定构图不变，车库页仍不能手动调。页面数字全部统一成加粗斜体：续航、百分比、温度、总里程、刷新时间、车型里的数字一个字体。待实机确认：四场景车都在停车线框内、轮子不压线、数字字体统一。"),
         ("v1.5.171", "2027-01-02", "车库回退上一版构图，车放进车位里。问题：1.5.170 越改越丑，四个场景车都没放在车位里面，玻璃展柜的透明盒也变了样、车头出了框。改法：回退 170 的逐场景朝向，车头统一左前四分之三；玻璃展柜改回之前完整玻璃盒的样子，盒体完整入画，车缩小完整停在盒内展台发光框里；其余三个场景车都缩小，分别停进红鸟黄色车位框、日式停车场中间白线车位、改装车间工位白线内，车头车尾不压线。车底整车淡淡黑影跟着缩小。固定构图不变，车库页仍不能手动调。待实机确认：四场景车都在车位/盒内、大小顺眼不贴边。"),
         ("v1.5.170", "2027-01-02", "车库每场景车模单独适配。问题：上一版四场景车模大小位置朝向几乎同一个样子，展柜车太大前轮压出台面前沿、车间车太满贴边、红鸟车头贴左边缘。改法：每个场景单独调——红鸟车略小车头留空；日式停车场车小一号右移进右侧白线车位、车头顺车位斜向；改装车间车缩小右移停工位线内；玻璃展柜车明显缩小上移，完整落在展台发光框内。阴影位置宽度跟着各场景轮线走。固定构图不变，车库页仍不能手动调，切背景自动切到该场景样子。待实机确认：四场景车都在各自车位/展台里、大小位置顺眼不贴边。"),
