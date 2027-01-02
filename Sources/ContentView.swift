@@ -1868,17 +1868,17 @@ struct VehiclePage: View {
 // 没上报改显总里程，不编数。车灯无远程指令不摆假按钮，
 // 右侧竖排换定位真入口；分类「灯光雨刮」无真功能换充电。
 extension VehiclePage {
-    // 车库样式变量（v1.7.9 材质收口）：强调黄 #FFD000，
-    // 数据卡更透 rgba(18,22,28,0.22)+ultraThinMaterial 弱模糊，
-    // 边框白 0.05/0.5pt 弱硬边，字号布局不变，圆角 14/12，
-    // 分类钮减淡（黑 0.18 罩毛玻璃），细边白 0.06/0.5pt
+    // 车库样式变量（v1.8.1 两底图绑定）：强调黄 #FFD000；
+    // 数据卡 rgba(18,22,28,0.10)+thinMaterial 强模糊，
+    // 边框白 0.14/1pt 极细微亮；分类钮白 0.06 轻透填充
+    // +ultraThinMaterial，边框白 0.10/1pt；上锁绿保留
     private var garageYellow: Color { Color(red: 1.0, green: 208.0/255.0, blue: 0.0) }
     private var garagePanelBg: Color {
-        Color(red: 18.0/255.0, green: 22.0/255.0, blue: 28.0/255.0).opacity(0.22)
+        Color(red: 18.0/255.0, green: 22.0/255.0, blue: 28.0/255.0).opacity(0.10)
     }
-    private var garageGlassBorder: Color { Color.white.opacity(0.05) }
-    private var garageCategoryBg: Color { Color.black.opacity(0.18) }
-    private var garageCategoryBorder: Color { Color.white.opacity(0.06) }
+    private var garageGlassBorder: Color { Color.white.opacity(0.14) }
+    private var garageCategoryBg: Color { Color.white.opacity(0.06) }
+    private var garageCategoryBorder: Color { Color.white.opacity(0.10) }
 
     private var garagePage: some View {
         GeometryReader { geo in
@@ -1959,7 +1959,7 @@ extension VehiclePage {
                     .frame(width: 36, height: 36)
                     .background(garageCategoryBg, in: Circle())
                     .background(.ultraThinMaterial, in: Circle())
-                    .overlay(Circle().stroke(garageCategoryBorder, lineWidth: 0.5))
+                    .overlay(Circle().stroke(garageCategoryBorder, lineWidth: 1))
                     .foregroundColor(.white)
             }
             .accessibilityLabel("切换主页风格")
@@ -1976,7 +1976,7 @@ extension VehiclePage {
                     .frame(width: 36, height: 36)
                     .background(garageCategoryBg, in: Circle())
                     .background(.ultraThinMaterial, in: Circle())
-                    .overlay(Circle().stroke(garageCategoryBorder, lineWidth: 0.5))
+                    .overlay(Circle().stroke(garageCategoryBorder, lineWidth: 1))
                     .foregroundColor(.white)
             }.disabled(state.busy || state.manualRefreshing)
             .accessibilityLabel(state.manualRefreshing ? "正在刷新" : "刷新车况")
@@ -1995,16 +1995,16 @@ extension VehiclePage {
                                   shadowBottom: CGFloat, shadowW: CGFloat,
                                   bgShift: CGFloat, tint: Color) {
         if garageBgNorm == 4 {
-            // 模型展柜（v1.8.0 新背景）：发光边圆地台在右下，
-            // 车中心对准地台中心、轮线贴台面，整车落在台内；
-            // 手动调整在此基础上挪，长按锁定过的点复位回此默认
-            return (94, 43, 0.288, 0.48, 0,
+            // 模型展柜（v1.8.1 底图）：圆台中心约底图
+            // (72%,45.5%)，全宽顶锚后车中心锁圆台中心、
+            // 轮线贴台面；手动调整在此基础上挪，复位回此默认
+            return (86, 37, 0.303, 0.48, 0,
                     Color(red: 1.0, green: 0.88, blue: 0.72))
         }
-        // 玻璃展柜：发光框保留，车盒内居中，
-        // 四轮在发光框内不压线；手动调整在此基础上挪，
-        // 长按锁定记住
-        return (6, 52, 0.328, 0.52, 0,
+        // 玻璃展柜（v1.8.1 底图）：玻璃盒中心约底图
+        // (50%,44%)，全宽顶锚后车中心锁盒中心、四轮
+        // 在发光框内不压线；手动调整在此基础上挪
+        return (0, 30, 0.378, 0.52, 0,
                 Color(red: 0.75, green: 0.85, blue: 1.0))
     }
 
@@ -2288,89 +2288,40 @@ extension VehiclePage {
         UIScreen.main.bounds.height * (garageBgNorm == 4 ? 0.485 : 0.52)
     }
 
-    /// 模型展柜背景（v1.8.0）：Yard 提供的暗色水泥墙图，
-    /// 左侧饮料柜/沙发、右侧发光边圆地台。原图竖长、前景
-    /// 地面占比大，整体下移让地台落到分类行上方、车能停上；
-    /// 左移一点让地台整圈入画，饮料柜保留右半不被切没。
-    private var garageModelBackdrop: some View {
+    /// 两张底图固定绑定（v1.8.1）：原图均为 672x1455，
+    /// 固定全宽、顶边锚点、按原比例缩放（高=宽x2.165），
+    /// 只裁掉页面下方的多余前景地面；切换场景不重新生成、
+    /// 不改缩放。玻璃盒中心约 (50%,44%)，圆台中心约
+    /// (72%,45.5%)，车模默认锚点与之对齐。
+    private func garageBoundBackdrop(_ image: UIImage?) -> some View {
         GeometryReader { geo in
-            Color(red: 0.10, green: 0.09, blue: 0.08)
-                .overlay {
-                    if let img = GarageModelBgImage.image {
-                        Image(uiImage: img)
-                            .resizable().scaledToFill()
-                            .frame(width: geo.size.width,
-                                   height: geo.size.height)
-                            .scaleEffect(1.02)
-                            .offset(x: -18, y: 82)  // 地台下移到分类行上方，整圈入画不被右缘切
-                            .clipped()
-                    }
+            ZStack(alignment: .topLeading) {
+                Color(red: 0.06, green: 0.07, blue: 0.08)
+                if let image {
+                    Image(uiImage: image)
+                        .resizable()
+                        .frame(width: geo.size.width,
+                               height: geo.size.width * 1455.0 / 672.0)
                 }
-                .frame(width: geo.size.width, height: geo.size.height)
-                .clipped()
-                .overlay(Color.black.opacity(0.18))  // 背景整体压暗约 18%，车与信息跳出来
-        }
-        // 只压一点上下沿让标题和分类行看得清，
-        // 顶部不做黑条，背景灯光露到边
-        .overlay(LinearGradient(
-            stops: [.init(color: Color.black.opacity(0.38), location: 0),
-                    .init(color: Color.black.opacity(0.08), location: 0.18),
-                    .init(color: Color.clear, location: 0.45),
-                    .init(color: Color.black.opacity(0.18), location: 0.78),
-                    .init(color: Color.black.opacity(0.55), location: 1)],
-            startPoint: .top, endPoint: .bottom))
-    }
-
-    /// 玻璃展柜整块背景：铺到状态栏顶。场景图按原尺寸
-    /// 贴底（盒子大小位置不变），上方用图顶同色渐变
-    /// 延展到顶，标题和状态栏后面不再是黑条。
-    private var garageGlassTopBackdrop: some View {
-        GeometryReader { geo in
-            ZStack(alignment: .bottom) {
-                LinearGradient(
-                    colors: [Color.black,
-                             Color(red: 0.10, green: 0.11, blue: 0.14),
-                             Color.black],
-                    startPoint: .top, endPoint: .bottom)
-                garageGlassBackdrop
-                    .frame(width: geo.size.width,
-                           height: garageSceneHeight)
             }
-            .frame(width: geo.size.width, height: geo.size.height)
+            .frame(width: geo.size.width, height: geo.size.height,
+                   alignment: .topLeading)
             .clipped()
+            .overlay(LinearGradient(
+                stops: [.init(color: Color.black.opacity(0.30), location: 0),
+                        .init(color: Color.clear, location: 0.22),
+                        .init(color: Color.clear, location: 0.72),
+                        .init(color: Color.black.opacity(0.42), location: 1)],
+                startPoint: .top, endPoint: .bottom))
         }
     }
 
-    private var garageGlassBackdrop: some View {
-        // 回退 v1.6.2 图1尺寸：场景图只铺场景区，玻璃盒
-        // 整体往右下挪，顶部灯光避开左上信息区；不再放大
-        // 1.22 倍铺满上半部分。图缺失时回退深色底
-        Color(red: 0.06, green: 0.07, blue: 0.10)
-        .frame(maxWidth: .infinity)
-        .frame(height: garageSceneHeight)
-        .overlay {
-            if let img = GarageBgImage.image(at: 3) {
-                Image(uiImage: img)
-                    .resizable().scaledToFill()
-                    .offset(x: garagePlacement.bgShift)
-            }
-        }
-        .clipped()
-        .overlay(Color.black.opacity(0.18))  // 背景整体压暗约 18%，不压成纯黑
-        .overlay(LinearGradient(
-            stops: [.init(color: Color.black.opacity(0.32), location: 0),
-                    .init(color: Color.clear, location: 0.35),
-                    .init(color: Color.black.opacity(0.16), location: 0.75),
-                    .init(color: Color.black.opacity(0.58), location: 1)],
-            startPoint: .top, endPoint: .bottom))
-        // 地面光色融合：场景地面光晕漫到车底一带，
-        // 车不再像贴在背景前面（暖光停车场/车间、冷光展柜）
-        .overlay(LinearGradient(
-            colors: [Color.clear, Color.clear,
-                     garagePlacement.tint.opacity(0.22),
-                     garagePlacement.tint.opacity(0.05)],
-            startPoint: .top, endPoint: .bottom))
-        
+    private var garageModelBackdrop: some View {
+        garageBoundBackdrop(GarageModelBgImage.image)
+    }
+
+    private var garageGlassTopBackdrop: some View {
+        garageBoundBackdrop(GarageBgImage.image(at: 3))
     }
 
     private func garageDataPanel(_ car: CarState) -> some View {
@@ -2427,12 +2378,16 @@ extension VehiclePage {
                 .lineLimit(1).minimumScaleFactor(0.85)
         }
         .padding(.horizontal, 11).padding(.vertical, 10)
-        // 深色毛玻璃：ultraThinMaterial 弱模糊 + rgba(18,22,28,0.22) 更透，弱硬边
-        //  tint，两场景（浅水泥墙/深玻璃盒）上文字都清晰，无硬黑边
+        // 高通透暗毛玻璃：rgba(18,22,28,0.10) 极低底色
+        // + thinMaterial 强背景模糊，1pt 极细微亮描边；
+        // 边缘再叠一层内侧柔光，避免实心灰块硬切
         .background(garagePanelBg, in: RoundedRectangle(cornerRadius: 14))
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14)
-            .stroke(garageGlassBorder, lineWidth: 0.5))
+            .stroke(garageGlassBorder, lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: 14)
+            .stroke(Color.white.opacity(0.05), lineWidth: 3)
+            .blur(radius: 3))
     }
 
     private func garageDataRow(_ label: String, _ value: String) -> some View {
@@ -2477,7 +2432,7 @@ extension VehiclePage {
         .background(garagePanelBg, in: RoundedRectangle(cornerRadius: 12))
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12)
-            .stroke(garageGlassBorder, lineWidth: 0.5))
+            .stroke(garageGlassBorder, lineWidth: 1))
     }
 
     private func garageRailIcon(icon: String) -> some View {
@@ -2487,7 +2442,7 @@ extension VehiclePage {
             .frame(width: 38, height: 38)
             .background(garageCategoryBg, in: Circle())
             .background(.ultraThinMaterial, in: Circle())
-            .overlay(Circle().stroke(garageCategoryBorder, lineWidth: 0.5))
+            .overlay(Circle().stroke(garageCategoryBorder, lineWidth: 1))
     }
 
     private func garageRailButton(icon: String, label: String,
@@ -2530,11 +2485,12 @@ extension VehiclePage {
         }
         .foregroundColor(.white)
         .frame(maxWidth: .infinity).frame(height: 42)
-        // 磨砂玻璃减淡：黑 0.18 罩毛玻璃，细边白 0.06/0.5pt，圆角 12
+        // 轻透玻璃态：白 0.06 填充+ultraThinMaterial，
+        // 边框白 0.10/1pt，圆角 12
         .background(garageCategoryBg, in: RoundedRectangle(cornerRadius: 12))
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12)
-            .stroke(garageCategoryBorder, lineWidth: 0.5))
+            .stroke(garageCategoryBorder, lineWidth: 1))
         .contentShape(Rectangle())
     }
 
@@ -2608,7 +2564,7 @@ extension VehiclePage {
                 .background(garageCategoryBg,
                             in: RoundedRectangle(cornerRadius: 12))
                 .overlay(RoundedRectangle(cornerRadius: 12)
-                    .stroke(garageCategoryBorder, lineWidth: 0.5))
+                    .stroke(garageCategoryBorder, lineWidth: 1))
                 Spacer()
                 // 场景切换：玻璃展柜 / 模型展柜（水泥墙圆转台，
                 // 车在转台上慢慢转动），选择记住
@@ -2633,7 +2589,7 @@ extension VehiclePage {
                         .background(.ultraThinMaterial,
                                     in: RoundedRectangle(cornerRadius: 12))
                         .overlay(RoundedRectangle(cornerRadius: 12)
-                            .stroke(garageCategoryBorder, lineWidth: 0.5))
+                            .stroke(garageCategoryBorder, lineWidth: 1))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("切换车库场景，当前\(garageBgNorm == 4 ? "模型展柜" : "玻璃展柜")")
@@ -6398,6 +6354,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.8.1", "2027-01-02", "自测版：车库两场景直接绑定你准备好的两张无车底图，不再自己生成背景——玻璃展柜用玻璃盒底图、模型展柜用发光圆台底图，两图固定全宽顶锚缩放，切换不跳。车模默认锚点分别对准玻璃盒中心和圆台中心，车轮接触阴影保留不悬空。左上数据卡改高通透暗毛玻璃（底色更淡、背景模糊更强、极细微亮描边），胎压/充电/空调/定位改轻透玻璃态；中文文案、实时数据、涂装列表和底部悬浮胶囊不变，只保留亮黄强调和绿色上锁。长按锁定过旧位置的，点复位回新锚点。待实机确认：车整车在盒内/圆台内、轮子贴台面、数据卡透但字清。"),
         ("v1.8.0", "2027-01-02", "自测版：模型展柜背景换成你发的那张图——暗色水泥墙、顶部线性灯和墙面暖光带，左边红色饮料柜和黑色沙发，右边发光边圆地台，玻璃隔断、展示牌、小人偶都在。原图前景地面占比大，背景整体下移让地台落到分类按钮上方，车重新对准地台中心、轮子贴台面，阴影收窄贴合地台。长按锁定过位置的点复位回新默认。待实机确认：车整车落在地台内不探边、地台不被分类钮挡、饮料柜沙发看得见。"),
         ("v1.7.9", "2027-01-02", "自测版：车库页只做材质收口，不整页重做——数据卡更透、弱模糊弱硬边，字号和布局不动；分类钮减淡成轻磨砂、边框改细；场景和下方页面交界渐隐柔化，不再一条硬线。车视角和涂装不变。待实机确认：数据卡透但字清、分类钮不抢眼、交界自然。"),
         ("v1.7.8", "2027-01-02", "自测版：车库页对齐 Gemini 效果图——左上数据卡更透更小（深底透明度降、卡宽收窄、续航数字收一点），不再一大块灰卡压着背景；胎压/充电/空调/定位分类钮和右侧圆钮压暗成深色磨砂，不再发灰；两场景车模默认放大并往画面中间靠（长按锁定过的点复位回新默认）；背景上下沿渐隐融进页面底色，地面光色加重，车和背景更贴。待实机确认：数据卡透但字清、分类钮够暗、车够大居中不探边。"),
