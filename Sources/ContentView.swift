@@ -6334,6 +6334,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.7.0", "2027-01-02", "自测版：胎压页照参考图重做，中间俯视车、四角大数字胎压，分隔线斜线引导连到轮位圆点，下面绿点正常、异常变红。云端没有胎温数据，那一行显示 kPa，不编温度。待实机确认：引导线对准四轮、深浅色都看得清。"),
         ("v1.6.9", "2027-01-02", "自测版：玻璃展柜严格回 v1.6.0 图样子，盒子完整居中、左侧不空、不放大不偏移；模型展柜换正面视角背景，水泥墙正对画面，饮料柜沙发在左下，圆转台整圈在画面内不斜切，车停转台上慢慢转。分类行「外观内饰」改「胎压」入口，右侧下载钮换 3D 钮点进车模页。整页上移，底部涂装卡不与悬浮导航重叠；两场景背景铺到状态栏顶，不留黑条。待实机确认：玻璃左侧无空边、模型转台完整、胎压和 3D 入口对、底部不压导航。"),
         ("v1.6.8", "2027-01-02", "自测版：车库按钮去重复。分类行「车窗座椅」换成「空调」（点进空调页，车窗座椅在空调页里调）；下面快捷行改成解锁、上锁、后备箱、寻车四个，解锁上锁分开两个按钮、点哪个执行哪个。待实机确认：两行没有重复入口、解锁上锁方向对。"),
         ("v1.6.7", "2027-01-02", "自测版：玻璃展柜主页回退到 v1.6.2 图1的盒子尺寸和车底阴影，去掉侧边后边的镜像车影，不再放大铺满上半部分。车库小组件保留不变；模型展柜换真实感生成背景图（水泥墙、饮料柜、沙发、转台），不再代码画色块，背景无字不压信息区、顶部不留黑条；双指拖动挪车改连续跟手不跳位置。待实机确认：玻璃盒尺寸回到图1、阴影不怪、模型展柜背景真实、双指拖动顺滑。"),
@@ -6703,35 +6704,54 @@ struct TireDetailPage: View {
     @EnvironmentObject var state: AppState
     @Environment(\.colorScheme) private var scheme
     var body: some View {
-        // 不走 DetailPage 的 ScrollView：卡片撑满导航栏与底栏之间的
-        // 全部高度，车模在卡片正中，提示钉在底栏上方
         VStack(spacing: 12) {
             if let car = state.car {
-                // 俯视图居中透明底：深色带尾灯光晕版，浅色无灯版；
-                // 无卡片底色无边框，直接融进页面背景，胎压数据在四轮外侧不压车模
+                // 参考图式：整块圆角卡，中间俯视车，四角数值块，
+                // 分隔线向内延伸后斜线引导到轮位圆点，状态点+正常/异常
                 GeometryReader { geo in
                     let w = geo.size.width
                     let h = geo.size.height
-                    // 车高同时受卡片高与宽约束：卡片变高时车只适度放大，
-                    // 两侧留足芯片位置不压车；芯片纵向跟随车身四轮高度
-                    let carH = min(h - 120, w * 1.18)
-                    let chipX = max(46, w * 0.125)
+                    let carH = min(h - 170, w * 1.05)
+                    let carW = carH * 0.47
+                    let blockW: CGFloat = 104
+                    let frontY = h / 2 - carH * 0.30
+                    let rearY = h / 2 + carH * 0.30
                     ZStack {
+                        // 引导线：横线从数值块下方向内，斜线连到轮位
+                        ForEach(0..<4, id: \.self) { i in
+                            let left = i % 2 == 0
+                            let y = i < 2 ? frontY : rearY
+                            let wheel = CGPoint(x: w / 2 + (left ? -carW * 0.46 : carW * 0.46), y: y)
+                            let lineY = y + 52
+                            let innerX = left ? blockW + 6 : w - blockW - 6
+                            Path { p in
+                                p.move(to: CGPoint(x: left ? 4 : w - 4, y: lineY))
+                                p.addLine(to: CGPoint(x: innerX, y: lineY))
+                                p.addLine(to: wheel)
+                            }
+                            .stroke(Theme.ink3.opacity(0.45), lineWidth: 1)
+                            Circle().fill(Theme.ink3.opacity(0.7))
+                                .frame(width: 6, height: 6)
+                                .position(wheel)
+                        }
                         carImage(CarTopImage.top(isT5: Prefs.isT5, dark: scheme == .dark),
                                  height: carH)
                             .shadow(color: .black.opacity(scheme == .dark ? 0.18 : 0.12),
                                     radius: 10, y: 6)
                             .position(x: w / 2, y: h / 2)
-                        tireChip("左前", car.tiresKpa[0])
-                            .position(x: chipX, y: h / 2 - carH * 0.33)
-                        tireChip("右前", car.tiresKpa[1])
-                            .position(x: w - chipX, y: h / 2 - carH * 0.33)
-                        tireChip("左后", car.tiresKpa[2])
-                            .position(x: chipX, y: h / 2 + carH * 0.33)
-                        tireChip("右后", car.tiresKpa[3])
-                            .position(x: w - chipX, y: h / 2 + carH * 0.33)
+                        tireCorner("左前", car.tiresKpa[0], left: true)
+                            .position(x: blockW / 2, y: frontY)
+                        tireCorner("右前", car.tiresKpa[1], left: false)
+                            .position(x: w - blockW / 2, y: frontY)
+                        tireCorner("左后", car.tiresKpa[2], left: true)
+                            .position(x: blockW / 2, y: rearY)
+                        tireCorner("右后", car.tiresKpa[3], left: false)
+                            .position(x: w - blockW / 2, y: rearY)
                     }
                 }
+                .padding(14)
+                .background(RoundedRectangle(cornerRadius: 24)
+                    .fill(Theme.cardSolid))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 Text("胎压为车辆上报值，冷胎参考 2.3–2.5 bar，以车门框标签为准。")
                     .font(.footnote).foregroundColor(Theme.ink3)
@@ -6750,17 +6770,28 @@ struct TireDetailPage: View {
         .navigationTitle("胎压详情")
         .navigationBarTitleDisplayMode(.inline)
     }
-    private func tireChip(_ label: String, _ kpa: Double?) -> some View {
-        let warn = kpa.map { $0 < 200 || $0 > 320 } ?? false   // >3.2bar 才红，与主页一致
-        return VStack(spacing: 1) {
-            Text(label).font(.caption2).foregroundColor(Theme.ink3)
-            Text(tireBar(kpa))
-                .font(.system(size: 19, weight: .bold, design: .rounded))
-                .foregroundColor(warn ? Theme.socLow : Theme.ink)
-            Text(tireKpa(kpa)).font(.caption2).foregroundColor(Theme.ink3)
+    private func tireCorner(_ label: String, _ kpa: Double?, left: Bool) -> some View {
+        let warn = kpa.map { $0 < 200 || $0 > 320 } ?? false
+        let align: HorizontalAlignment = left ? .leading : .trailing
+        return VStack(alignment: align, spacing: 3) {
+            Text(label).font(.subheadline).foregroundColor(Theme.ink3)
+            HStack(alignment: .firstTextBaseline, spacing: 3) {
+                Text(tireBar(kpa))
+                    .font(.system(size: 30, weight: .bold, design: .rounded))
+                    .foregroundColor(warn ? Theme.socLow : Theme.ink)
+                Text("bar").font(.subheadline).foregroundColor(Theme.ink3)
+            }
+            Text(tireKpa(kpa)).font(.subheadline).foregroundColor(Theme.ink3)
+            Spacer().frame(height: 26)
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(kpa == nil ? Theme.ink3 : (warn ? Theme.socLow : Color.green))
+                    .frame(width: 9, height: 9)
+                Text(kpa == nil ? "暂无数据" : (warn ? "异常" : "正常"))
+                    .font(.subheadline).foregroundColor(Theme.ink2)
+            }
         }
-        .frame(width: 72)
-        .padding(.vertical, 8)
+        .frame(width: 104, alignment: left ? .leading : .trailing)
     }
 }
 
