@@ -1872,12 +1872,12 @@ extension VehiclePage {
 
     private var garagePage: some View {
         ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 8) {
                 if let car = state.car {
                     if garageBgNorm == 4 {
                         // 模型展柜保留上半部分整块背景，
                         // 标题、数据、按钮、车模全叠加在上面
-                        VStack(alignment: .leading, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 8) {
                             garageHeader.padding(.horizontal, 16)
                             garageScene(car)
                         }
@@ -1899,7 +1899,7 @@ extension VehiclePage {
                     homeFeedbackLine.padding(.horizontal, 16)
                 }
             }
-            .padding(.top, 4).padding(.bottom, 96)
+            .padding(.top, 0).padding(.bottom, 118)
             .frame(maxWidth: .infinity)
         }
         .refreshable { await state.refresh(silent: true, quietFail: true, manual: true) }
@@ -1980,13 +1980,13 @@ extension VehiclePage {
         if garageBgNorm == 4 {
             // 模型展柜：车停右侧圆转台上，略小一点整车
             // 落在转台内；手动调整在此基础上挪，长按锁定
-            return (52, 104, 0.175, 0.56, 0,
+            return (36, 128, 0.12, 0.48, 0,
                     Color(red: 1.0, green: 0.88, blue: 0.72))
         }
         // 玻璃展柜：发光框保留，车盒内居中，
         // 四轮在发光框内不压线；手动调整在此基础上挪，
         // 长按锁定记住
-        return (28, 78, 0.268, 0.44, 28,
+        return (28, 78, 0.268, 0.44, 0,
                 Color(red: 0.75, green: 0.85, blue: 1.0))
     }
 
@@ -1997,7 +1997,7 @@ extension VehiclePage {
     /// 各场景默认距离（算阴影缩放用：车调大阴影
     /// 跟着宽、调小跟着窄）
     private func garageDefaultDistance(bg: Int) -> CGFloat {
-        bg == 4 ? 12.6 : 11.9
+        bg == 4 ? 13.4 : 11.9
     }
 
     /// 载入当前场景长按锁定的位置/大小（没锁过回默认）；
@@ -2029,7 +2029,7 @@ extension VehiclePage {
             // 顶部灯带倒影，压在背景上、车模下，不洗车身
             if garageBgNorm == 3 {
                 garageGlassReflection
-                    .offset(x: 28, y: 36)
+                    .offset(x: 0, y: 36)
                     .frame(maxWidth: .infinity)
                     .frame(height: garageSceneHeight)
                     .allowsHitTesting(false)
@@ -2145,7 +2145,7 @@ extension VehiclePage {
                     garageLockBadge(car)
                     // 右侧竖排只做 3D 相关（与下面分类/快捷行不重复）：
                     // 车灯开关/旋转复位/保存车图，全真功能。
-                    // 进 3D 只走分类行「外观内饰」，右侧 3D 钮已删（重复）
+                    // 分类行首项是胎压入口，进 3D 走右侧 3D 钮，不重复
                     // 照图右上双圆钮起头（直径约 9.5% 屏宽），
                     // 其下单列右对齐
                     HStack(spacing: 8) {
@@ -2160,10 +2160,11 @@ extension VehiclePage {
                             garageResetToken += 1
                         }
                     }
-                    garageRailButton(icon: "square.and.arrow.down",
-                                     label: "保存车图") {
-                        garageSaveToken += 1
+                    NavigationLink { Car3DPage() } label: {
+                        garageRailIcon(icon: "cube.transparent")
                     }
+                    .buttonStyle(SpringPressStyle())
+                    .accessibilityLabel("进 3D 车模页")
                 }
             }
             .padding(.horizontal, 14).padding(.top, 22)
@@ -2260,7 +2261,7 @@ extension VehiclePage {
 
     /// 场景区高约屏高 52%（定版预览量图：场景 11.5%→69.5% 屏高）
     private var garageSceneHeight: CGFloat {
-        UIScreen.main.bounds.height * 0.52
+        UIScreen.main.bounds.height * 0.485
     }
 
     /// 模型展柜背景（v1.6.7）：真实感生成图——水泥分格墙、
@@ -2301,7 +2302,7 @@ extension VehiclePage {
             if let img = GarageBgImage.image(at: 3) {
                 Image(uiImage: img)
                     .resizable().scaledToFill()
-                    .offset(x: garagePlacement.bgShift, y: 36)
+                    .offset(x: 0, y: 36)
             }
         }
         .clipped()
@@ -2444,8 +2445,8 @@ extension VehiclePage {
 
     private func garageCategories(_ car: CarState) -> some View {
         HStack(spacing: 6) {
-            NavigationLink { Car3DPage() } label: {
-                garageCategory(icon: "paintpalette.fill", title: "外观内饰")
+            NavigationLink { TireDetailPage() } label: {
+                garageCategory(icon: "gauge.medium", title: "胎压")
             }.buttonStyle(.plain).frame(maxWidth: .infinity)
             NavigationLink { ChargePage() } label: {
                 garageCategory(icon: "bolt.car.fill", title: "充电")
@@ -2521,7 +2522,7 @@ extension VehiclePage {
             Text(title).font(.caption).lineLimit(1).minimumScaleFactor(0.8)
         }
         .foregroundColor(tint)
-        .frame(maxWidth: .infinity).frame(height: 62)
+        .frame(maxWidth: .infinity).frame(height: 56)
         .overlay(alignment: .trailing) {
             Rectangle().fill(Color.white.opacity(0.14)).frame(width: 1, height: 44)
         }
@@ -6313,6 +6314,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.6.9", "2027-01-02", "自测版：玻璃展柜左侧空边填满，背景回到放大前贴满左边的样子；模型展柜换正面视角背景，水泥墙正对画面，饮料柜沙发在左下，圆转台整圈在画面内不斜切，车停转台上慢慢转。分类行「外观内饰」改「胎压」入口，右侧下载钮换 3D 钮点进车模页。整页上移，底部涂装卡不与悬浮导航重叠。待实机确认：玻璃左侧无空边、模型转台完整、胎压和 3D 入口对、底部不压导航。"),
         ("v1.6.8", "2027-01-02", "自测版：车库按钮去重复。分类行「车窗座椅」换成「空调」（点进空调页，车窗座椅在空调页里调）；下面快捷行改成解锁、上锁、后备箱、寻车四个，解锁上锁分开两个按钮、点哪个执行哪个。待实机确认：两行没有重复入口、解锁上锁方向对。"),
         ("v1.6.7", "2027-01-02", "自测版：玻璃展柜主页回退到 v1.6.2 图1的盒子尺寸和车底阴影，去掉侧边后边的镜像车影，不再放大铺满上半部分。车库小组件保留不变；模型展柜换真实感生成背景图（水泥墙、饮料柜、沙发、转台），不再代码画色块，背景无字不压信息区、顶部不留黑条；双指拖动挪车改连续跟手不跳位置。待实机确认：玻璃盒尺寸回到图1、阴影不怪、模型展柜背景真实、双指拖动顺滑。"),
         ("v1.6.6", "2027-01-02", "自测版：玻璃展柜照参考图补车子镜像反光，侧边黑玻璃和后边玻璃各映一层淡淡的车影，压暗虚化、边缘渐隐，不抢真车。车底阴影分层加深、轮下接触阴影扎实、边缘自然过渡不一团黑。待实机确认：反光淡淡的自然、车落地不悬空。"),

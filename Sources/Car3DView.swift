@@ -2709,7 +2709,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     private func applyGarageDefaultView(bg: Int) {
         if bg == 4 {
             // 模型展柜：车停圆转台，略远整车落在台面内
-            yaw = Float.pi - 0.55; pitch = 0.18; distance = 12.6
+            yaw = Float.pi - 0.55; pitch = 0.18; distance = 13.4
         } else {
             // 玻璃展柜（完整玻璃盒）：略缩小，左后轮不压线
             yaw = Float.pi - 0.40; pitch = 0.14; distance = 11.9
