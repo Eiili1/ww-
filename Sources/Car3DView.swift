@@ -1744,12 +1744,11 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         else { return }
         garageLightingOn = on
         garageLightingBg = bgN
-        // 光色按场景融：停车场/车间暖光、展柜冷白、红鸟微红；
+        // 光色按场景融：车间暖光、展柜冷白、红鸟微红；
         // 强度克制，只给车身边缘和顶面染上场景光，不洗白车漆
         let rimColor: UInt32, rimI: CGFloat, stripI: CGFloat
         let exposure: Double
         switch bgN {
-        case 1: rimColor = 0xFFC98A; rimI = 620; stripI = 520; exposure = 0.84
         case 2: rimColor = 0xFFB37A; rimI = 680; stripI = 560; exposure = 0.84
         case 3: rimColor = 0xDCEAFF; rimI = 560; stripI = 720; exposure = 0.86
         default: rimColor = 0xFF9A9A; rimI = 420; stripI = 460; exposure = 0.86
@@ -2601,16 +2600,14 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     /// 同一相机几何（地平线40%、车位居中、轮底约76%），
     /// 不读旧锁定视角。进车库页、切背景、点复位、双击都走这里。
     private func applyGarageDefaultView(bg: Int) {
-        // 固定构图（v1.5.175）：三场景背景重新生成干净图，
-        // 地面无停车线，车停光池中心；玻璃盒车盒内居中。
+        // 固定构图（v1.5.176）：日式停车场删掉，只剩红鸟/
+        // 改装车间/玻璃展柜；玻璃盒车上移收小不压发光线。
         // 位置偏移在 ContentView.garagePlacement 逐场景配对上移
         switch ((bg % 4) + 4) % 4 {
-        case 1: // 日式停车场：无停车线，停地面光池中心
-            yaw = Float.pi - 0.40; pitch = 0.16; distance = 11.8
-        case 2: // 改装车间：无停车线，停地面光池中心
-            yaw = Float.pi - 0.40; pitch = 0.16; distance = 10.4
-        case 3: // 玻璃展柜（完整玻璃盒）：完整落在盒内发光框里
-            yaw = Float.pi - 0.40; pitch = 0.14; distance = 11.4
+        case 2: // 改装车间：车竖向停放，车头朝外略带侧面
+            yaw = Float.pi - 0.22; pitch = 0.18; distance = 9.4
+        case 3: // 玻璃展柜（完整玻璃盒）：略缩小，左后轮不压线
+            yaw = Float.pi - 0.40; pitch = 0.14; distance = 11.9
         default: // 红鸟车库：无停车线，停地面光池中心
             yaw = Float.pi - 0.40; pitch = 0.16; distance = 11.2
         }

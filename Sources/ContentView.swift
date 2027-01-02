@@ -1958,21 +1958,20 @@ extension VehiclePage {
     private var garagePlacement: (carX: CGFloat, carY: CGFloat,
                                   shadowBottom: CGFloat, shadowW: CGFloat,
                                   bgShift: CGFloat, tint: Color) {
-        // 固定构图（v1.5.175）：三场景背景重新生成干净图，
-        // 地面天生无停车线，车停光池中心；玻璃盒发光框
-        // 保留，车调到盒内居中（左右居中、深度居中）。
+        // 固定构图（v1.5.176）：日式停车场场景删掉，只剩
+        // 红鸟/改装车间/玻璃展柜三张（旧序号 1 作废回红鸟，
+        // 车间/展柜序号不变，老选择不串位）。地面无停车线，
+        // 车停光池中心；玻璃盒车上移收小，左后轮不压发光线。
         switch ((garageBgIndex % 4) + 4) % 4 {
-        case 1: // 日式停车场：无停车线，车停光池中心
-            return (18, 56, 0.285, 0.46, 0,
-                    Color(red: 1.0, green: 0.72, blue: 0.42))
-        case 2: // 改装车间：新背景无停车线，车停光池中心
-            return (6, 66, 0.262, 0.52, 0,
+        case 2: // 改装车间：车竖向停放（车头朝外），居中
+                // 光池，阴影跟着收窄贴轮线
+            return (6, 58, 0.272, 0.34, 0,
                     Color(red: 1.0, green: 0.62, blue: 0.38))
         case 3: // 玻璃展柜：发光框保留，车盒内居中
-                // （上一版车偏右偏前、贴着盒子前沿，这版
-                // 左移回正、上移一点，左右和深度都居中，
-                // 完整落在盒内展台发光框里，阴影跟着上移）
-            return (0, 54, 0.310, 0.46, 0,
+                // （上一版左后轮压着展台发光线，这版车再
+                // 上移 8、略缩小，阴影跟着上移贴轮线，
+                // 四个轮子都在发光框内不压线）
+            return (0, 46, 0.328, 0.44, 0,
                     Color(red: 0.75, green: 0.85, blue: 1.0))
         default: // 红鸟车库：新背景无停车线，车停光池中心
             return (-2, 58, 0.280, 0.48, 0,
@@ -1983,6 +1982,14 @@ extension VehiclePage {
     private func garageScene(_ car: CarState) -> some View {
         ZStack(alignment: .topLeading) {
             garageBackdrop
+            // 玻璃展柜右侧和车尾后面玻璃补反光：斜向光带+
+            // 顶部灯带倒影，压在背景上、车模下，不洗车身
+            if ((garageBgIndex % 4) + 4) % 4 == 3 {
+                garageGlassReflection
+                    .frame(maxWidth: .infinity)
+                    .frame(height: garageSceneHeight)
+                    .allowsHitTesting(false)
+            }
             // 车底接触阴影压地面（场景自带阴影在车库背景图上
             // 不明显，补一层椭圆暗影，车模角度大小不变）
             VStack {
@@ -2118,6 +2125,68 @@ extension VehiclePage {
             }
         }
         .onDisappear { garageDriveIn = false }
+    }
+
+    /// 玻璃盒反光层：右侧玻璃和车尾后方玻璃各一道斜向
+    /// 柔光带，顶部再映一条天花灯带，玻璃不再是死黑一片。
+    /// 只在玻璃展柜场景叠，位置按盒体在背景图里的占比走
+    private var garageGlassReflection: some View {
+        GeometryReader { geo in
+            let w = geo.size.width, h = geo.size.height
+            ZStack {
+                // 车尾后方玻璃：斜光带
+                Path { p in
+                    p.move(to: CGPoint(x: w * 0.60, y: h * 0.30))
+                    p.addLine(to: CGPoint(x: w * 0.70, y: h * 0.30))
+                    p.addLine(to: CGPoint(x: w * 0.62, y: h * 0.72))
+                    p.addLine(to: CGPoint(x: w * 0.54, y: h * 0.72))
+                    p.closeSubpath()
+                }
+                .fill(LinearGradient(
+                    colors: [Color.white.opacity(0.16),
+                             Color.white.opacity(0.03)],
+                    startPoint: .topLeading, endPoint: .bottomTrailing))
+                .blur(radius: 7)
+                // 右侧玻璃：斜光带（更亮一点，侧面受光）
+                Path { p in
+                    p.move(to: CGPoint(x: w * 0.80, y: h * 0.29))
+                    p.addLine(to: CGPoint(x: w * 0.90, y: h * 0.28))
+                    p.addLine(to: CGPoint(x: w * 0.83, y: h * 0.74))
+                    p.addLine(to: CGPoint(x: w * 0.74, y: h * 0.74))
+                    p.closeSubpath()
+                }
+                .fill(LinearGradient(
+                    colors: [Color.white.opacity(0.20),
+                             Color.white.opacity(0.04)],
+                    startPoint: .topLeading, endPoint: .bottomTrailing))
+                .blur(radius: 7)
+                // 右侧玻璃第二道窄反光，和主光带错开
+                Path { p in
+                    p.move(to: CGPoint(x: w * 0.93, y: h * 0.30))
+                    p.addLine(to: CGPoint(x: w * 0.965, y: h * 0.30))
+                    p.addLine(to: CGPoint(x: w * 0.905, y: h * 0.72))
+                    p.addLine(to: CGPoint(x: w * 0.875, y: h * 0.72))
+                    p.closeSubpath()
+                }
+                .fill(Color.white.opacity(0.10))
+                .blur(radius: 5)
+                // 车尾后方+右侧玻璃顶部映天花灯带
+                Path { p in
+                    p.move(to: CGPoint(x: w * 0.54, y: h * 0.315))
+                    p.addLine(to: CGPoint(x: w * 0.97, y: h * 0.29))
+                    p.addLine(to: CGPoint(x: w * 0.97, y: h * 0.345))
+                    p.addLine(to: CGPoint(x: w * 0.54, y: h * 0.375))
+                    p.closeSubpath()
+                }
+                .fill(LinearGradient(
+                    colors: [Color.white.opacity(0.14),
+                             Color.white.opacity(0.02)],
+                    startPoint: .top, endPoint: .bottom))
+                .blur(radius: 6)
+            }
+            .blendMode(.screen)
+            .clipped()
+        }
     }
 
     /// 场景区高约屏高 52%（定版预览量图：场景 11.5%→69.5% 屏高）
@@ -2389,8 +2458,15 @@ extension VehiclePage {
                 .background(Color.white.opacity(0.10),
                             in: RoundedRectangle(cornerRadius: 8))
                 Spacer()
-                Button { garageBgIndex = (garageBgIndex + 1) % 4 } label: {
-                    Label(GarageBgImage.names[garageBgIndex], systemImage: "photo.on.rectangle")
+                // 日式停车场已删，背景只在红鸟/改装车间/玻璃
+                // 展柜三张里轮换（序号 0/2/3，旧序号 1 回红鸟）
+                Button {
+                    garageBgIndex = garageBgIndex == 0 ? 2
+                        : (garageBgIndex == 2 ? 3 : 0)
+                } label: {
+                    Label(GarageBgImage.names[
+                            ((garageBgIndex % 4) + 4) % 4],
+                          systemImage: "photo.on.rectangle")
                         .font(.footnote.weight(.semibold)).foregroundColor(.white)
                         .padding(.horizontal, 10).padding(.vertical, 6)
                         .background(Color.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 8))
@@ -6131,6 +6207,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.5.176", "2027-01-02", "玻璃盒左后轮不压线、玻璃补反光，日式停车场删掉。问题：玻璃展柜里左后轮压着展台发光线，右侧和车尾后面的玻璃一片死黑、没有反光，看着不像玻璃；日式停车场场景不要了。改法：展柜车再上移一点、略缩小，阴影跟着上移贴轮线，四个轮子都在发光框内不压线；右侧玻璃和车尾后方玻璃各补一道斜向反光，顶部再映一条天花灯带。车库背景删掉日式停车场，只剩红鸟车库、改装车间、玻璃展柜三张轮换，原来选的是日式停车场的自动回红鸟，选车间/展柜的不受影响；改装车间车改竖向停放，车头朝外略带侧面，居中停在光池里，阴影跟着收窄。固定构图不变，车库页仍不能手动调。待实机确认：左后轮离开发光线、右侧和车尾玻璃反光自然不假、背景只剩三张、改装车间车竖向停放顺眼。"),
         ("v1.5.175", "2027-01-02", "车库背景重新生成干净图、玻璃盒车居中。问题：上一版把停车线涂抹擦掉，地面留下一片糊痕，看着太粗糙；玻璃盒里车位置也不对，偏右偏前贴着盒子前沿。改法：红鸟、日式停车场、改装车间三张背景整张重新生成，地面天生没有停车线、没有涂抹痕迹，红鸟眼睛、黄色缴费机、楼梯工具墙都还在，车停地面光池中心、整车淡淡黑影不变；玻璃展柜背景原样保留，车左移回正、上移一点，调到盒内左右和深度都居中，完整落在展台发光框里。固定构图不变，车库页仍不能手动调。待实机确认：三场景地面干净无糊痕、玻璃盒车居中。"),
         ("v1.5.174", "2027-01-02", "车库停车线去掉、玻璃盒车收回盒内。问题：四个场景地上的停车线框怎么对都别扭，车停进去总像压线；玻璃展柜上一版车前移过头，前轮跑出盒子前沿；总里程标签还换行。改法：红鸟、日式停车场、改装车间三张背景前景停车线全部擦掉，只剩干净地面，车停在地面光池中心、整车淡淡黑影不变；玻璃展柜保留完整玻璃盒和展台发光框，车往回收、略缩小，完整落在盒内；总里程标签单行显示。固定构图不变，车库页仍不能手动调。待实机确认：三场景地面无停车线不留痕、玻璃盒车完整在盒内、总里程单行。"),
         ("v1.5.173", "2027-01-02", "车库展柜车前移、地面影子补齐。问题：玻璃展柜里车太靠后、贴着后壁，侧面和后面没有车子影子；日式停车场车位线方向和车子不一致，车像横停在竖车位里；所有场景地面都看不到车子阴影，车像飘着；总里程数字还会换行。改法：展柜车往前挪到盒子前半段、略放大；停车场背景车位线重画成和车子同方向的横向车位，旧线擦掉；四个场景地面整车黑影加深，车身两侧和车尾后方各补一层影子；总里程单行显示不换行。固定构图不变，车库页仍不能手动调。待实机确认：展柜车位置、侧面后面影子、停车线方向、地面阴影、总里程单行。"),
