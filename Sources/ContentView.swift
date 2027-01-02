@@ -2620,9 +2620,11 @@ extension VehiclePage {
         Button { garageFinishIndex = finish } label: {
             Text(title)
                 .font(.footnote.weight(.semibold))
+                .lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                .frame(width: 44)
                 .foregroundColor(garageFinishIndex == finish
                                  ? .black : .white.opacity(0.75))
-                .padding(.horizontal, 16).padding(.vertical, 6)
+                .padding(.horizontal, 6).padding(.vertical, 6)
                 .background(garageFinishIndex == finish
                             ? garageYellow : Color.clear,
                             in: RoundedRectangle(cornerRadius: 8))
@@ -2650,17 +2652,16 @@ extension VehiclePage {
                 }
                 .frame(width: cardW, height: cardW * 0.78)
                 .clipped()
-                HStack(spacing: 5) {
+                HStack(spacing: 3) {
                     Text(WrapPattern.names[wrapId])
                         .font(.caption2.weight(.semibold))
-                        .lineLimit(1).minimumScaleFactor(0.7)
-                        .fixedSize(horizontal: true, vertical: false)
+                        .lineLimit(1).minimumScaleFactor(0.55)
                     Spacer(minLength: 0)
                     if selected {
                         Image(systemName: "checkmark")
-                            .font(.caption.weight(.heavy))
-                            .fixedSize()
-                            .padding(.trailing, 2)
+                            .font(.system(size: 11, weight: .heavy))
+                            .frame(width: 13, height: 13)
+                            .padding(.trailing, 1)
                     }
                 }
                 .foregroundColor(selected ? .black : .white)
@@ -2699,17 +2700,16 @@ extension VehiclePage {
                 }
                 .frame(width: cardW, height: cardW * 0.78)
                 .clipped()
-                HStack(spacing: 5) {
+                HStack(spacing: 3) {
                     Text("自定义")
                         .font(.caption2.weight(.semibold))
-                        .lineLimit(1).minimumScaleFactor(0.7)
-                        .fixedSize(horizontal: true, vertical: false)
+                        .lineLimit(1).minimumScaleFactor(0.55)
                     Spacer(minLength: 0)
                     if selected {
                         Image(systemName: "checkmark")
-                            .font(.caption.weight(.heavy))
-                            .fixedSize()
-                            .padding(.trailing, 2)
+                            .font(.system(size: 11, weight: .heavy))
+                            .frame(width: 13, height: 13)
+                            .padding(.trailing, 1)
                     }
                 }
                 .foregroundColor(selected ? .black : .white)
@@ -6361,6 +6361,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.7.6", "2027-01-02", "自测版：车库涂装行亮光/哑光改横排显示，不再被挤成上下两个字；涂装卡选中对勾完整露出，不再被卡片边缘切掉，自定义卡同口径。待实机确认：亮光哑光一行横排、选中勾完整。"),
         ("v1.7.5", "2027-01-02", "自测版：车库小组件照 Gemini 优化图改——完整玻璃盒整图等比显示不裁边，车居中停在盒内，左右侧面玻璃各映一层淡淡的翻转车影；四个快捷按钮换毛玻璃圆钮；电量换电池胶囊加橙色进度条（比例是真电量），已上锁状态保留。小号大号同用这套。待实机确认：盒子完整、倒影淡淡的自然、按钮毛玻璃感、进度条比例对。"),
         ("v1.7.4", "2027-01-02", "自测版：模型展柜圆形地台放大，整圈在画面内、整车够放不再探出台边，沙发横向放在左侧，饮料柜在最左；小人偶挪到沙发边和地台前外侧看得见的位置，地台上不站人、不会被车盖住。车库小组件去掉展柜背景图，只留圆形地台和车，干净不贴图块。待实机确认：车整车落在地台内、人偶看得见、小组件只有地台和车。"),
         ("v1.7.3", "2027-01-02", "自测版：中号车库小组件展柜图修硬边——之前羽化是往固定底色渐变，和小组件实际底色对不上，还是露一块硬边矩形；改成透明度蒙版四边真渐隐，展柜融进小组件背景。车图放大（宽高都加一截），中号展柜区也多给高度，车不再小小一个缩在盒子里。大号同用这套羽化和大车图。待实机确认：中号展柜无硬边、车够大不被羽化吃掉车头车尾。"),
