@@ -1615,7 +1615,343 @@ struct WCarWidgetView: View {
 
 }
 
-@main
+
+// MARK: - 车库展柜小组件（v1.6.1 自测，按预览 v3）
+// 独立小组件「W控车·车库展柜」，不改原有模块化小组件：
+// 小号续航大数字+黄色电量胶囊+锁车/空调两快捷；
+// 中号左数据右玻璃展柜车图+四快捷；大号展柜车图+
+// 续航电量+温度/总里程/胎压+四快捷。暗底黄强调、
+// 斜体大数字，与车库主页同一风格。数据与控车意图
+// 与原小组件同一套快照/意图，不另造状态；展柜为
+// 代码绘制的玻璃框+现有车图（跟车型/自定义车图），
+// 不把主页大背景图塞进小组件扩展以免内存超限。
+
+struct GarageWidgetView: View {
+    var entry: Entry
+    @Environment(\.widgetFamily) private var family
+
+    private let yellow = Color(red: 1.0, green: 0.84, blue: 0.0)
+    private let mint = Color(red: 0.22, green: 0.85, blue: 0.55)
+    private let orange = Color(red: 0.98, green: 0.60, blue: 0.15)
+    private let bg = Color(red: 0.06, green: 0.06, blue: 0.075)
+    private let panel = Color.white.opacity(0.07)
+    private let ink2 = Color.white.opacity(0.62)
+
+    private var snap: CarSnapshot { entry.snap }
+    private var ready: Bool { snap.ready == true }
+    private var socText: String {
+        snap.soc.map { "\(Int($0.rounded()))" } ?? "--"
+    }
+    private var rangeText: String {
+        snap.rangeKm.map { "\(Int($0.rounded()))" } ?? "--"
+    }
+    private func isPending(_ key: String) -> Bool {
+        snap.pendingKey == key
+            && (snap.pendingUntil ?? .distantPast) > entry.date
+    }
+    private var actionText: String? {
+        guard let at = snap.lastActionAt,
+              entry.date.timeIntervalSince(at) < actionDisplaySeconds,
+              let t = snap.lastAction, !t.isEmpty else { return nil }
+        return t
+    }
+    private var lockText: String {
+        actionText ?? (snap.locked == true ? "已上锁" : "未上锁")
+    }
+    private var lockColor: Color {
+        actionText != nil ? yellow
+            : (snap.locked == true ? mint : orange)
+    }
+
+    var body: some View {
+        Group {
+            switch family {
+            case .systemMedium: medium
+            case .systemLarge: large
+            default: small
+            }
+        }
+        .foregroundColor(.white)
+        .widgetURL(URL(string: "wcar://open"))
+        .containerBackground(for: .widget) { bg }
+    }
+
+    // MARK: 共用零件
+
+    private func bigRange(_ size: CGFloat) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 3) {
+            Text(rangeText)
+                .font(.system(size: size, weight: .heavy))
+                .italic().lineLimit(1).minimumScaleFactor(0.6)
+            Text("km")
+                .font(.system(size: size * 0.34, weight: .bold))
+                .italic().foregroundColor(ink2)
+            if snap.charging == true {
+                Image(systemName: "bolt.fill")
+                    .font(.system(size: size * 0.3, weight: .bold))
+                    .foregroundColor(yellow)
+            }
+        }
+    }
+
+    private var socPill: some View {
+        Text("\(socText)%")
+            .font(.system(size: 13, weight: .heavy)).italic()
+            .foregroundColor(.black)
+            .padding(.horizontal, 14).padding(.vertical, 3)
+            .background(yellow)
+            .clipShape(RoundedRectangle(cornerRadius: 6,
+                                        style: .continuous))
+            .lineLimit(1)
+    }
+
+    private var lockStatus: some View {
+        HStack(spacing: 4) {
+            Circle().fill(lockColor).frame(width: 6, height: 6)
+            Text(lockText)
+                .font(.system(size: 12, weight: .bold))
+                .foregroundColor(lockColor).lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+    }
+
+    /// 玻璃展柜：深色展厅渐变+玻璃框线+顶灯线+展台光，
+    /// 车图完整放框内不裁（跟车型/自定义车图）。
+    private var showCase: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(LinearGradient(
+                    colors: [Color(red: 0.16, green: 0.17, blue: 0.19),
+                             Color(red: 0.05, green: 0.05, blue: 0.06)],
+                    startPoint: .top, endPoint: .bottom))
+            VStack(spacing: 0) {
+                Rectangle().fill(Color.white.opacity(0.75))
+                    .frame(height: 2).padding(.horizontal, 18)
+                    .padding(.top, 7)
+                Spacer(minLength: 0)
+                Ellipse().fill(Color.white.opacity(0.20))
+                    .frame(height: 10).blur(radius: 5)
+                    .padding(.horizontal, 14).padding(.bottom, 5)
+            }
+            if let img = CustomCarImage.load(isT5: Prefs.isT5)
+                ?? (Prefs.isT5 ? CarT5Image.front45
+                    : CarFront45Image.front45Dark) {
+                Image(uiImage: img).resizable().scaledToFit()
+                    .padding(.horizontal, 8).padding(.vertical, 6)
+            }
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .stroke(Color.white.opacity(0.28), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .stroke(Color.white.opacity(0.10), lineWidth: 1)
+                .padding(4)
+        }
+    }
+
+    /// 小号胶囊快捷（锁车/空调）：图标+文字，状态色表状态
+    @ViewBuilder private func capsule(_ key: String) -> some View {
+        let isLock = key == "lock"
+        let active = isLock ? snap.locked == true : snap.acOn == true
+        let tint: Color = isPending(key) ? yellow
+            : isLock ? (active ? mint : orange)
+            : (active ? mint : .white)
+        let content = HStack(spacing: 4) {
+            Image(systemName: isLock
+                  ? (active ? "lock.fill" : "lock.open.fill")
+                  : "fan.fill")
+                .font(.system(size: 13, weight: .bold))
+            Text(isLock ? "锁车" : "空调")
+                .font(.system(size: 13, weight: .bold)).lineLimit(1)
+        }
+        .frame(maxWidth: .infinity).frame(height: 30)
+        .background(panel)
+        .foregroundColor(tint)
+        .clipShape(Capsule())
+        .overlay(Capsule().stroke(Color.white.opacity(0.22),
+                                  lineWidth: 1))
+        .contentShape(Capsule())
+        if isLock {
+            Button(intent: LockCarIntent(lock: snap.locked != true)) {
+                content
+            }.buttonStyle(.plain)
+        } else {
+            Button(intent: AcCarIntent(on: snap.acOn != true)) {
+                content
+            }.buttonStyle(.plain)
+        }
+    }
+
+    /// 中/大号圆形快捷（车门/后备箱/寻车/空调）
+    @ViewBuilder private func roundButton(_ key: String) -> some View {
+        let label = ["lock": "车门", "trunk": "后备箱",
+                     "find": "寻车", "ac": "空调"][key] ?? key
+        let active: Bool = key == "lock" ? snap.locked == true
+            : key == "trunk" ? snap.trunkOpen == true
+            : key == "ac" ? snap.acOn == true : false
+        let tint: Color = isPending(key) ? yellow
+            : key == "lock" ? (active ? mint : orange)
+            : (active ? mint : .white)
+        let content = VStack(spacing: 3) {
+            ZStack {
+                Circle().fill(panel)
+                    .overlay(Circle().stroke(
+                        Color.white.opacity(0.22), lineWidth: 1))
+                if key == "trunk" {
+                    TrunkIcon(open: snap.trunkOpen == true, color: tint)
+                        .scaleEffect(0.72)
+                } else {
+                    Image(systemName: key == "lock"
+                          ? (active ? "lock.fill" : "lock.open.fill")
+                          : key == "ac" ? "fan.fill"
+                          : "speaker.wave.2.fill")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(tint)
+                }
+            }.frame(width: 38, height: 38)
+            Text(label).font(.system(size: 10, weight: .medium))
+                .foregroundColor(ink2).lineLimit(1)
+        }
+        .frame(maxWidth: .infinity)
+        .contentShape(Rectangle())
+        switch key {
+        case "trunk":
+            Button(intent: TrunkCarIntent(
+                open: snap.trunkOpen != true)) { content }
+                .buttonStyle(.plain)
+        case "find":
+            Button(intent: FindCarIntent()) { content }
+                .buttonStyle(.plain)
+        case "ac":
+            Button(intent: AcCarIntent(on: snap.acOn != true)) {
+                content
+            }.buttonStyle(.plain)
+        default:
+            Button(intent: LockCarIntent(lock: snap.locked != true)) {
+                content
+            }.buttonStyle(.plain)
+        }
+    }
+
+    private var fourButtons: some View {
+        HStack(spacing: 6) {
+            roundButton("lock")
+            roundButton("trunk")
+            roundButton("find")
+            roundButton("ac")
+        }
+    }
+
+    private var notReady: some View {
+        Text("打开 W控车登录后控车")
+            .font(.system(size: 11, weight: .medium))
+            .foregroundColor(ink2).lineLimit(1)
+            .frame(maxWidth: .infinity).frame(height: 30)
+    }
+
+    // MARK: 小号（预览 v3：续航+电量胶囊+锁车/空调两快捷）
+
+    private var small: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text("剩余续航")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundColor(ink2)
+            bigRange(42)
+            socPill
+            Spacer(minLength: 0)
+            if ready {
+                HStack(spacing: 7) {
+                    capsule("lock")
+                    capsule("ac")
+                }
+            } else { notReady }
+        }
+        .padding(13)
+        .frame(maxWidth: .infinity, maxHeight: .infinity,
+               alignment: .topLeading)
+    }
+
+    // MARK: 中号（左数据，右展柜车图+四快捷）
+
+    private var medium: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text("剩余续航")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundColor(ink2)
+                bigRange(38)
+                socPill
+                Spacer(minLength: 0)
+                lockStatus
+            }
+            .frame(width: 118, alignment: .leading)
+            VStack(spacing: 5) {
+                showCase.frame(maxHeight: .infinity)
+                if ready { fourButtons } else { notReady }
+            }
+        }
+        .padding(13)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    // MARK: 大号（展柜车图+续航电量+温度/总里程/胎压+四快捷）
+
+    private var tireText: String {
+        let vals = (snap.tiresKpa ?? []).compactMap { $0 }
+        guard !vals.isEmpty else { return "--" }
+        let avg = vals.reduce(0, +) / Double(vals.count) / 100
+        let ok = vals.allSatisfy { $0 >= 200 && $0 <= 320 }
+        return String(format: "%.1f bar %@", avg, ok ? "正常" : "待确认")
+    }
+
+    private func infoCol(_ title: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.system(size: 10, weight: .medium))
+                .foregroundColor(ink2).lineLimit(1)
+            Text(value).font(.system(size: 13, weight: .bold))
+                .italic().lineLimit(1).minimumScaleFactor(0.65)
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var large: some View {
+        VStack(spacing: 9) {
+            showCase.frame(height: 138)
+            HStack(alignment: .center, spacing: 10) {
+                bigRange(40)
+                Spacer(minLength: 0)
+                VStack(alignment: .trailing, spacing: 4) {
+                    socPill
+                    lockStatus
+                }
+            }
+            HStack(spacing: 10) {
+                infoCol("车内温度",
+                        snap.insideTemp.map {
+                            "\(Int($0.rounded()))°C" } ?? "--")
+                infoCol("总里程",
+                        snap.odoKm.map {
+                            "\(Int($0.rounded())) km" } ?? "--")
+                infoCol("胎压", tireText)
+            }
+            Spacer(minLength: 0)
+            if ready { fourButtons } else { notReady }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+struct GarageWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "WCarGarageWidget",
+                            provider: Provider()) { entry in
+            GarageWidgetView(entry: entry)
+        }
+        .configurationDisplayName("W控车·车库展柜")
+        .description("车库玻璃展柜风格：续航电量，桌面直接锁车/空调/后备箱/寻车")
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+        .contentMarginsDisabled()
+    }
+}
+
 struct WCarWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "WCarWidget", provider: Provider()) { entry in
@@ -1626,5 +1962,14 @@ struct WCarWidget: Widget {
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge,
                             .accessoryCircular, .accessoryRectangular, .accessoryInline])
         .contentMarginsDisabled()
+    }
+}
+
+
+@main
+struct WCarWidgetBundle: WidgetBundle {
+    var body: some Widget {
+        WCarWidget()
+        GarageWidget()
     }
 }
