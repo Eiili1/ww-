@@ -1616,7 +1616,7 @@ struct WCarWidgetView: View {
 }
 
 
-// MARK: - 车库展柜小组件（v1.6.2 自测，真实展柜图）
+// MARK: - 车库展柜小组件（v1.6.4 自测，展柜边缘羽化）
 // 独立小组件「W控车·车库展柜」，不改原有模块化小组件：
 // 小号续航大数字+黄色电量胶囊+锁车/空调两快捷；
 // 中号左数据右玻璃展柜车图+四快捷；大号展柜车图+
@@ -1745,11 +1745,28 @@ struct GarageWidgetView: View {
                 }
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: 10,
-                                    style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 10,
-                                  style: .continuous)
-            .stroke(Color.white.opacity(0.28), lineWidth: 1))
+        // 边缘羽化：四边渐隐进小组件底色，不要硬框/描边，
+        // 展柜像融进背景而不是被框住贴上去。
+        .overlay(
+            VStack(spacing: 0) {
+                LinearGradient(colors: [bg, bg.opacity(0)],
+                               startPoint: .top, endPoint: .bottom)
+                    .frame(height: 30)
+                Spacer(minLength: 0)
+                LinearGradient(colors: [bg.opacity(0), bg],
+                               startPoint: .top, endPoint: .bottom)
+                    .frame(height: 34)
+            }.allowsHitTesting(false))
+        .overlay(
+            HStack(spacing: 0) {
+                LinearGradient(colors: [bg, bg.opacity(0)],
+                               startPoint: .leading, endPoint: .trailing)
+                    .frame(width: 30)
+                Spacer(minLength: 0)
+                LinearGradient(colors: [bg.opacity(0), bg],
+                               startPoint: .leading, endPoint: .trailing)
+                    .frame(width: 30)
+            }.allowsHitTesting(false))
     }
 
     /// 小号胶囊快捷（锁车/空调）：图标+文字，状态色表状态
@@ -1907,12 +1924,13 @@ struct GarageWidgetView: View {
         func cell(_ i: Int) -> some View {
             let v: Double? = i < tires.count ? tires[i] : nil
             let warn = v.map { $0 < 200 || $0 > 320 } ?? false
-            return HStack(spacing: 3) {
+            return HStack(spacing: 2) {
                 Text(labels[i])
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundColor(ink2)
+                    .font(.system(size: 9, weight: .medium))
+                    .foregroundColor(ink2).fixedSize()
                 Text(v.map { String(format: "%.2f", $0 / 100) } ?? "--")
-                    .font(.system(size: 12, weight: .bold)).italic()
+                    .font(.system(size: 11, weight: .bold)).italic()
+                    .fixedSize()
                     .foregroundColor(warn
                         ? Color(red: 1, green: 0.35, blue: 0.3)
                         : .white)
@@ -1921,9 +1939,9 @@ struct GarageWidgetView: View {
         return VStack(alignment: .leading, spacing: 2) {
             Text("胎压 bar").font(.system(size: 10, weight: .medium))
                 .foregroundColor(ink2).lineLimit(1)
-            HStack(spacing: 8) { cell(0); cell(1) }
-            HStack(spacing: 8) { cell(2); cell(3) }
-        }.frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 10) { cell(0); cell(1) }
+            HStack(spacing: 10) { cell(2); cell(3) }
+        }.frame(width: 128, alignment: .leading)
     }
 
     private func infoCol(_ title: String, _ value: String) -> some View {
@@ -1946,7 +1964,7 @@ struct GarageWidgetView: View {
                     lockStatus
                 }
             }
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 infoCol("车内温度",
                         snap.insideTemp.map {
                             "\(Int($0.rounded()))°C" } ?? "--")
