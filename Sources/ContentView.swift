@@ -1868,17 +1868,17 @@ struct VehiclePage: View {
 // 没上报改显总里程，不编数。车灯无远程指令不摆假按钮，
 // 右侧竖排换定位真入口；分类「灯光雨刮」无真功能换充电。
 extension VehiclePage {
-    // 车库样式变量（v1.7.7 照 Yard 参数）：强调黄 #FFD000，
-    // 数据卡 rgba(18,22,28,0.52)+ultraThinMaterial 深色毛玻璃，
-    // 边框白 0.10/1pt，数据卡圆角 16，分类/涂装圆角 12，
-    // 分类底白 0.08、边框白 0.12，背景整体压暗约 18%
+    // 车库样式变量（v1.7.8 对齐 Gemini 效果图）：强调黄 #FFD000，
+    // 数据卡更透更小 rgba(18,22,28,0.34)+ultraThinMaterial，
+    // 边框白 0.08/1pt，数据卡圆角 14，分类/涂装圆角 12，
+    // 分类钮压暗（黑 0.42 罩毛玻璃，不再发灰），边框白 0.10
     private var garageYellow: Color { Color(red: 1.0, green: 208.0/255.0, blue: 0.0) }
     private var garagePanelBg: Color {
-        Color(red: 18.0/255.0, green: 22.0/255.0, blue: 28.0/255.0).opacity(0.52)
+        Color(red: 18.0/255.0, green: 22.0/255.0, blue: 28.0/255.0).opacity(0.34)
     }
-    private var garageGlassBorder: Color { Color.white.opacity(0.10) }
-    private var garageCategoryBg: Color { Color.white.opacity(0.08) }
-    private var garageCategoryBorder: Color { Color.white.opacity(0.12) }
+    private var garageGlassBorder: Color { Color.white.opacity(0.08) }
+    private var garageCategoryBg: Color { Color.black.opacity(0.42) }
+    private var garageCategoryBorder: Color { Color.white.opacity(0.10) }
 
     private var garagePage: some View {
         GeometryReader { geo in
@@ -1997,13 +1997,13 @@ extension VehiclePage {
         if garageBgNorm == 4 {
             // 模型展柜：右侧圆地台放大整圈在画面内，车对准
             // 地台中心整车落在台面内；手动调整在此基础上挪
-            return (64, 53, 0.253, 0.54, 0,
+            return (48, 58, 0.253, 0.60, 0,
                     Color(red: 1.0, green: 0.88, blue: 0.72))
         }
         // 玻璃展柜：发光框保留，车盒内居中，
         // 四轮在发光框内不压线；手动调整在此基础上挪，
         // 长按锁定记住
-        return (0, 46, 0.328, 0.44, 0,
+        return (6, 52, 0.328, 0.52, 0,
                 Color(red: 0.75, green: 0.85, blue: 1.0))
     }
 
@@ -2014,7 +2014,7 @@ extension VehiclePage {
     /// 各场景默认距离（算阴影缩放用：车调大阴影
     /// 跟着宽、调小跟着窄）
     private func garageDefaultDistance(bg: Int) -> CGFloat {
-        bg == 4 ? 14.4 : 11.9
+        bg == 4 ? 13.0 : 10.6
     }
 
     /// 载入当前场景长按锁定的位置/大小（没锁过回默认）；
@@ -2313,7 +2313,7 @@ extension VehiclePage {
         // 顶部不做黑条，背景灯光露到边
         .overlay(LinearGradient(
             colors: [Color.black.opacity(0.42), Color.black.opacity(0.10),
-                     Color.clear, Color.black.opacity(0.22)],
+                     Color.clear, Color.black.opacity(0.38)],
             startPoint: .top, endPoint: .bottom))
     }
 
@@ -2355,34 +2355,34 @@ extension VehiclePage {
         .overlay(Color.black.opacity(0.18))  // 背景整体压暗约 18%，不压成纯黑
         .overlay(LinearGradient(
             colors: [Color.black.opacity(0.35), Color.clear,
-                     Color.black.opacity(0.25)],
+                     Color.black.opacity(0.42)],
             startPoint: .top, endPoint: .bottom))
         // 地面光色融合：场景地面光晕漫到车底一带，
         // 车不再像贴在背景前面（暖光停车场/车间、冷光展柜）
         .overlay(LinearGradient(
             colors: [Color.clear, Color.clear,
-                     garagePlacement.tint.opacity(0.16),
+                     garagePlacement.tint.opacity(0.22),
                      garagePlacement.tint.opacity(0.05)],
             startPoint: .top, endPoint: .bottom))
         
     }
 
     private func garageDataPanel(_ car: CarState) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 3) {
             Text(garageModelName)
-                .font(.system(size: 19, weight: .black)).italic()
+                .font(.system(size: 17, weight: .black)).italic()
                 .foregroundColor(.white)
                 .lineLimit(1).minimumScaleFactor(0.8)
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(intText(car.rangeKm))
-                    .font(.system(size: 46, weight: .black)).italic()
+                    .font(.system(size: 40, weight: .black)).italic()
                     .tracking(-1)
                     .scaleEffect(x: 0.82, anchor: .leading)
                     .foregroundColor(.white)
                     .contentTransition(.numericText(value: car.rangeKm ?? 0))
                     .animation(.spring(response: 0.45, dampingFraction: 0.90),
                                value: car.rangeKm)
-                Text("km").font(.system(size: 17, weight: .black)).italic()
+                Text("km").font(.system(size: 15, weight: .black)).italic()
                     .scaleEffect(x: 0.85, anchor: .leading)
                     .foregroundColor(.white.opacity(0.7))
             }
@@ -2403,7 +2403,7 @@ extension VehiclePage {
                     RoundedRectangle(cornerRadius: 1.5)
                         .fill((car.soc ?? 0) >= Double(i + 1) * 10 - 5
                               ? garageYellow : Color.white.opacity(0.18))
-                        .frame(width: 10, height: 5)
+                        .frame(width: 8.5, height: 4.5)
                 }
             }
             garageDataRow("车内温度",
@@ -2420,12 +2420,12 @@ extension VehiclePage {
                 .foregroundColor(.white.opacity(0.5))
                 .lineLimit(1).minimumScaleFactor(0.85)
         }
-        .padding(12)
-        // 深色毛玻璃：ultraThinMaterial 模糊 + rgba(18,22,28,0.52)
+        .padding(.horizontal, 11).padding(.vertical, 10)
+        // 深色毛玻璃：ultraThinMaterial 模糊 + rgba(18,22,28,0.34) 更透
         //  tint，两场景（浅水泥墙/深玻璃盒）上文字都清晰，无硬黑边
-        .background(garagePanelBg, in: RoundedRectangle(cornerRadius: 16))
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16)
+        .background(garagePanelBg, in: RoundedRectangle(cornerRadius: 14))
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14)
             .stroke(garageGlassBorder, lineWidth: 1))
     }
 
@@ -2440,7 +2440,7 @@ extension VehiclePage {
                 .scaleEffect(x: 0.85, anchor: .trailing)
                 .foregroundColor(.white)
         }
-        .frame(width: 118)
+        .frame(width: 104)
     }
 
     private var garageModelName: String {
@@ -2524,7 +2524,7 @@ extension VehiclePage {
         }
         .foregroundColor(.white)
         .frame(maxWidth: .infinity).frame(height: 42)
-        // 暗色磨砂玻璃：白 0.08 底 + 毛玻璃，边框白 0.12，圆角 12
+        // 暗色磨砂玻璃：黑 0.42 罩毛玻璃压暗，边框白 0.10，圆角 12
         .background(garageCategoryBg, in: RoundedRectangle(cornerRadius: 12))
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12)
@@ -6392,6 +6392,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.7.8", "2027-01-02", "自测版：车库页对齐 Gemini 效果图——左上数据卡更透更小（深底透明度降、卡宽收窄、续航数字收一点），不再一大块灰卡压着背景；胎压/充电/空调/定位分类钮和右侧圆钮压暗成深色磨砂，不再发灰；两场景车模默认放大并往画面中间靠（长按锁定过的点复位回新默认）；背景上下沿渐隐融进页面底色，地面光色加重，车和背景更贴。待实机确认：数据卡透但字清、分类钮够暗、车够大居中不探边。"),
         ("v1.7.7", "2027-01-02", "自测版：车库页照参数重做样式——左上数据卡换深色毛玻璃（半透明深底加背景模糊、细白边、圆角加大），续航大数字放大，浅色水泥墙和深色玻璃盒上都看得清，不再是纯黑硬边框。两场景背景整体压暗一点，车轮接触阴影加重，玻璃盒底边补一道灯带微反射，车不像浮在背景上。胎压/充电/空调/定位分类行换磨砂玻璃圆角钮，图标换极简线性。黄色只留亮光哑光激活态、电量胶囊和选中涂装的边框对勾，涂装卡圆角加大、选中不再整卡黄底，上锁保持绿色。待实机确认：数据卡毛玻璃感、背景压暗不发黑、分类钮和涂装卡样子。"),
         ("v1.7.6", "2027-01-02", "自测版：车库涂装行亮光/哑光改横排显示，不再被挤成上下两个字；涂装卡选中对勾完整露出，不再被卡片边缘切掉，自定义卡同口径。待实机确认：亮光哑光一行横排、选中勾完整。"),
         ("v1.7.5", "2027-01-02", "自测版：车库小组件照 Gemini 优化图改——完整玻璃盒整图等比显示不裁边，车居中停在盒内，左右侧面玻璃各映一层淡淡的翻转车影；四个快捷按钮换毛玻璃圆钮；电量换电池胶囊加橙色进度条（比例是真电量），已上锁状态保留。小号大号同用这套。待实机确认：盒子完整、倒影淡淡的自然、按钮毛玻璃感、进度条比例对。"),
