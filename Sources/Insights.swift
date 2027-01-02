@@ -214,23 +214,6 @@ struct TripHistoryPage: View {
             } message: {
                 Text("定位权限只用来在后台记录开车轨迹、生成行程路线，数据只存手机本地、不上传。系统会先问「使用期间」，允许后还会问一次，请选「始终」，否则后台记不了。如果是去系统设置里改的「始终」，改完先打开一次 W控车再开车，不然后台记录起不来。")
             }
-            NavigationLink { ProbeSyncPage() } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: "qrcode.viewfinder")
-                        .font(.title3).foregroundColor(Theme.mint)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("车机探针同步").font(.body)
-                            .foregroundColor(Theme.ink)
-                        Text("车机记点，扫码拉回行程；只存手机本地")
-                            .font(.caption)
-                            .foregroundColor(Theme.ink2)
-                    }
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundColor(Theme.ink3)
-                }.card()
-            }.buttonStyle(.plain)
             TripCalendarCard(trips: all,
                              displayedMonth: $displayedMonth,
                              selectedDay: $selectedDay)
@@ -275,7 +258,7 @@ struct TripHistoryPage: View {
                         }.card()
                     }.buttonStyle(.plain)
                 }
-                Text("标「GPS记录」的是后台定位记下的真实轨迹，标「车机探针记录」的是车机记点、扫码同步回来的轨迹；其余是本地快照推算（估算），没打开 App 的时段可能漏记或合并。日历按出发日归类，跨零点的行程算出发那天。")
+                Text("标「GPS记录」的是后台定位记下的真实轨迹；其余是本地快照推算（估算），没打开 App 的时段可能漏记或合并。日历按出发日归类，跨零点的行程算出发那天。")
                     .font(.footnote).foregroundColor(Theme.ink3)
             }
         }
