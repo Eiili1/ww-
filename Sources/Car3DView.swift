@@ -1487,6 +1487,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     private var garageLightingOn = false
     private var garageLightingBg = -1
     private var shadowNode = SCNNode()
+    private var wheelShadowNode = SCNNode() // 车库页四轮接触阴影
     private var poolFront = SCNNode()
     private var poolRear = SCNNode()
     private var chargeLightNode = SCNNode()
@@ -1771,7 +1772,8 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         }
         // 接触阴影跟着车走、贴轮底：车库页加实一点透黑，
         // 和页面椭圆阴影叠出落地感；离页恢复原接触阴影
-        shadowNode.opacity = on ? 0.62 : 1
+        shadowNode.opacity = on ? 0.85 : 1
+        wheelShadowNode.isHidden = !on
         lastLightEnv = -999 // 环境图走3D页同一光影档
     }
 
@@ -1988,6 +1990,26 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         shadowNode.renderingOrder = -10
         scene.rootNode.addChildNode(shadowNode)
 
+        // 车库页四轮接触阴影：整车阴影太散、亮台面上轮下看不见，
+        // 每个轮胎正下方一团实影，车才像压在地面上。
+        // 只在车库页显示（applyGarageLighting 控制），3D 页原样。
+        let wheelImg = radialImage(stops: [
+            (0, UIColor.black.withAlphaComponent(0.95)),
+            (0.55, UIColor.black.withAlphaComponent(0.65)),
+            (1, .clear),
+        ])
+        for wx in [CGFloat(-1.45), 1.45] {
+            for wz in [CGFloat(-0.78), 0.78] {
+                let w = groundPlane(width: 1.05, depth: 0.62,
+                                    image: wheelImg, additive: false)
+                w.position = SCNVector3(Float(wx), 0.006, Float(wz))
+                w.renderingOrder = -8
+                wheelShadowNode.addChildNode(w)
+            }
+        }
+        wheelShadowNode.isHidden = true
+        scene.rootNode.addChildNode(wheelShadowNode)
+
         // 前光池照原软件：单平面 6×9.6（原坐标，中心 z=-5.55
         // → 本坐标 x=5.55、长 9.6 宽 6），双光斑贴图
         // （33%/67% 横排、纵 52%、半径 143.36/512、纵向拉伸 1.3），
@@ -2096,6 +2118,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             // 相机/车位置一次到位，不闪不跳
             carNode.removeAllAnimations()
             shadowNode.removeAllAnimations()
+            wheelShadowNode.removeAllAnimations()
             SCNTransaction.begin()
             SCNTransaction.disableActions = true
             scene.background.contents = nil
@@ -2117,6 +2140,8 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
                 carNode.scale = SCNVector3(0.5, 0.5, 0.5)
                 shadowNode.position = SCNVector3(start.x, 0.004, start.z)
                 shadowNode.scale = SCNVector3(0.5, 0.5, 0.5)
+                wheelShadowNode.position = SCNVector3(start.x, 0, start.z)
+                wheelShadowNode.scale = SCNVector3(0.5, 0.5, 0.5)
                 SCNTransaction.commit() // 摆正事务结束，下面开出动画照常播
                 SCNTransaction.begin()
                 SCNTransaction.animationDuration = 2.5
@@ -2126,6 +2151,8 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
                 carNode.scale = SCNVector3(1, 1, 1)
                 shadowNode.position = SCNVector3(0, 0.004, 0)
                 shadowNode.scale = SCNVector3(1, 1, 1)
+                wheelShadowNode.position = SCNVector3(0, 0, 0)
+                wheelShadowNode.scale = SCNVector3(1, 1, 1)
                 SCNTransaction.commit()
             } else if homeFraming {
                 yaw = 0.72; pitch = 0.24; distance = 12.4
@@ -2141,6 +2168,8 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
                 carNode.scale = SCNVector3(1, 1, 1)
                 shadowNode.position = SCNVector3(0, 0.004, 0)
                 shadowNode.scale = SCNVector3(1, 1, 1)
+                wheelShadowNode.position = SCNVector3(0, 0, 0)
+                wheelShadowNode.scale = SCNVector3(1, 1, 1)
             }
             shadowNode.isHidden = false
             if !garageFraming { SCNTransaction.commit() }
@@ -2735,6 +2764,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         yaw = .pi - 0.72; pitch = 0.30; distance = 12.6
         updateCamera()
         shadowNode.isHidden = true
+        wheelShadowNode.isHidden = true
         poolFront.isHidden = true
         poolRear.isHidden = true
         chargeLightNode.isHidden = true
@@ -2750,6 +2780,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             let onWhite = view.snapshot()
             self.scene.background.contents = nil
             self.shadowNode.isHidden = false
+            self.wheelShadowNode.isHidden = !self.garageLightingOn
             self.scene.background.contents = nil
             self.chargeLightNode.isHidden = !(self.config?.charging ?? false)
             if let cfg = self.config, let mats = self.mats {
