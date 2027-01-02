@@ -1868,7 +1868,17 @@ struct VehiclePage: View {
 // 没上报改显总里程，不编数。车灯无远程指令不摆假按钮，
 // 右侧竖排换定位真入口；分类「灯光雨刮」无真功能换充电。
 extension VehiclePage {
-    private var garageYellow: Color { Color(red: 1.0, green: 0.84, blue: 0.0) }
+    // 车库样式变量（v1.7.7 照 Yard 参数）：强调黄 #FFD000，
+    // 数据卡 rgba(18,22,28,0.52)+ultraThinMaterial 深色毛玻璃，
+    // 边框白 0.10/1pt，数据卡圆角 16，分类/涂装圆角 12，
+    // 分类底白 0.08、边框白 0.12，背景整体压暗约 18%
+    private var garageYellow: Color { Color(red: 1.0, green: 208.0/255.0, blue: 0.0) }
+    private var garagePanelBg: Color {
+        Color(red: 18.0/255.0, green: 22.0/255.0, blue: 28.0/255.0).opacity(0.52)
+    }
+    private var garageGlassBorder: Color { Color.white.opacity(0.10) }
+    private var garageCategoryBg: Color { Color.white.opacity(0.08) }
+    private var garageCategoryBorder: Color { Color.white.opacity(0.12) }
 
     private var garagePage: some View {
         GeometryReader { geo in
@@ -1947,7 +1957,9 @@ extension VehiclePage {
                 Image(systemName: "rectangle.grid.2x2")
                     .font(.system(size: 15, weight: .semibold))
                     .frame(width: 36, height: 36)
-                    .background(Color.white.opacity(0.10), in: Circle())
+                    .background(garageCategoryBg, in: Circle())
+                    .background(.ultraThinMaterial, in: Circle())
+                    .overlay(Circle().stroke(garageCategoryBorder, lineWidth: 1))
                     .foregroundColor(.white)
             }
             .accessibilityLabel("切换主页风格")
@@ -1962,7 +1974,9 @@ extension VehiclePage {
                                : .default,
                                value: state.manualRefreshing)
                     .frame(width: 36, height: 36)
-                    .background(Color.white.opacity(0.10), in: Circle())
+                    .background(garageCategoryBg, in: Circle())
+                    .background(.ultraThinMaterial, in: Circle())
+                    .overlay(Circle().stroke(garageCategoryBorder, lineWidth: 1))
                     .foregroundColor(.white)
             }.disabled(state.busy || state.manualRefreshing)
             .accessibilityLabel(state.manualRefreshing ? "正在刷新" : "刷新车况")
@@ -2061,7 +2075,7 @@ extension VehiclePage {
                     // 车子底部实影芯：紧贴车底一整片压实，
                     // 车压在地面上不飘（整车一片，不做轮胎印）
                     Ellipse().fill(Color.black.opacity(
-                        garageBgNorm == 4 ? 0.72 : 0.62))
+                        garageBgNorm == 4 ? 0.78 : 0.68))
                         .frame(width: UIScreen.main.bounds.width
                                * garagePlacement.shadowW * garageShadowScale
                                * (garageBgNorm == 4 ? 0.68 : 0.72),
@@ -2251,6 +2265,15 @@ extension VehiclePage {
                              Color.white.opacity(0.02)],
                     startPoint: .top, endPoint: .bottom))
                 .blur(radius: 6)
+                // 展柜底边灯带微弱反射：盒底一道横向柔光
+                Rectangle()
+                    .fill(LinearGradient(
+                        colors: [Color.clear, Color.white.opacity(0.13),
+                                 Color.clear],
+                        startPoint: .leading, endPoint: .trailing))
+                    .frame(width: w * 0.82, height: 3)
+                    .blur(radius: 3)
+                    .position(x: w * 0.50, y: h * 0.755)
             }
             .blendMode(.screen)
             .clipped()
@@ -2284,6 +2307,7 @@ extension VehiclePage {
                 }
                 .frame(width: geo.size.width, height: geo.size.height)
                 .clipped()
+                .overlay(Color.black.opacity(0.18))  // 背景整体压暗约 18%，车与信息跳出来
         }
         // 只压一点上下沿让标题和分类行看得清，
         // 顶部不做黑条，背景灯光露到边
@@ -2328,6 +2352,7 @@ extension VehiclePage {
             }
         }
         .clipped()
+        .overlay(Color.black.opacity(0.18))  // 背景整体压暗约 18%，不压成纯黑
         .overlay(LinearGradient(
             colors: [Color.black.opacity(0.35), Color.clear,
                      Color.black.opacity(0.25)],
@@ -2350,27 +2375,27 @@ extension VehiclePage {
                 .lineLimit(1).minimumScaleFactor(0.8)
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(intText(car.rangeKm))
-                    .font(.system(size: 38, weight: .black)).italic()
+                    .font(.system(size: 46, weight: .black)).italic()
                     .tracking(-1)
                     .scaleEffect(x: 0.82, anchor: .leading)
                     .foregroundColor(.white)
                     .contentTransition(.numericText(value: car.rangeKm ?? 0))
                     .animation(.spring(response: 0.45, dampingFraction: 0.90),
                                value: car.rangeKm)
-                Text("km").font(.system(size: 15, weight: .black)).italic()
+                Text("km").font(.system(size: 17, weight: .black)).italic()
                     .scaleEffect(x: 0.85, anchor: .leading)
                     .foregroundColor(.white.opacity(0.7))
             }
             HStack(spacing: 8) {
                 Text("电池电量").font(.caption)
-                    .foregroundColor(.white.opacity(0.75))
+                    .foregroundColor(.white.opacity(0.62))
                 Text("\(intText(car.soc))%")
                     .font(.system(size: 13, weight: .black)).italic()
                     .scaleEffect(x: 0.85, anchor: .leading)
                     .foregroundColor(.black)
                     .padding(.horizontal, 6).padding(.vertical, 1)
                     .background(garageYellow)
-                    .clipShape(RoundedRectangle(cornerRadius: 3))
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
             }
             // 黄色分段电量条：10 段按电量点亮
             HStack(spacing: 3) {
@@ -2395,17 +2420,18 @@ extension VehiclePage {
                 .foregroundColor(.white.opacity(0.5))
                 .lineLimit(1).minimumScaleFactor(0.85)
         }
-        .padding(10)
-        .background(Color.black.opacity(garageBgNorm == 4 ? 0.45 : 0.65),
-                    in: RoundedRectangle(cornerRadius: 4))
-        .overlay(alignment: .top) {
-            Rectangle().fill(Color.white.opacity(0.55)).frame(height: 1.5)
-        }
+        .padding(12)
+        // 深色毛玻璃：ultraThinMaterial 模糊 + rgba(18,22,28,0.52)
+        //  tint，两场景（浅水泥墙/深玻璃盒）上文字都清晰，无硬黑边
+        .background(garagePanelBg, in: RoundedRectangle(cornerRadius: 16))
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16)
+            .stroke(garageGlassBorder, lineWidth: 1))
     }
 
     private func garageDataRow(_ label: String, _ value: String) -> some View {
         HStack(spacing: 14) {
-            Text(label).font(.caption).foregroundColor(.white.opacity(0.75))
+            Text(label).font(.caption).foregroundColor(.white.opacity(0.62))
                 .lineLimit(1).fixedSize(horizontal: true, vertical: false)
             Spacer(minLength: 0)
             Text(value).font(.system(size: 13, weight: .black)).italic()
@@ -2442,13 +2468,10 @@ extension VehiclePage {
                          : (locked ? Color(red: 0.25, green: 0.85, blue: 0.45)
                             : .orange))
         .padding(.horizontal, 10).padding(.vertical, 6)
-        .background(Color.black.opacity(0.5),
-                    in: RoundedRectangle(cornerRadius: 4))
-        .overlay(alignment: .leading) {
-            Rectangle().fill(garageYellow).frame(width: 3)
-        }
-        .overlay(RoundedRectangle(cornerRadius: 4)
-            .stroke(Color.white.opacity(0.14), lineWidth: 1))
+        .background(garagePanelBg, in: RoundedRectangle(cornerRadius: 12))
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12)
+            .stroke(garageGlassBorder, lineWidth: 1))
     }
 
     private func garageRailIcon(icon: String) -> some View {
@@ -2456,8 +2479,9 @@ extension VehiclePage {
             .font(.system(size: 17, weight: .semibold))
             .foregroundColor(.white)
             .frame(width: 38, height: 38)
-            .background(Color.black.opacity(0.45), in: Circle())
-            .overlay(Circle().stroke(Color.white.opacity(0.16), lineWidth: 1))
+            .background(garageCategoryBg, in: Circle())
+            .background(.ultraThinMaterial, in: Circle())
+            .overlay(Circle().stroke(garageCategoryBorder, lineWidth: 1))
     }
 
     private func garageRailButton(icon: String, label: String,
@@ -2470,13 +2494,13 @@ extension VehiclePage {
     private func garageCategories(_ car: CarState) -> some View {
         HStack(spacing: 6) {
             NavigationLink { TireDetailPage() } label: {
-                garageCategory(icon: "gauge.medium", title: "胎压")
+                garageCategory(icon: "gauge", title: "胎压")
             }.buttonStyle(.plain).frame(maxWidth: .infinity)
             NavigationLink { ChargePage() } label: {
-                garageCategory(icon: "bolt.car.fill", title: "充电")
+                garageCategory(icon: "bolt.car", title: "充电")
             }.buttonStyle(.plain).frame(maxWidth: .infinity)
             NavigationLink { AcPage() } label: {
-                garageCategory(icon: "fan.fill", title: "空调")
+                garageCategory(icon: "fan", title: "空调")
             }.buttonStyle(.plain).frame(maxWidth: .infinity)
             if let lat = car.latitude, let lon = car.longitude {
                 NavigationLink {
@@ -2494,16 +2518,17 @@ extension VehiclePage {
 
     private func garageCategory(icon: String, title: String) -> some View {
         HStack(spacing: 5) {
-            Image(systemName: icon).font(.system(size: 13, weight: .semibold))
+            Image(systemName: icon).font(.system(size: 14, weight: .regular))
             Text(title).font(.footnote.weight(.semibold))
                 .lineLimit(1).minimumScaleFactor(0.8)
         }
         .foregroundColor(.white)
-        .frame(maxWidth: .infinity).frame(height: 40)
-        .background(Color.black.opacity(0.72),
-                    in: RoundedRectangle(cornerRadius: 2))
-        .overlay(RoundedRectangle(cornerRadius: 2)
-            .stroke(Color.white.opacity(0.35), lineWidth: 1))
+        .frame(maxWidth: .infinity).frame(height: 42)
+        // 暗色磨砂玻璃：白 0.08 底 + 毛玻璃，边框白 0.12，圆角 12
+        .background(garageCategoryBg, in: RoundedRectangle(cornerRadius: 12))
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12)
+            .stroke(garageCategoryBorder, lineWidth: 1))
         .contentShape(Rectangle())
     }
 
@@ -2513,25 +2538,25 @@ extension VehiclePage {
     private func garageShortcuts(_ car: CarState) -> some View {
         HStack(spacing: 0) {
             garageShortcut(icon: "lock.open.fill", title: "解锁",
-                           tint: car.locked == false ? .orange : .white) {
+                           tint: car.locked == false ? .orange : Color.white.opacity(0.78)) {
                 Task { await state.operate(.lock(false),
                                            explicitUnlock: true) }
             }
             garageShortcut(icon: "lock.fill", title: "上锁",
                            tint: car.locked == true
                                ? Color(red: 0.25, green: 0.85, blue: 0.45)
-                               : .white) {
+                               : Color.white.opacity(0.78)) {
                 Task { await state.operate(.lock(true)) }
             }
             garageShortcut(icon: "car.rear.fill", title: "后备箱",
-                           tint: state.trunkOpen == true ? garageYellow : .white) {
+                           tint: state.trunkOpen == true ? .white : Color.white.opacity(0.78)) {
                 trunkChoice = true
             }
             .popover(isPresented: $trunkChoice, arrowEdge: .bottom) {
                 trunkChoicePopover
             }
             garageShortcut(icon: "speaker.wave.2.fill", title: "寻车",
-                           tint: .white) {
+                           tint: Color.white.opacity(0.78)) {
                 Task { await state.operate(.find) }
             }
         }
@@ -2574,8 +2599,10 @@ extension VehiclePage {
                     garageFinishButton(title: "亮光", finish: 1)
                     garageFinishButton(title: "哑光", finish: 5)
                 }
-                .background(Color.white.opacity(0.10),
-                            in: RoundedRectangle(cornerRadius: 8))
+                .background(garageCategoryBg,
+                            in: RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12)
+                    .stroke(garageCategoryBorder, lineWidth: 1))
                 Spacer()
                 // 场景切换：玻璃展柜 / 模型展柜（水泥墙圆转台，
                 // 车在转台上慢慢转动），选择记住
@@ -2595,8 +2622,12 @@ extension VehiclePage {
                           systemImage: "arrow.triangle.2.circlepath")
                         .font(.footnote.weight(.semibold)).foregroundColor(.white)
                         .padding(.horizontal, 10).padding(.vertical, 6)
-                        .background(Color.white.opacity(0.10),
-                                    in: RoundedRectangle(cornerRadius: 8))
+                        .background(garageCategoryBg,
+                                    in: RoundedRectangle(cornerRadius: 12))
+                        .background(.ultraThinMaterial,
+                                    in: RoundedRectangle(cornerRadius: 12))
+                        .overlay(RoundedRectangle(cornerRadius: 12)
+                            .stroke(garageCategoryBorder, lineWidth: 1))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("切换车库场景，当前\(garageBgNorm == 4 ? "模型展柜" : "玻璃展柜")")
@@ -2627,7 +2658,7 @@ extension VehiclePage {
                 .padding(.horizontal, 6).padding(.vertical, 6)
                 .background(garageFinishIndex == finish
                             ? garageYellow : Color.clear,
-                            in: RoundedRectangle(cornerRadius: 8))
+                            in: RoundedRectangle(cornerRadius: 10))
         }.buttonStyle(.plain)
     }
 
@@ -2639,7 +2670,7 @@ extension VehiclePage {
             VStack(alignment: .leading, spacing: 0) {
                 ZStack(alignment: .topLeading) {
                     // 选中黄底衬透明抠图车身，未选中深灰底
-                    selected ? garageYellow : Color(red: 0.16, green: 0.17, blue: 0.20)
+                    Color(red: 0.16, green: 0.17, blue: 0.20)
                     // 卡片车图：从 Yard 发的 3D 页彩绘截图抠出的
                     // 透明底完整车身图，静态不动不自绘涂装；等比
                     // 适配留边，整车完整显示不裁车头车尾
@@ -2660,20 +2691,20 @@ extension VehiclePage {
                     if selected {
                         Image(systemName: "checkmark")
                             .font(.system(size: 11, weight: .heavy))
+                            .foregroundColor(garageYellow)
                             .frame(width: 13, height: 13)
                             .padding(.trailing, 1)
                     }
                 }
-                .foregroundColor(selected ? .black : .white)
+                .foregroundColor(.white)
                 .padding(.horizontal, 7).padding(.vertical, 6)
                 .frame(width: cardW, alignment: .leading)
-                .background(selected ? Color.white
-                            : Color(red: 0.13, green: 0.14, blue: 0.17))
+                .background(Color(red: 0.13, green: 0.14, blue: 0.17))
             }
-            .clipShape(RoundedRectangle(cornerRadius: 4))
-            .overlay(RoundedRectangle(cornerRadius: 4)
-                .stroke(selected ? garageYellow : Color.white.opacity(0.14),
-                        lineWidth: selected ? 2.5 : 1))
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12)
+                .stroke(selected ? garageYellow : garageCategoryBorder,
+                        lineWidth: selected ? 2 : 1))
         }.buttonStyle(.plain)
     }
 
@@ -2685,7 +2716,7 @@ extension VehiclePage {
         return Button { UiSound.click(); garageShowPhotoPicker = true } label: {
             VStack(alignment: .leading, spacing: 0) {
                 ZStack {
-                    selected ? garageYellow : Color(red: 0.16, green: 0.17, blue: 0.20)
+                    Color(red: 0.16, green: 0.17, blue: 0.20)
                     if let garagePhotoImage {
                         Image(uiImage: garagePhotoImage)
                             .resizable().scaledToFill()
@@ -2708,20 +2739,20 @@ extension VehiclePage {
                     if selected {
                         Image(systemName: "checkmark")
                             .font(.system(size: 11, weight: .heavy))
+                            .foregroundColor(garageYellow)
                             .frame(width: 13, height: 13)
                             .padding(.trailing, 1)
                     }
                 }
-                .foregroundColor(selected ? .black : .white)
+                .foregroundColor(.white)
                 .padding(.horizontal, 7).padding(.vertical, 6)
                 .frame(width: cardW, alignment: .leading)
-                .background(selected ? Color.white
-                            : Color(red: 0.13, green: 0.14, blue: 0.17))
+                .background(Color(red: 0.13, green: 0.14, blue: 0.17))
             }
-            .clipShape(RoundedRectangle(cornerRadius: 4))
-            .overlay(RoundedRectangle(cornerRadius: 4)
-                .stroke(selected ? garageYellow : Color.white.opacity(0.14),
-                        lineWidth: selected ? 2.5 : 1))
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12)
+                .stroke(selected ? garageYellow : garageCategoryBorder,
+                        lineWidth: selected ? 2 : 1))
         }.buttonStyle(.plain)
         .accessibilityLabel("自定义涂装，选相册图片")
     }
@@ -6361,6 +6392,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.7.7", "2027-01-02", "自测版：车库页照参数重做样式——左上数据卡换深色毛玻璃（半透明深底加背景模糊、细白边、圆角加大），续航大数字放大，浅色水泥墙和深色玻璃盒上都看得清，不再是纯黑硬边框。两场景背景整体压暗一点，车轮接触阴影加重，玻璃盒底边补一道灯带微反射，车不像浮在背景上。胎压/充电/空调/定位分类行换磨砂玻璃圆角钮，图标换极简线性。黄色只留亮光哑光激活态、电量胶囊和选中涂装的边框对勾，涂装卡圆角加大、选中不再整卡黄底，上锁保持绿色。待实机确认：数据卡毛玻璃感、背景压暗不发黑、分类钮和涂装卡样子。"),
         ("v1.7.6", "2027-01-02", "自测版：车库涂装行亮光/哑光改横排显示，不再被挤成上下两个字；涂装卡选中对勾完整露出，不再被卡片边缘切掉，自定义卡同口径。待实机确认：亮光哑光一行横排、选中勾完整。"),
         ("v1.7.5", "2027-01-02", "自测版：车库小组件照 Gemini 优化图改——完整玻璃盒整图等比显示不裁边，车居中停在盒内，左右侧面玻璃各映一层淡淡的翻转车影；四个快捷按钮换毛玻璃圆钮；电量换电池胶囊加橙色进度条（比例是真电量），已上锁状态保留。小号大号同用这套。待实机确认：盒子完整、倒影淡淡的自然、按钮毛玻璃感、进度条比例对。"),
         ("v1.7.4", "2027-01-02", "自测版：模型展柜圆形地台放大，整圈在画面内、整车够放不再探出台边，沙发横向放在左侧，饮料柜在最左；小人偶挪到沙发边和地台前外侧看得见的位置，地台上不站人、不会被车盖住。车库小组件去掉展柜背景图，只留圆形地台和车，干净不贴图块。待实机确认：车整车落在地台内、人偶看得见、小组件只有地台和车。"),
