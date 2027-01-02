@@ -2063,18 +2063,18 @@ extension VehiclePage {
                     // 渐隐，不做轮胎印小团。最下层是向下漫开的
                     // 倒影晕，中层整车宽黑影，内层车底暗芯，
                     // 三层叠出淡淡一整片，边缘化进地面
-                    Ellipse().fill(Color.black.opacity(garageBgNorm == 4 ? 0.22 : 0.30))
+                    Ellipse().fill(Color.black.opacity(garageBgNorm == 4 ? 0.12 : 0.30))
                         .frame(width: UIScreen.main.bounds.width
                                * garagePlacement.shadowW * garageShadowScale
                                * (garageBgNorm == 4 ? 1.18 : 1.04),
                                height: garageBgNorm == 4 ? 54 : 48)
                         .blur(radius: garageBgNorm == 4 ? 18 : 14)
                         .offset(y: 13)
-                    Ellipse().fill(Color.black.opacity(garageBgNorm == 4 ? 0.42 : 0.52))
+                    Ellipse().fill(Color.black.opacity(garageBgNorm == 4 ? 0.24 : 0.52))
                         .frame(width: UIScreen.main.bounds.width
                                * garagePlacement.shadowW * garageShadowScale, height: 36)
                         .blur(radius: 10)
-                    Ellipse().fill(Color.black.opacity(garageBgNorm == 4 ? 0.55 : 0.58))
+                    Ellipse().fill(Color.black.opacity(garageBgNorm == 4 ? 0.32 : 0.58))
                         .frame(width: UIScreen.main.bounds.width
                                * garagePlacement.shadowW * garageShadowScale * 0.82,
                                height: 22)
@@ -2083,7 +2083,7 @@ extension VehiclePage {
                     // 车子底部实影芯：紧贴车底一整片压实，
                     // 车压在地面上不飘（整车一片，不做轮胎印）
                     Ellipse().fill(Color.black.opacity(
-                        garageBgNorm == 4 ? 0.78 : 0.68))
+                        garageBgNorm == 4 ? 0.48 : 0.68))
                         .frame(width: UIScreen.main.bounds.width
                                * garagePlacement.shadowW * garageShadowScale
                                * (garageBgNorm == 4 ? 0.68 : 0.72),
@@ -2190,6 +2190,9 @@ extension VehiclePage {
                     .buttonStyle(SpringPressStyle())
                     .accessibilityLabel("进 3D 车模页")
                 }
+                // 模型页右上按钮整列下移与左卡同顶对齐：
+                // 灯带在上方完整露出、不被已上锁和圆钮挡
+                .padding(.top, garageBgNorm == 4 ? 36 : 0)
             }
             .padding(.horizontal, 14).padding(.top, 4)  // 数据卡上移贴标题，右锁徽标与左卡同顶平行
             .zIndex(3)
@@ -2301,7 +2304,7 @@ extension VehiclePage {
         // 加高到 50%：分类行和下面整块按钮/涂装一起
         // 往下挪，不再挡圆台，底部与悬浮导航仍留距离
         // （底图顶锚、车位不变，只是按钮行下移）
-        UIScreen.main.bounds.height * (garageBgNorm == 4 ? 0.50 : 0.54)
+        UIScreen.main.bounds.height * 0.54
     }
 
     /// 两张底图固定绑定（v1.8.1）：原图均为 672x1455，
@@ -6381,6 +6384,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.8.6", "2027-01-02", "自测版：模型展柜右上已上锁和圆钮整列往下挪，与左边资料卡对齐，不再挡墙面灯带；车底阴影变浅，不压圆台灯光；模型页图片区再拉长，下面整块按钮往下挪，底部空白收掉。含 v1.8.5 玻璃页资料卡更透、总里程对齐、图片区拉长。待实机确认：灯带完整露出、左右对齐、阴影够浅车不飘、底部不挤导航。"),
         ("v1.8.5", "2027-01-02", "自测版：玻璃展柜资料卡再透一截，背景透出来更多；总里程、车内温度、哨兵模式几行标签和数值上下对齐；玻璃页图片区拉长，分类和下面整块按钮往下挪，底部空白收掉。模型展柜不变。待实机确认：卡够透字看得清、几行对齐、底部不挤导航。"),
         ("v1.8.4", "2027-01-02", "自测版：车库小组件中/大号绑定真车抠图整图背景——S5/T5 各一张，车头朝左前与效果图一致，真车缩小合成进空玻璃展柜，整车落在发光车位线内、不压线不探边，轮底接触阴影贴台面；整图等比显示、四边羽化融进小组件底色无硬边，续航电量已上锁和四个毛玻璃快捷按钮仍是真实数据叠加在图上。含 v1.8.3 模型展柜按钮下移、灯带卡片不重合、玻璃卡更透。待实机确认：中/大号车在车位线内、盒子融合无硬边、按钮数据看得清。"),
         ("v1.8.3", "2027-01-02", "自测版：模型展柜整体按钮往下挪——场景区加高，胎压/充电/空调/定位分类行和下面快捷、涂装一起下移，不再挡住圆台地台，底部和悬浮导航仍留一点距离；底图、车位、接触阴影位置不变。模型展柜左上数据卡单独下移，墙面暖光灯带在卡上方完整露出、不再穿过卡片，模型卡透明度不变。玻璃展柜左上数据卡再透一截（底色更淡、边框更弱），字号布局不变。待实机确认：模型分类行不挡地台、灯带与卡不重合、底部不压导航，玻璃卡透但字清。"),
