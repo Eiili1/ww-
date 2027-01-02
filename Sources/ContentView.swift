@@ -2133,18 +2133,18 @@ extension VehiclePage {
                     // 渐隐，不做轮胎印小团。最下层是向下漫开的
                     // 倒影晕，中层整车宽黑影，内层车底暗芯，
                     // 三层叠出淡淡一整片，边缘化进地面
-                    Ellipse().fill(Color.black.opacity(garageBgNorm == 4 ? 0.12 : 0.30))
+                    Ellipse().fill(Color.black.opacity(garageBgNorm == 4 ? 0.06 : 0.30))
                         .frame(width: UIScreen.main.bounds.width
                                * garagePlacement.shadowW * garageShadowScale
                                * (garageBgNorm == 4 ? 1.18 : 1.04),
                                height: garageBgNorm == 4 ? 54 : 48)
                         .blur(radius: garageBgNorm == 4 ? 18 : 14)
                         .offset(y: 13)
-                    Ellipse().fill(Color.black.opacity(garageBgNorm == 4 ? 0.24 : 0.52))
+                    Ellipse().fill(Color.black.opacity(garageBgNorm == 4 ? 0.12 : 0.52))
                         .frame(width: UIScreen.main.bounds.width
                                * garagePlacement.shadowW * garageShadowScale, height: 36)
                         .blur(radius: 10)
-                    Ellipse().fill(Color.black.opacity(garageBgNorm == 4 ? 0.32 : 0.58))
+                    Ellipse().fill(Color.black.opacity(garageBgNorm == 4 ? 0.17 : 0.58))
                         .frame(width: UIScreen.main.bounds.width
                                * garagePlacement.shadowW * garageShadowScale * 0.82,
                                height: 22)
@@ -2153,7 +2153,7 @@ extension VehiclePage {
                     // 车子底部实影芯：紧贴车底一整片压实，
                     // 车压在地面上不飘（整车一片，不做轮胎印）
                     Ellipse().fill(Color.black.opacity(
-                        garageBgNorm == 4 ? 0.48 : 0.68))
+                        garageBgNorm == 4 ? 0.27 : 0.68))
                         .frame(width: UIScreen.main.bounds.width
                                * garagePlacement.shadowW * garageShadowScale
                                * (garageBgNorm == 4 ? 0.68 : 0.72),
@@ -2162,21 +2162,21 @@ extension VehiclePage {
                         .offset(y: 3)
                     // 侧面+后面影子：车身两侧和车尾后方各漫一层，
                     // 地面影子不再只有车底一小片
-                    Ellipse().fill(Color.black.opacity(0.34))
+                    Ellipse().fill(Color.black.opacity(garageBgNorm == 4 ? 0.13 : 0.34))
                         .frame(width: UIScreen.main.bounds.width
                                * garagePlacement.shadowW * garageShadowScale * 0.62,
                                height: 30)
                         .blur(radius: 12)
                         .offset(x: -UIScreen.main.bounds.width
                                 * garagePlacement.shadowW * garageShadowScale * 0.30, y: 4)
-                    Ellipse().fill(Color.black.opacity(0.34))
+                    Ellipse().fill(Color.black.opacity(garageBgNorm == 4 ? 0.13 : 0.34))
                         .frame(width: UIScreen.main.bounds.width
                                * garagePlacement.shadowW * garageShadowScale * 0.62,
                                height: 30)
                         .blur(radius: 12)
                         .offset(x: UIScreen.main.bounds.width
                                 * garagePlacement.shadowW * garageShadowScale * 0.30, y: -4)
-                    Ellipse().fill(Color.black.opacity(0.30))
+                    Ellipse().fill(Color.black.opacity(garageBgNorm == 4 ? 0.11 : 0.30))
                         .frame(width: UIScreen.main.bounds.width
                                * garagePlacement.shadowW * garageShadowScale * 0.90,
                                height: 34)
@@ -6469,6 +6469,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.8.9", "2027-01-02", "自测版：模型展柜车底阴影再变浅——上一版只浅了车底四层，两侧和车尾后方三层漫影还是旧浓度，叠在圆台上仍压住灯带光；这版七层一起再降约一半，玻璃展柜阴影不变。待实机确认：圆台灯带光露出来、车仍贴台面不飘。"),
         ("v1.8.8", "2027-01-02", "自测版：修编译参数顺序——车库场景配置里位置偏移参数排到编辑模式前面，与定义顺序一致，其余功能不变。含 v1.8.7 编辑模式才可调、长按锁定后不可调。待打包实机确认。"),
         ("v1.8.7", "2027-01-02", "自测版：车库车模改成编辑模式才可调——平时单指滑、双指捏/拖都不会再把车模角度大小位置弄乱。右上已上锁下面新增状态胶囊常显：已锁定显示绿锁、点它解锁进编辑，编辑中黄底加场景黄虚线框、单指转角度双指捏大小拖位置，调好长按锁定就自动退出编辑并记住；没长按就点状态胶囊完成，会放弃这次调整回到锁定样子。没锁过的场景显示未锁定、点此编辑。切场景自动退出编辑，模型展柜转台在编辑时暂停方便对角度、锁定后照常慢转。待实机确认：平时滑车模不动、进编辑能调、长按后胶囊变已锁定且再滑不动。"),
         ("v1.8.6", "2027-01-02", "自测版：模型展柜右上已上锁和圆钮整列往下挪，与左边资料卡对齐，不再挡墙面灯带；车底阴影变浅，不压圆台灯光；模型页图片区再拉长，下面整块按钮往下挪，底部空白收掉。含 v1.8.5 玻璃页资料卡更透、总里程对齐、图片区拉长。待实机确认：灯带完整露出、左右对齐、阴影够浅车不飘、底部不挤导航。"),
