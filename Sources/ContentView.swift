@@ -2136,7 +2136,7 @@ extension VehiclePage {
     private func garageDataPanel(_ car: CarState) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(garageModelName)
-                .font(.system(size: 19, weight: .heavy)).italic()
+                .font(.system(size: 19, weight: .black)).italic()
                 .foregroundColor(.white)
                 .lineLimit(1).minimumScaleFactor(0.8)
             HStack(alignment: .firstTextBaseline, spacing: 4) {
@@ -2148,7 +2148,7 @@ extension VehiclePage {
                     .contentTransition(.numericText(value: car.rangeKm ?? 0))
                     .animation(.spring(response: 0.45, dampingFraction: 0.90),
                                value: car.rangeKm)
-                Text("km").font(.system(size: 15, weight: .heavy)).italic()
+                Text("km").font(.system(size: 15, weight: .black)).italic()
                     .scaleEffect(x: 0.85, anchor: .leading)
                     .foregroundColor(.white.opacity(0.7))
             }
@@ -2180,7 +2180,8 @@ extension VehiclePage {
                 garageDataRow("总里程", "\(intText(car.odoKm)) km")
             }
             Text(liveRefreshNote)
-                .font(.caption2).foregroundColor(.white.opacity(0.5))
+                .font(.caption2.weight(.black)).italic()
+                .foregroundColor(.white.opacity(0.5))
                 .lineLimit(1).minimumScaleFactor(0.85)
         }
         .padding(12)
@@ -2195,7 +2196,8 @@ extension VehiclePage {
         HStack(spacing: 14) {
             Text(label).font(.caption).foregroundColor(.white.opacity(0.75))
             Spacer(minLength: 0)
-            Text(value).font(.caption.weight(.semibold))
+            Text(value).font(.system(size: 13, weight: .black)).italic()
+                .scaleEffect(x: 0.85, anchor: .trailing)
                 .foregroundColor(.white)
         }
         .frame(width: 128)
@@ -6104,7 +6106,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
-        ("v1.5.172", "2027-01-02", "车库按停车线框停进框里。问题：上一版四个场景车还是没停进地上的停车线框，轮子压着框的前线、车头还越出侧线，看着像停在框外。改法：照每张背景地上线框的位置逐个对——车再缩小、上移进框内，四个轮子都在框里、离前线留一截边不压线；日式停车场车右移，车头收进左侧白线内；红鸟车右移上移，前轮收回黄色框内；改装车间车上移离工位前线留边；玻璃展柜车右移上移，完整落在盒内发光框里。车头朝向略收、更顺着框的前线。车底整车淡淡黑影跟着轮线一起上移收窄。固定构图不变，车库页仍不能手动调。待实机确认：四场景车都在停车线框内、轮子不压线。"),
+        ("v1.5.172", "2027-01-02", "车库按停车线框停进框里。问题：上一版四个场景车还是没停进地上的停车线框，轮子压着框的前线、车头还越出侧线，看着像停在框外。改法：照每张背景地上线框的位置逐个对——车再缩小、上移进框内，四个轮子都在框里、离前线留一截边不压线；日式停车场车右移，车头收进左侧白线内；红鸟车右移上移，前轮收回黄色框内；改装车间车上移离工位前线留边；玻璃展柜车右移上移，完整落在盒内发光框里。车头朝向略收、更顺着框的前线。车底整车淡淡黑影跟着轮线一起上移收窄。固定构图不变，车库页仍不能手动调。页面数字全部统一成加粗斜体：续航、百分比、温度、总里程、刷新时间、车型里的数字一个字体。待实机确认：四场景车都在停车线框内、轮子不压线、数字字体统一。"),
         ("v1.5.171", "2027-01-02", "车库回退上一版构图，车放进车位里。问题：1.5.170 越改越丑，四个场景车都没放在车位里面，玻璃展柜的透明盒也变了样、车头出了框。改法：回退 170 的逐场景朝向，车头统一左前四分之三；玻璃展柜改回之前完整玻璃盒的样子，盒体完整入画，车缩小完整停在盒内展台发光框里；其余三个场景车都缩小，分别停进红鸟黄色车位框、日式停车场中间白线车位、改装车间工位白线内，车头车尾不压线。车底整车淡淡黑影跟着缩小。固定构图不变，车库页仍不能手动调。待实机确认：四场景车都在车位/盒内、大小顺眼不贴边。"),
         ("v1.5.170", "2027-01-02", "车库每场景车模单独适配。问题：上一版四场景车模大小位置朝向几乎同一个样子，展柜车太大前轮压出台面前沿、车间车太满贴边、红鸟车头贴左边缘。改法：每个场景单独调——红鸟车略小车头留空；日式停车场车小一号右移进右侧白线车位、车头顺车位斜向；改装车间车缩小右移停工位线内；玻璃展柜车明显缩小上移，完整落在展台发光框内。阴影位置宽度跟着各场景轮线走。固定构图不变，车库页仍不能手动调，切背景自动切到该场景样子。待实机确认：四场景车都在各自车位/展台里、大小位置顺眼不贴边。"),
         ("v1.5.169", "2027-01-02", "车库背景按车模透视重构、每场景固定构图。问题：四张实景背景和车模透视光影对不齐，日式停车场和玻璃展柜尤其不适配，展柜车放小了空、放大了出柜，其他场景车放进去也奇怪。根源：背景照片各自的相机角度、地平线、地面透视和3D车模不是一套，硬贴永远像悬空贴图。改法：四张背景按车模相机同一套几何重做空场景——地平线统一、地面占下六成、车位和展台居中、顶光池落在车位中心；车大居中、整车底部淡淡黑影。每个场景车模大小、位置、车头朝向固定写死，切背景自动切到该场景构图；车库页取消手动旋转、捏合调大小和长按锁定，避免调乱后和背景脱节（3D页照常可转可缩放）。旧锁定视角不再生效。进包前已用车图合成四张预览自查：车都在车位/展台内、轮子落地。待实机确认：四场景融合不悬空、展柜车完整在框内、切背景构图自动对齐。"),
