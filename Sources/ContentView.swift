@@ -998,6 +998,16 @@ struct VehiclePage: View {
     // 一起动）、捏合大小对应的阴影缩放；长按按场景锁定
     @State private var garageCarOffset = CGSize.zero
     @State private var garageShadowScale: CGFloat = 1
+    // v1.8.7 编辑模式：默认不可调，只有进编辑模式才能
+    // 转角度/捏大小/双指挪位置；长按锁定后自动退出编辑，
+    // 再调必须点状态胶囊解锁进编辑。状态按当前场景显示。
+    @State private var garageEditMode = false
+    /// 当前场景是否已长按锁定：直接读锁定记录，进页
+    /// 不闪未锁定，切场景自动按新场景显示
+    private var garageViewLocked: Bool {
+        UserDefaults.standard.object(
+            forKey: "garage.lock.v3.\(garageBgNorm).distance") != nil
+    }
     @State private var garageShowPhotoPicker = false
     @State private var garagePickerItem: PhotosPickerItem?
     @State private var garagePhotoImage: UIImage?
@@ -2030,7 +2040,7 @@ extension VehiclePage {
     private func syncGarageAdjustState() {
         let d = UserDefaults.standard
         let prefix = "garage.lock.v3.\(garageBgNorm)."
-        if d.object(forKey: prefix + "distance") != nil {
+        if garageViewLocked {
             garageCarOffset = CGSize(
                 width: d.double(forKey: prefix + "x"),
                 height: d.double(forKey: prefix + "y"))
@@ -2040,6 +2050,66 @@ extension VehiclePage {
         } else {
             garageCarOffset = .zero
             garageShadowScale = 1
+        }
+    }
+
+    /// 编辑状态胶囊（右上锁徽标下方，常显）：已锁定显示
+    /// 绿锁+解锁编辑，编辑中显示黄底+长按锁定，没锁过
+    /// 显示未锁定+点此编辑。点按进/出编辑模式。
+    private var garageEditStatusButton: some View {
+        Button { toggleGarageEditMode() } label: {
+            HStack(spacing: 5) {
+                Image(systemName: garageEditMode ? "pencil"
+                      : (garageViewLocked ? "lock.fill" : "lock.open"))
+                    .font(.system(size: 11, weight: .bold))
+                Text(garageEditMode ? "编辑中 · 长按锁定位置"
+                     : (garageViewLocked ? "位置已锁定 · 解锁编辑"
+                        : "位置未锁定 · 点此编辑"))
+                    .font(.system(size: 12, weight: .semibold))
+                    .lineLimit(1).fixedSize(horizontal: true, vertical: false)
+            }
+            .foregroundColor(garageEditMode ? .black
+                             : (garageViewLocked
+                                ? Color(red: 0.25, green: 0.95, blue: 0.55)
+                                : .white))
+            .padding(.horizontal, 10).padding(.vertical, 7)
+            .background(garageEditMode ? garageYellow
+                        : Color.black.opacity(0.28),
+                        in: Capsule())
+            .background(.ultraThinMaterial, in: Capsule())
+            .overlay(Capsule().stroke(
+                garageEditMode ? garageYellow
+                : (garageViewLocked
+                   ? Color(red: 0.25, green: 0.95, blue: 0.55).opacity(0.55)
+                   : garageCategoryBorder),
+                lineWidth: 1))
+        }
+        .buttonStyle(SpringPressStyle())
+        .accessibilityLabel(garageEditMode
+            ? "正在编辑车模位置大小角度，长按车模锁定，或点此完成并回到锁定样子"
+            : (garageViewLocked
+               ? "车模已锁定，点此解锁编辑"
+               : "车模未锁定，点此编辑位置大小角度"))
+    }
+
+    /// 进/出编辑模式：进编辑前先回到锁定/默认样子再调；
+    /// 没长按锁定就点完成，放弃这次调整、回到锁定/默认
+    /// 样子并退出编辑，不留没保存的半成品位置。
+    private func toggleGarageEditMode() {
+        UiSound.click()
+        if garageEditMode {
+            garageEditMode = false
+            syncGarageAdjustState()
+            garageResetToken += 1
+            state.showTransientStatus(garageViewLocked
+                ? "已退出编辑，回到锁定样子"
+                : "已退出编辑，回到默认样子")
+        } else {
+            syncGarageAdjustState()
+            garageResetToken += 1
+            garageEditMode = true
+            state.showTransientStatus(
+                "编辑中：单指转角度、双指捏大小/拖位置，调好长按锁定")
         }
     }
 
@@ -2134,6 +2204,7 @@ extension VehiclePage {
                                  : "保存失败，再试一次")
                          },
                          onGarageViewLocked: {
+                             garageEditMode = false
                              UiSound.click()
                              state.showTransientStatus(
                                  "已锁定这个场景的大小位置角度，下次打开还是这样")
@@ -2167,6 +2238,7 @@ extension VehiclePage {
                 Spacer(minLength: 0)
                 VStack(alignment: .trailing, spacing: 10) {
                     garageLockBadge(car)
+                    garageEditStatusButton
                     // 右侧竖排只做 3D 相关（与下面分类/快捷行不重复）：
                     // 车灯开关/旋转复位/保存车图，全真功能。
                     // 分类行首项是胎压入口，进 3D 走右侧 3D 钮，不重复
@@ -2196,6 +2268,17 @@ extension VehiclePage {
             }
             .padding(.horizontal, 14).padding(.top, 4)  // 数据卡上移贴标题，右锁徽标与左卡同顶平行
             .zIndex(3)
+            // 编辑模式可见边框：黄虚线框住场景区，一眼知道
+            // 现在能调；锁定/普通状态不显示，不挡点按
+            if garageEditMode {
+                RoundedRectangle(cornerRadius: 18)
+                    .stroke(garageYellow.opacity(0.85),
+                            style: StrokeStyle(lineWidth: 1.5,
+                                               dash: [7, 5]))
+                    .padding(6)
+                    .allowsHitTesting(false)
+                    .zIndex(4)
+            }
             // 分类行贴场景底部（参考图比例），完整露出可点，
             // 层级在车模之上不被场景挡
             VStack {
@@ -2599,6 +2682,7 @@ extension VehiclePage {
                 // 场景切换：玻璃展柜 / 模型展柜（水泥墙圆转台，
                 // 车在转台上慢慢转动），选择记住
                 Button {
+                    garageEditMode = false // 切场景退出编辑，状态按新场景显示
                     garageBgIndex = garageBgNorm == 4 ? 3 : 4
                     syncGarageAdjustState()
                     garageSceneEpoch += 1
@@ -2768,6 +2852,7 @@ extension VehiclePage {
             clearToken: 0, saveToken: garageSaveToken,
             partsOpen: parts, panelExpanded: false, homeFraming: true, garageFraming: true,
             resetToken: garageResetToken, garageBgIndex: garageBgNorm,
+            garageEditMode: garageEditMode,
             garageOffsetX: Double(garageCarOffset.width),
             garageOffsetY: Double(garageCarOffset.height))
     }
@@ -6384,6 +6469,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.8.7", "2027-01-02", "自测版：车库车模改成编辑模式才可调——平时单指滑、双指捏/拖都不会再把车模角度大小位置弄乱。右上已上锁下面新增状态胶囊常显：已锁定显示绿锁、点它解锁进编辑，编辑中黄底加场景黄虚线框、单指转角度双指捏大小拖位置，调好长按锁定就自动退出编辑并记住；没长按就点状态胶囊完成，会放弃这次调整回到锁定样子。没锁过的场景显示未锁定、点此编辑。切场景自动退出编辑，模型展柜转台在编辑时暂停方便对角度、锁定后照常慢转。待实机确认：平时滑车模不动、进编辑能调、长按后胶囊变已锁定且再滑不动。"),
         ("v1.8.6", "2027-01-02", "自测版：模型展柜右上已上锁和圆钮整列往下挪，与左边资料卡对齐，不再挡墙面灯带；车底阴影变浅，不压圆台灯光；模型页图片区再拉长，下面整块按钮往下挪，底部空白收掉。含 v1.8.5 玻璃页资料卡更透、总里程对齐、图片区拉长。待实机确认：灯带完整露出、左右对齐、阴影够浅车不飘、底部不挤导航。"),
         ("v1.8.5", "2027-01-02", "自测版：玻璃展柜资料卡再透一截，背景透出来更多；总里程、车内温度、哨兵模式几行标签和数值上下对齐；玻璃页图片区拉长，分类和下面整块按钮往下挪，底部空白收掉。模型展柜不变。待实机确认：卡够透字看得清、几行对齐、底部不挤导航。"),
         ("v1.8.4", "2027-01-02", "自测版：车库小组件中/大号绑定真车抠图整图背景——S5/T5 各一张，车头朝左前与效果图一致，真车缩小合成进空玻璃展柜，整车落在发光车位线内、不压线不探边，轮底接触阴影贴台面；整图等比显示、四边羽化融进小组件底色无硬边，续航电量已上锁和四个毛玻璃快捷按钮仍是真实数据叠加在图上。含 v1.8.3 模型展柜按钮下移、灯带卡片不重合、玻璃卡更透。待实机确认：中/大号车在车位线内、盒子融合无硬边、按钮数据看得清。"),

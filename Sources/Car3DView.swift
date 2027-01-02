@@ -1351,6 +1351,7 @@ struct CarSceneConfig {
     var garageBgIndex: Int = 0 // 车库背景序号，光色按场景融
     var garageOffsetX: Double = 0 // 车库手动挪位置（SwiftUI 层偏移，阴影同步）
     var garageOffsetY: Double = 0
+    var garageEditMode: Bool = false // 车库编辑模式才可调角度/大小/位置
 }
 
 struct CarSceneView: UIViewRepresentable {
@@ -1496,6 +1497,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     private var garageLightingBg = -1
     private var garageBgIndex = 3 // 当前车库场景 3=玻璃展柜 4=模型展柜
     private var garagePanActive = false // 手指拖动中，转台暂停慢转
+    private var garageEditMode = false // 编辑模式才放行车库调整手势
     private var garageFixedBg = -1 // 当前固定构图对应的背景序号
     private var shadowNode = SCNNode()
     private var poolFront = SCNNode()
@@ -2102,6 +2104,16 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     func apply(_ cfg: CarSceneConfig, callbacks: Callbacks) {
         config = cfg
         self.callbacks = callbacks
+        garageEditMode = cfg.garageEditMode
+        // 车库非编辑状态直接停用调整手势：单指转角、捏合
+        // 大小、双指挪位、长按锁定、双击复位全不响应，
+        // 滑动只滚页面不弄乱锁定构图；3D 页不受影响。
+        let adjustEnabled = !cfg.garageFraming || cfg.garageEditMode
+        for gr in view?.gestureRecognizers ?? []
+        where ["wcar.pan", "wcar.pinch", "wcar.movePan",
+               "wcar.longPress", "wcar.doubleTap"].contains(gr.name ?? "") {
+            gr.isEnabled = adjustEnabled
+        }
         if !movePanActive {
             moveCurrentOffsetX = cfg.garageOffsetX
             moveCurrentOffsetY = cfg.garageOffsetY
@@ -2247,7 +2259,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         }
         if cfg.resetToken != lastResetToken {
             lastResetToken = cfg.resetToken
-            handleDoubleTap()
+            resetViewToLocked(force: true) // 复位按钮/进出编辑内部调用
         }
         if cfg.saveToken != lastSaveToken {
             lastSaveToken = cfg.saveToken
@@ -2536,7 +2548,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
 
     @objc private func inertiaTick() {
         if garageFraming, garageBgIndex == 4, !garagePanActive,
-           view?.window != nil {
+           !garageEditMode, view?.window != nil {
             // 模型展柜转台慢转：一圈约 85 秒；手指拖动时暂停，
             // 松手接着转。只动车库页，不影响 3D 页角度口径
             yaw += 0.0012
@@ -2550,7 +2562,8 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     }
 
     @objc private func handlePan(_ gesture: UIPanGestureRecognizer) {
-        // v1.5.178：车库恢复手动调整，单指拖动转角度
+        // v1.8.7：车库只有编辑模式单指才转角度，平时不调
+        if garageFraming, !garageEditMode { return }
         guard let view, let config else { return }
         let point = gesture.location(in: view)
         switch gesture.state {
@@ -2612,7 +2625,8 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     }
 
     @objc private func handlePinch(_ gesture: UIPinchGestureRecognizer) {
-        // v1.5.178：车库恢复捏合调大小（范围收一点防调过头）
+        // v1.8.7：车库只有编辑模式捏合才调大小
+        if garageFraming, !garageEditMode { return }
         switch gesture.state {
         case .began:
             pinchStartDistance = distance
@@ -2636,7 +2650,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     /// 挪着走，若用视图内 location 算，坐标系跟着车动，
     /// 会反馈跳变；窗口坐标不随车动，拖动连续跟手。
     @objc private func handleMovePan(_ gesture: UIPanGestureRecognizer) {
-        guard garageFraming else { return }
+        guard garageFraming, garageEditMode else { return }
         switch gesture.state {
         case .began:
             movePanActive = true
@@ -2675,7 +2689,8 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     /// 之后进车库页、切到这个场景、点复位/双击都按锁定显示；
     /// 再调再长按一次就覆盖这个场景的锁定。
     @objc private func handleLongPress(_ gesture: UILongPressGestureRecognizer) {
-        guard garageFraming, gesture.state == .began else { return }
+        guard garageFraming, garageEditMode,
+              gesture.state == .began else { return }
         let bg = garageBgIndex
         let d = UserDefaults.standard
         let prefix = "garage.lock.v3.\(bg)."
@@ -2721,6 +2736,13 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     }
 
     @objc private func handleDoubleTap() {
+        resetViewToLocked(force: false)
+    }
+
+    private func resetViewToLocked(force: Bool) {
+        // 车库双击复位也算调整：非编辑状态不响应，
+        // 只有内部复位（force）放行
+        if garageFraming, !garageEditMode, !force { return }
         if garageFraming {
             let bg = garageBgIndex
             applyGarageDefaultView(bg: bg)
