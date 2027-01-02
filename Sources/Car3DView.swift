@@ -1537,9 +1537,11 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     private var panMoved = false
     private var windowSwipeFired = false
     private var pinchStartDistance: Float = 11
-    private var moveStartPoint: CGPoint = .zero
     private var moveStartOffsetX: Double = 0
     private var moveStartOffsetY: Double = 0
+    private var moveCurrentOffsetX: Double = 0
+    private var moveCurrentOffsetY: Double = 0
+    private var movePanActive = false
     // 车库手动调整（v1.5.178 恢复）：单指转角度、捏合调
     // 大小、双指拖动挪位置，长按按场景分别锁定记住。
 
@@ -2100,6 +2102,10 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
     func apply(_ cfg: CarSceneConfig, callbacks: Callbacks) {
         config = cfg
         self.callbacks = callbacks
+        if !movePanActive {
+            moveCurrentOffsetX = cfg.garageOffsetX
+            moveCurrentOffsetY = cfg.garageOffsetY
+        }
         // 底部面板展开/收起：车模上移缩小避开面板，收起回正。
         // 只动相机注视点与等效距离，不改用户旋转/缩放状态。
         if cfg.homeFraming != homeFraming || cfg.garageFraming != garageFraming {
@@ -2559,6 +2565,7 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
             lastGraffitiPos = nil
             if config.mode == .draw { drawGraffiti(at: point) }
         case .changed:
+            if movePanActive { return } // 双指挪车时不转角度，防跳
             let dx = Float(point.x - panStartPoint.x)
             let dy = Float(point.y - panStartPoint.y)
             if abs(dx) + abs(dy) > 6 { panMoved = true }
@@ -2625,21 +2632,31 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
 
     /// 双指拖动挪车模位置（只在车库页）：偏移在 SwiftUI 层，
     /// 车模和页面阴影一起动；这里只报总偏移量回去。
+    /// 位移用窗口坐标 translation：车模视图本身被 offset
+    /// 挪着走，若用视图内 location 算，坐标系跟着车动，
+    /// 会反馈跳变；窗口坐标不随车动，拖动连续跟手。
     @objc private func handleMovePan(_ gesture: UIPanGestureRecognizer) {
-        guard garageFraming, let view else { return }
-        let point = gesture.location(in: view)
+        guard garageFraming else { return }
         switch gesture.state {
         case .began:
-            moveStartPoint = point
-            moveStartOffsetX = config?.garageOffsetX ?? 0
-            moveStartOffsetY = config?.garageOffsetY ?? 0
+            movePanActive = true
+            garagePanActive = true
+            moveStartOffsetX = moveCurrentOffsetX
+            moveStartOffsetY = moveCurrentOffsetY
             yawVel = 0
+            gesture.setTranslation(.zero, in: nil)
         case .changed:
+            let t = gesture.translation(in: nil)
             let x = min(140, max(-140,
-                        moveStartOffsetX + Double(point.x - moveStartPoint.x)))
+                        moveStartOffsetX + Double(t.x)))
             let y = min(110, max(-90,
-                        moveStartOffsetY + Double(point.y - moveStartPoint.y)))
+                        moveStartOffsetY + Double(t.y)))
+            moveCurrentOffsetX = x
+            moveCurrentOffsetY = y
             callbacks.onGarageMove(x, y)
+        case .ended, .cancelled, .failed:
+            movePanActive = false
+            garagePanActive = false
         default:
             break
         }
@@ -2665,8 +2682,8 @@ final class CarSceneCoordinator: NSObject, UIGestureRecognizerDelegate {
         d.set(Double(yaw), forKey: prefix + "yaw")
         d.set(Double(pitch), forKey: prefix + "pitch")
         d.set(Double(distance), forKey: prefix + "distance")
-        d.set(config?.garageOffsetX ?? 0, forKey: prefix + "x")
-        d.set(config?.garageOffsetY ?? 0, forKey: prefix + "y")
+        d.set(moveCurrentOffsetX, forKey: prefix + "x")
+        d.set(moveCurrentOffsetY, forKey: prefix + "y")
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         callbacks.onGarageViewLocked()
     }

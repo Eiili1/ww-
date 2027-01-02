@@ -1874,15 +1874,22 @@ extension VehiclePage {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 12) {
                 if let car = state.car {
-                    // 上半部分整块都是展柜背景：标题、数据面板、
-                    // 按钮、车模全叠加在背景上，不再只有中间
-                    // 一条带背景、左边和顶部空着黑底
-                    VStack(alignment: .leading, spacing: 12) {
+                    if garageBgNorm == 4 {
+                        // 模型展柜保留上半部分整块背景，
+                        // 标题、数据、按钮、车模全叠加在上面
+                        VStack(alignment: .leading, spacing: 12) {
+                            garageHeader.padding(.horizontal, 16)
+                            garageScene(car)
+                        }
+                        .background { garageModelBackdrop }
+                        .clipped()
+                    } else {
+                        // 玻璃展柜回退 v1.6.2 图1尺寸：标题在
+                        // 深色底上，玻璃盒只在场景区内，不再
+                        // 放大铺满整个上半部分
                         garageHeader.padding(.horizontal, 16)
                         garageScene(car)
                     }
-                    .background { garageBackdrop }
-                    .clipped()
                     garageShortcuts(car).padding(.horizontal, 12)
                     garagePaintRow.padding(.horizontal, 16)
                     homeFeedbackLine.padding(.horizontal, 16)
@@ -2013,11 +2020,16 @@ extension VehiclePage {
 
     private func garageScene(_ car: CarState) -> some View {
         ZStack(alignment: .topLeading) {
-            Color.clear
+            if garageBgNorm == 3 {
+                garageGlassBackdrop
+            } else {
+                Color.clear
+            }
             // 玻璃展柜右侧和车尾后面玻璃补反光：斜向光带+
             // 顶部灯带倒影，压在背景上、车模下，不洗车身
             if garageBgNorm == 3 {
                 garageGlassReflection
+                    .offset(x: 28, y: 36)
                     .frame(maxWidth: .infinity)
                     .frame(height: garageSceneHeight)
                     .allowsHitTesting(false)
@@ -2031,17 +2043,18 @@ extension VehiclePage {
                     // 渐隐，不做轮胎印小团。最下层是向下漫开的
                     // 倒影晕，中层整车宽黑影，内层车底暗芯，
                     // 三层叠出淡淡一整片，边缘化进地面
-                    Ellipse().fill(Color.black.opacity(0.22))
+                    Ellipse().fill(Color.black.opacity(garageBgNorm == 4 ? 0.22 : 0.30))
                         .frame(width: UIScreen.main.bounds.width
-                               * garagePlacement.shadowW * garageShadowScale * 1.18,
-                               height: 54)
-                        .blur(radius: 18)
+                               * garagePlacement.shadowW * garageShadowScale
+                               * (garageBgNorm == 4 ? 1.18 : 1.04),
+                               height: garageBgNorm == 4 ? 54 : 48)
+                        .blur(radius: garageBgNorm == 4 ? 18 : 14)
                         .offset(y: 13)
-                    Ellipse().fill(Color.black.opacity(0.42))
+                    Ellipse().fill(Color.black.opacity(garageBgNorm == 4 ? 0.42 : 0.52))
                         .frame(width: UIScreen.main.bounds.width
                                * garagePlacement.shadowW * garageShadowScale, height: 36)
                         .blur(radius: 10)
-                    Ellipse().fill(Color.black.opacity(0.55))
+                    Ellipse().fill(Color.black.opacity(garageBgNorm == 4 ? 0.55 : 0.58))
                         .frame(width: UIScreen.main.bounds.width
                                * garagePlacement.shadowW * garageShadowScale * 0.82,
                                height: 22)
@@ -2049,11 +2062,13 @@ extension VehiclePage {
                         .offset(y: -2)
                     // 车子底部实影芯：紧贴车底一整片压实，
                     // 车压在地面上不飘（整车一片，不做轮胎印）
-                    Ellipse().fill(Color.black.opacity(0.72))
+                    Ellipse().fill(Color.black.opacity(
+                        garageBgNorm == 4 ? 0.72 : 0.62))
                         .frame(width: UIScreen.main.bounds.width
-                               * garagePlacement.shadowW * garageShadowScale * 0.68,
-                               height: 14)
-                        .blur(radius: 3.5)
+                               * garagePlacement.shadowW * garageShadowScale
+                               * (garageBgNorm == 4 ? 0.68 : 0.72),
+                               height: garageBgNorm == 4 ? 14 : 17)
+                        .blur(radius: garageBgNorm == 4 ? 3.5 : 5)
                         .offset(y: 3)
                     // 侧面+后面影子：车身两侧和车尾后方各漫一层，
                     // 地面影子不再只有车底一小片
@@ -2240,36 +2255,6 @@ extension VehiclePage {
             }
             .blendMode(.screen)
             .clipped()
-            // 车子镜像反光（v1.6.6，照参考图）：侧边黑玻璃和
-            // 后边玻璃各映一层淡淡的车影，水平翻转、压暗
-            // 虚化、边缘渐隐，像真玻璃映出来的，不抢真车
-            if let refl = GarageWrapCardImages.image(
-                wrapId: WrapPattern.effectiveId(garageWrapIndex),
-                isT5: Prefs.isT5)
-                ?? GarageWrapCardImages.image(wrapId: 0, isT5: Prefs.isT5) {
-                // 左侧边玻璃：车影大一点、稍清楚
-                Image(uiImage: refl)
-                    .resizable().scaledToFit()
-                    .frame(width: w * 0.62)
-                    .scaleEffect(x: -1, y: 1)
-                    .brightness(-0.45).saturation(0.35)
-                    .opacity(0.20).blur(radius: 2.5)
-                    .mask(LinearGradient(
-                        colors: [.black, .black.opacity(0.25)],
-                        startPoint: .leading, endPoint: .trailing))
-                    .position(x: w * 0.20, y: h * 0.58)
-                // 后边玻璃（车尾后方）：更淡、更小
-                Image(uiImage: refl)
-                    .resizable().scaledToFit()
-                    .frame(width: w * 0.46)
-                    .scaleEffect(x: -1, y: 1)
-                    .brightness(-0.55).saturation(0.3)
-                    .opacity(0.13).blur(radius: 3)
-                    .mask(LinearGradient(
-                        colors: [.black.opacity(0.2), .black],
-                        startPoint: .leading, endPoint: .trailing))
-                    .position(x: w * 0.84, y: h * 0.52)
-            }
         }
     }
 
@@ -2278,131 +2263,48 @@ extension VehiclePage {
         UIScreen.main.bounds.height * 0.52
     }
 
-    @ViewBuilder private var garageBackdrop: some View {
-        if garageBgNorm == 4 {
-            garageModelBackdrop
-        } else {
-            garageGlassBackdrop
-        }
-    }
-
-    /// 模型展柜背景（v1.6.5）：照模型盒子自绘——黑顶盖、
-    /// 水泥分格墙、浅色地面、右侧圆转台，左边红色饮料柜
-    /// 和休闲角只作小景，不搬品牌字样。铺满上半部分，
-    /// 信息叠加在上面；转台位置与车模默认位置对齐。
+    /// 模型展柜背景（v1.6.7）：真实感生成图——水泥分格墙、
+    /// 红色饮料柜、黑色沙发、空圆转台；不再代码画色块。
+    /// 图上无字，左上留空给数据面板，顶部灯光到边、
+    /// 不留黑条；信息和车模叠加在背景上，转台慢转。
     private var garageModelBackdrop: some View {
         GeometryReader { geo in
-            let w = geo.size.width, h = geo.size.height
-            ZStack {
-                // 盒外暗底
-                Color(red: 0.035, green: 0.04, blue: 0.055)
-                // 水泥墙
-                VStack(spacing: 0) {
-                    Color.black.frame(height: h * 0.16) // 黑顶盖
-                    ZStack {
-                        LinearGradient(
-                            colors: [Color(red: 0.72, green: 0.71, blue: 0.68),
-                                     Color(red: 0.58, green: 0.57, blue: 0.54)],
-                            startPoint: .top, endPoint: .bottom)
-                        // 水泥分格线 + 螺栓点
-                        Path { p in
-                            for i in 1..<4 {
-                                let x = w * CGFloat(i) / 4
-                                p.move(to: CGPoint(x: x, y: 0))
-                                p.addLine(to: CGPoint(x: x, y: h * 0.56))
-                            }
-                            for i in 1..<3 {
-                                let y = h * 0.56 * CGFloat(i) / 3
-                                p.move(to: CGPoint(x: 0, y: y))
-                                p.addLine(to: CGPoint(x: w, y: y))
-                            }
-                        }
-                        .stroke(Color.black.opacity(0.28), lineWidth: 1)
-                        ForEach(0..<12, id: \.self) { i in
-                            Circle().fill(Color.black.opacity(0.30))
-                                .frame(width: 4, height: 4)
-                                .position(x: w * (0.08 + 0.28 * CGFloat(i % 4)),
-                                          y: h * 0.56 * (0.18 + 0.32 * CGFloat(i / 4)))
-                        }
-                        Text("W GARAGE")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundColor(Color.black.opacity(0.55))
-                            .position(x: w * 0.30, y: h * 0.13)
-                    }
-                    .frame(height: h * 0.56)
-                    // 浅色地面
-                    LinearGradient(
-                        colors: [Color(red: 0.78, green: 0.78, blue: 0.76),
-                                 Color(red: 0.42, green: 0.42, blue: 0.42)],
-                        startPoint: .top, endPoint: .bottom)
-                }
-                // 左边红色饮料柜小景（无品牌）
-                HStack(spacing: 3) {
-                    ForEach(0..<2, id: \.self) { _ in
-                        RoundedRectangle(cornerRadius: 2)
-                            .fill(Color(red: 0.78, green: 0.08, blue: 0.10))
-                            .overlay {
-                                VStack(spacing: 3) {
-                                    ForEach(0..<5, id: \.self) { _ in
-                                        Rectangle().fill(Color.white.opacity(0.35))
-                                            .frame(height: 2)
-                                    }
-                                }.padding(4)
-                            }
-                            .frame(width: w * 0.075, height: h * 0.17)
+            Color(red: 0.10, green: 0.09, blue: 0.08)
+                .overlay {
+                    if let img = GarageModelBgImage.image {
+                        Image(uiImage: img)
+                            .resizable().scaledToFill()
+                            .frame(width: geo.size.width,
+                                   height: geo.size.height)
+                            .clipped()
                     }
                 }
-                .position(x: w * 0.16, y: h * 0.635)
-                // 黑色沙发小景
-                RoundedRectangle(cornerRadius: 5)
-                    .fill(Color.black.opacity(0.85))
-                    .frame(width: w * 0.20, height: h * 0.055)
-                    .position(x: w * 0.34, y: h * 0.685)
-                // 圆转台：深色边圈 + 浅色台面，车停台面上慢慢转
-                Ellipse().fill(Color.black.opacity(0.88))
-                    .frame(width: w * 0.72, height: h * 0.115)
-                    .position(x: w * 0.63, y: h * 0.835)
-                Ellipse().fill(LinearGradient(
-                    colors: [Color(red: 0.86, green: 0.86, blue: 0.84),
-                             Color(red: 0.62, green: 0.62, blue: 0.60)],
-                    startPoint: .top, endPoint: .bottom))
-                    .frame(width: w * 0.68, height: h * 0.10)
-                    .position(x: w * 0.63, y: h * 0.828)
-                // 盒底黑座
-                Rectangle().fill(Color.black.opacity(0.92))
-                    .frame(height: h * 0.075)
-                    .position(x: w / 2, y: h * 0.962)
-                // 顶部灯光漫射，压暗上沿让标题看得清
-                LinearGradient(
-                    colors: [Color.black.opacity(0.55), Color.clear,
-                             Color.black.opacity(0.30)],
-                    startPoint: .top, endPoint: .bottom)
-            }
-            .frame(width: w, height: h)
-            .clipped()
+                .frame(width: geo.size.width, height: geo.size.height)
+                .clipped()
         }
+        // 只压一点上下沿让标题和分类行看得清，
+        // 顶部不做黑条，背景灯光露到边
+        .overlay(LinearGradient(
+            colors: [Color.black.opacity(0.28), Color.clear,
+                     Color.clear, Color.black.opacity(0.22)],
+            startPoint: .top, endPoint: .bottom))
     }
 
     private var garageGlassBackdrop: some View {
-        // 展柜背景铺满整个上半部分（标题+场景整块），
-        // 信息全叠加在背景上；图放大铺满不留左边/顶部
-        // 空白条，玻璃盒仍偏右下、灯光避开左上信息区。
-        // 图缺失时回退深色底
-        GeometryReader { geo in
-            Color(red: 0.06, green: 0.07, blue: 0.10)
-            .overlay {
-                if let img = GarageBgImage.image(at: 3) {
-                    Image(uiImage: img)
-                        .resizable().scaledToFill()
-                        .frame(width: geo.size.width * 1.22,
-                               height: geo.size.height * 1.22)
-                        .offset(x: geo.size.width * 0.06,
-                                y: geo.size.height * 0.05)
-                }
+        // 回退 v1.6.2 图1尺寸：场景图只铺场景区，玻璃盒
+        // 整体往右下挪，顶部灯光避开左上信息区；不再放大
+        // 1.22 倍铺满上半部分。图缺失时回退深色底
+        Color(red: 0.06, green: 0.07, blue: 0.10)
+        .frame(maxWidth: .infinity)
+        .frame(height: garageSceneHeight)
+        .overlay {
+            if let img = GarageBgImage.image(at: 3) {
+                Image(uiImage: img)
+                    .resizable().scaledToFill()
+                    .offset(x: garagePlacement.bgShift, y: 36)
             }
-            .frame(width: geo.size.width, height: geo.size.height)
-            .clipped()
         }
+        .clipped()
         .overlay(LinearGradient(
             colors: [Color.black.opacity(0.35), Color.clear,
                      Color.black.opacity(0.25)],
@@ -2469,7 +2371,7 @@ extension VehiclePage {
                 .lineLimit(1).minimumScaleFactor(0.85)
         }
         .padding(12)
-        .background(Color.black.opacity(0.45),
+        .background(Color.black.opacity(garageBgNorm == 4 ? 0.45 : 0.65),
                     in: RoundedRectangle(cornerRadius: 4))
         .overlay(alignment: .top) {
             Rectangle().fill(Color.white.opacity(0.55)).frame(height: 1.5)
@@ -6412,6 +6314,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.6.7", "2027-01-02", "自测版：玻璃展柜主页回退到 v1.6.2 图1的盒子尺寸和车底阴影，去掉侧边后边的镜像车影，不再放大铺满上半部分。车库小组件保留不变；模型展柜换真实感生成背景图（水泥墙、饮料柜、沙发、转台），不再代码画色块，背景无字不压信息区、顶部不留黑条；双指拖动挪车改连续跟手不跳位置。待实机确认：玻璃盒尺寸回到图1、阴影不怪、模型展柜背景真实、双指拖动顺滑。"),
         ("v1.6.6", "2027-01-02", "自测版：玻璃展柜照参考图补车子镜像反光，侧边黑玻璃和后边玻璃各映一层淡淡的车影，压暗虚化、边缘渐隐，不抢真车。车底阴影分层加深、轮下接触阴影扎实、边缘自然过渡不一团黑。待实机确认：反光淡淡的自然、车落地不悬空。"),
         ("v1.6.5", "2027-01-02", "自测版：车库新增模型展柜场景，水泥分格墙、左边红色饮料柜小景、右边圆转台，车模停在转台上慢慢转动。涂装行右上按钮在玻璃展柜和模型展柜之间切换，选择会记住；手动挪位置、捏大小、长按锁定两个场景分别记。待实机确认：车在转台上位置对、转动速度合适、切换不闪。"),
         ("v1.6.4", "2027-01-02", "自测版：车库展柜小组件中号和大号的展柜图边缘改羽化渐隐、去掉硬框和描边，展柜融进小组件底色，不再像被框住贴上去。大号胎压四轮数字完整显示，不再截断成省略号。待实机确认：中大号展柜过渡自然、胎压四轮数看得全。"),
