@@ -2386,6 +2386,8 @@ extension VehiclePage {
             } else {
                 garageDataRow("总里程", "\(intText(car.odoKm)) km")
             }
+            garageDataRow("哨兵模式",
+                          car.sentryOn.map { $0 ? "开启" : "关闭" } ?? "--")
             Text(liveRefreshNote)
                 .font(.caption2.weight(.black)).italic()
                 .foregroundColor(.white.opacity(0.5))
@@ -3610,6 +3612,16 @@ struct ChargeContentView: View {
                            : car.chargeCurrent.map { String(format: "%.1f A", abs($0)) } ?? "- A",
                            accent: rowAccent, tint: tintAccent)
             }
+            HStack(spacing: 16) {
+                Label(demoActive ? "需求功率（演示） -"
+                      : "需求功率 " + (car.chargeDemandKw.map { String(format: "%.1f kW", $0) } ?? "--"),
+                      systemImage: "bolt.badge.clock")
+                Label(demoActive ? "充电电压（演示） -"
+                      : "充电电压 " + (car.chargeVoltage.map { String(format: "%.0f V", $0) } ?? "--"),
+                      systemImage: "bolt.horizontal")
+                Spacer()
+            }
+            .font(.caption.weight(.medium)).foregroundColor(Theme.ink2)
             chargeDivider(tintAccent)
             nearbyChargingRow(accent: rowAccent)  // v1.5.95 附近充电站替换原充电上限行
         }
@@ -5204,6 +5216,14 @@ struct AcCabinPage: View {
                 }
             }
             comfortCard()
+            // 风量：云端空调指令 CMD=2 只有温度参数（官方 SDK 映射
+            // 核实），无风量档位指令、车况也无风量状态字段，不摆假
+            // 档位按钮；风量由车机自动调节，远程只能调温度
+            HStack(spacing: 5) {
+                Image(systemName: "fan").font(.caption2)
+                Text("风量由车机自动调节，远程暂无风量指令，只能调温度")
+                    .font(.caption2).lineLimit(1).minimumScaleFactor(0.8)
+            }.foregroundColor(Theme.ink3)
         }
         // 上下内边距 8→6（共省 4pt），左右保持 10
         .padding(.horizontal, 10)
@@ -5799,6 +5819,11 @@ struct AcClassicPage: View {
                     toggleDefrost(front: false)
                 }
             }
+            HStack(spacing: 5) {
+                Image(systemName: "fan").font(.caption2)
+                Text("风量由车机自动调节，远程暂无风量指令，只能调温度")
+                    .font(.caption2)
+            }.foregroundColor(Theme.ink3)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -6334,6 +6359,7 @@ struct ActionButtonPage: View {
 struct ChangelogPage: View {
     @EnvironmentObject var updater: UpdateChecker
     private let entries: [(String, String, String)] = [
+        ("v1.7.1", "2027-01-02", "自测版：空调风量查过了，云端空调指令只有温度、没有风量档位，车况也不上报风量，所以空调页加了一行说明，风量由车机自动调节、远程只能调温度，不摆假档位按钮。哨兵状态加到车库主页数据面板（只显示开关，云端没有核实过的远程开关指令）。充电页加需求功率和充电电压一行，都是云端真数据，没上报显示 --，演示时标演示不编数。待实机确认：三处显示对、充电页一屏不溢出。"),
         ("v1.7.0", "2027-01-02", "自测版：胎压页照参考图重做，中间俯视车、四角大数字胎压，分隔线斜线引导连到轮位圆点，下面绿点正常、异常变红。云端没有胎温数据，那一行显示 kPa，不编温度。待实机确认：引导线对准四轮、深浅色都看得清。"),
         ("v1.6.9", "2027-01-02", "自测版：玻璃展柜严格回 v1.6.0 图样子，盒子完整居中、左侧不空、不放大不偏移；模型展柜换正面视角背景，水泥墙正对画面，饮料柜沙发在左下，圆转台整圈在画面内不斜切，车停转台上慢慢转。分类行「外观内饰」改「胎压」入口，右侧下载钮换 3D 钮点进车模页。整页上移，底部涂装卡不与悬浮导航重叠；两场景背景铺到状态栏顶，不留黑条。待实机确认：玻璃左侧无空边、模型转台完整、胎压和 3D 入口对、底部不压导航。"),
         ("v1.6.8", "2027-01-02", "自测版：车库按钮去重复。分类行「车窗座椅」换成「空调」（点进空调页，车窗座椅在空调页里调）；下面快捷行改成解锁、上锁、后备箱、寻车四个，解锁上锁分开两个按钮、点哪个执行哪个。待实机确认：两行没有重复入口、解锁上锁方向对。"),
